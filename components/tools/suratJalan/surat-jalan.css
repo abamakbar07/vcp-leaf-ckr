@@ -11,7 +11,6 @@
   color: #000;
   font-family: Arial, Helvetica, sans-serif;
   font-size: 10pt;
-  page: sj-page;
   box-sizing: border-box;
 }
 .sj-sheet * { color: inherit; box-sizing: border-box; }
@@ -52,4 +51,3 @@
   .sj-sheet { width: 100%; min-height: 0; box-shadow: none !important; margin: 0; padding: 0; }
   .sj-zoom { zoom: 1 !important; }
 }
-@page sj-page { size: A4 portrait; margin: 10mm; }

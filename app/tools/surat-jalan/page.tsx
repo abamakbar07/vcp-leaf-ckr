@@ -136,6 +136,8 @@ export default function SuratJalanPage() {
 
   return (
     <div className="min-h-screen bg-gray-50 text-sm">
+      {/* globals.css memakai @page A4 landscape (Kartu Stock). Di halaman ini dipaksa portrait; style ikut hilang saat pindah halaman. */}
+      <style>{'@media print { @page { size: A4 portrait; margin: 10mm; } }'}</style>
       <div className="sj-no-print"><AppNav />{toast}</div>
 
       <div className="mx-auto max-w-7xl p-3 sm:p-4 grid gap-4 lg:grid-cols-[22rem_1fr] items-start">
