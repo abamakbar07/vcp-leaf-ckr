@@ -1,13 +1,14 @@
+/* eslint-disable react-hooks/set-state-in-effect */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
+import { fetchByPo } from '@/lib/db';
 import { getVal, parseExcelDate, parseExcelTime, readFirstSheet, writeWorkbook, ORDER_TEMPLATE } from '@/lib/excel';
 import type { ToastType } from '@/components/ui/Toast';
 
 interface Props {
   skuMap: Map<string, number>;
-  existingKeys: Set<string>; // `${po}___${rit}` yang sudah ada di database
   onSaved: () => void;
   notify: (msg: string, type?: ToastType) => void;
 }
@@ -21,8 +22,9 @@ interface DraftItem {
 const DATE_OK = /^\d{4}-\d{2}-\d{2}$/;
 const SHOW_LIMIT = 500;
 
-export default function OrderImportSection({ skuMap, existingKeys, onSaved, notify }: Props) {
+export default function OrderImportSection({ skuMap, onSaved, notify }: Props) {
   const [draft, setDraft] = useState<DraftItem[]>([]);
+  const [existingKeys, setExistingKeys] = useState<Set<string>>(new Set()); // `${po}___${rit}` yang sudah ada di database
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -53,6 +55,17 @@ export default function OrderImportSection({ skuMap, existingKeys, onSaved, noti
     } catch (err: any) { notify(`❌ Gagal membaca file Order: ${err.message}`, 'error'); }
     if (fileRef.current) fileRef.current.value = '';
   };
+
+  // Cek ke database hanya untuk PO yang ada di file (tidak perlu memuat seluruh master order)
+  useEffect(() => {
+    if (draft.length === 0) { setExistingKeys(new Set()); return; }
+    let cancelled = false;
+    const pos = Array.from(new Set(draft.map(d => d.po_number)));
+    fetchByPo<any>('vcp-op-orders', 'po_number, arrival_time', pos, ['po_number'])
+      .then(rows => { if (!cancelled) setExistingKeys(new Set(rows.map(r => `${r.po_number}___${r.arrival_time}`))); })
+      .catch(() => { if (!cancelled) setExistingKeys(new Set()); });
+    return () => { cancelled = true; };
+  }, [draft]);
 
   const check = useMemo(() => {
     const missing = new Set<string>();

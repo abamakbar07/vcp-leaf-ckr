@@ -9,6 +9,7 @@ import type { ToastType } from '@/components/ui/Toast';
 interface Props {
   asns: AsnSummary[];
   skuMap: Map<string, number>;
+  typeMap: Map<string, string>;
   checker: string;
   notify: (msg: string, type?: ToastType) => void;
   onChanged: () => void;
@@ -18,7 +19,7 @@ interface Props {
 const WH_KEY = 'inbound_last_wh';
 const TEMPLATE = [{ 'ASN LineNO': 1, 'Line Status': 'ASN Open', SKU: 'LQ8516', 'SKU Descr(L)': 'LQ8516-Krosok', 'Expected QTY': 18, 'Received QTY': 0, 'Pack UOM': 'BOX' }];
 
-export default function AsnTab({ asns, skuMap, checker, notify, onChanged, onOpen }: Props) {
+export default function AsnTab({ asns, skuMap, typeMap, checker, notify, onChanged, onOpen }: Props) {
   const [lines, setLines] = useState<AsnLine[]>([]);
   const [fileName, setFileName] = useState('');
   const [asnNo, setAsnNo] = useState('');
@@ -141,11 +142,11 @@ export default function AsnTab({ asns, skuMap, checker, notify, onChanged, onOpe
 
             <div className="max-h-72 overflow-auto border border-gray-200 rounded-md mb-3">
               <table className="w-full text-xs whitespace-nowrap">
-                <thead className="bg-gray-900 text-white sticky top-0"><tr><th className="p-2 text-left">Line</th><th className="p-2 text-left">SKU</th><th className="p-2 text-left">Deskripsi</th><th className="p-2 text-left">Expected (BOX)</th><th className="p-2 text-left">Info WMS</th></tr></thead>
+                <thead className="bg-gray-900 text-white sticky top-0"><tr><th className="p-2 text-left">Line</th><th className="p-2 text-left">SKU</th><th className="p-2 text-left">Type</th><th className="p-2 text-left">Deskripsi</th><th className="p-2 text-left">Expected (BOX)</th><th className="p-2 text-left">Info WMS</th></tr></thead>
                 <tbody>
                   {lines.map(l => (
                     <tr key={l.sku} className="border-b">
-                      <td className="p-2">{l.line_no}</td><td className="p-2 font-bold">{l.sku}</td><td className="p-2">{l.description}</td>
+                      <td className="p-2">{l.line_no}</td><td className="p-2 font-bold">{l.sku}</td><td className="p-2 text-gray-500 uppercase">{typeMap.get(l.sku) || '-'}</td><td className="p-2">{l.description}</td>
                       <td className="p-2 font-bold">{l.expected_qty}</td>
                       <td className="p-2 text-gray-500">{l.wms_line_status || '-'} · rcv {l.wms_received_qty}</td>
                     </tr>

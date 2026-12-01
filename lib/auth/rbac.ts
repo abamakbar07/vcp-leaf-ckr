@@ -50,7 +50,8 @@ export function canAccessPath(role: UserRole, pathname: string): boolean {
     pathname.startsWith('/inbound') ||
     pathname.startsWith('/inventory') ||
     pathname.startsWith('/loading') ||
-    pathname.startsWith('/scanner')
+    pathname.startsWith('/scanner') ||
+    pathname.startsWith('/tools/surat-jalan')
   ) {
     return canAccessModule(role, 'operational');
   }

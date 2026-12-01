@@ -20,6 +20,7 @@ async function LandingContent({
         { label: 'Inbound', href: '/inbound' },
         { label: 'Inventory', href: '/inventory' },
         { label: 'Loading', href: '/loading' },
+        { label: 'Surat Jalan', href: '/tools/surat-jalan' },
       ],
       authorized: user ? canAccessModule(user.role, 'operational') : false,
       publicAccess: false,
