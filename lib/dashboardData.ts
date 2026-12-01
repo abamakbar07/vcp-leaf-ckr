@@ -2,6 +2,8 @@
 // lib/dashboardData.ts - ambil & hitung semua data dashboard untuk satu tanggal (+ filter WH)
 import { supabase } from './supabaseClient';
 import { fetchByPo, fetchPaged, whOf } from './db';
+import { loadSkuMaps } from './sku';
+import { shiftDays, todayLocal } from './orders';
 import { DEFAULT_FUM_LIMIT, ibStaleness, loadCurrentSnapshot, loadFumigationLimit } from './inventory';
 
 export type Stage = 'OPEN' | 'GROUPING' | 'QC' | 'MONITORING' | 'READY' | 'LOADED';
@@ -47,14 +49,13 @@ export interface DashboardData {
 const r2 = (n: number) => +n.toFixed(2);
 
 export async function fetchOrderFilters(): Promise<{ wh_id: string | null; arrival_date: string }[]> {
-  return fetchPaged<any>((f, t) => supabase.from('vcp-op-orders').select('wh_id, arrival_date').order('arrival_date', { ascending: false }).order('po_number').range(f, t));
+  // Hanya 180 hari terakhir (+ order mendatang) supaya pilihan tanggal tidak menarik seluruh riwayat order
+  const since = shiftDays(todayLocal(), -180);
+  return fetchPaged<any>((f, t) => supabase.from('vcp-op-orders').select('wh_id, arrival_date').gte('arrival_date', since).order('arrival_date', { ascending: false }).order('po_number').range(f, t));
 }
 
 export async function loadSkuMap(): Promise<Map<string, number>> {
-  const { data } = await supabase.from('vcp-op-sku_master').select('lot_code, std_net_weight_kg');
-  const m = new Map<string, number>();
-  (data || []).forEach(r => m.set(r.lot_code, Number(r.std_net_weight_kg)));
-  return m;
+  return (await loadSkuMaps()).weights;
 }
 
 export async function fetchDashboard(date: string, wh: string, sku: Map<string, number>): Promise<DashboardData> {

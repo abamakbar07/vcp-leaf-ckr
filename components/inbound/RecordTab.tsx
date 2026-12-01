@@ -16,6 +16,7 @@ type ValidBarcode = Extract<ParsedBarcode, { isValid: true }>;
 interface Props {
   asn: AsnSummary | null;
   skuMap: Map<string, number>;
+  typeMap: Map<string, string>;
   checker: string;
   notify: (msg: string, type?: ToastType) => void;
 }
@@ -25,7 +26,7 @@ const BADGE: Record<LotStatus, string> = {
   OVER: 'bg-red-100 text-red-800', 'DI LUAR ASN': 'bg-red-100 text-red-800',
 };
 
-export default function RecordTab({ asn, skuMap, checker, notify }: Props) {
+export default function RecordTab({ asn, skuMap, typeMap, checker, notify }: Props) {
   const asnId = asn?.asn_id ?? null;
   const [items, setItems] = useState<AsnItem[]>([]);
   const [logs, setLogs] = useState<InboundLog[]>([]);
@@ -34,6 +35,7 @@ export default function RecordTab({ asn, skuMap, checker, notify }: Props) {
   const [showLogs, setShowLogs] = useState(false);
   const [keyboardOn, setKeyboardOn] = useState(false);
   const [flash, setFlash] = useState<ToastType | null>(null);
+  const [sortBy, setSortBy] = useState<'sku' | 'type'>('sku');
 
   const inputRef = useRef<HTMLInputElement>(null);
   const itemsRef = useRef<AsnItem[]>([]);
@@ -69,7 +71,12 @@ export default function RecordTab({ asn, skuMap, checker, notify }: Props) {
 
   useEffect(() => { load(); setTimeout(() => inputRef.current?.focus(), 0); }, [load]);
 
-  const lotRows = useMemo(() => buildLotRows(items, logs, std), [items, logs, std]);
+  const lotRows = useMemo(() => {
+    const rows = buildLotRows(items, logs, std);
+    if (sortBy === 'sku') return rows;
+    const key = (sku: string) => typeMap.get(sku) || '\uffff'; // tanpa type di paling bawah
+    return [...rows].sort((a, b) => Number(b.inAsn) - Number(a.inAsn) || key(a.sku).localeCompare(key(b.sku)) || a.sku.localeCompare(b.sku));
+  }, [items, logs, std, sortBy, typeMap]);
   const totalExpected = items.reduce((s, i) => s + Number(i.expected_qty), 0);
   const totalScanned = r2(lotRows.reduce((s, r) => s + r.scannedCt, 0));
   const fulfilled = r2(lotRows.filter(r => r.inAsn).reduce((s, r) => s + Math.min(r.scannedCt, r.expected), 0));
@@ -163,7 +170,7 @@ export default function RecordTab({ asn, skuMap, checker, notify }: Props) {
     if (!asn) return;
     const t = (iso: string | null) => (iso ? new Date(iso).toLocaleString('id-ID') : '-');
     await writeWorkbook([
-      { name: 'Rekonsiliasi SKU', rows: lotRows.map(r => ({ SKU: r.sku, Deskripsi: r.description, 'ASN (BOX)': r.expected, 'Scan (CT)': r.scannedCt, 'Selisih (CT)': r2(r.scannedCt - r.expected), 'Jumlah SN': r.boxes, Exception: r.exceptions, 'Sudah Receive WMS (SN)': r.received, Status: r.status })) },
+      { name: 'Rekonsiliasi SKU', rows: lotRows.map(r => ({ SKU: r.sku, Type: typeMap.get(r.sku) || '', Deskripsi: r.description, 'ASN (BOX)': r.expected, 'Scan (CT)': r.scannedCt, 'Selisih (CT)': r2(r.scannedCt - r.expected), 'Jumlah SN': r.boxes, Exception: r.exceptions, 'Sudah Receive WMS (SN)': r.received, Status: r.status })) },
       { name: 'Detail SN', rows: [...logs].sort((a, b) => a.lot_code.localeCompare(b.lot_code)).map(l => ({ LOT: l.lot_code, PMRUN: l.pmi_run_no, 'CASE ID': l.case_number, 'Serial Number': l.serial_number, 'Net (kg)': l.net_weight_kg, Exception: l.is_exception ? 'YA' : '', Alasan: l.exception_reason || '', 'Scan Oleh': l.scanned_by, 'Waktu Scan': t(l.scanned_at), 'Receive WMS': l.wms_received_at ? 'SUDAH' : 'BELUM', 'Waktu Receive': t(l.wms_received_at), 'Receive Oleh': l.wms_received_by || '' })) },
     ], `Inbound_${asn.asn_no}_${asn.wh_id}.xlsx`);
   };
@@ -209,11 +216,19 @@ export default function RecordTab({ asn, skuMap, checker, notify }: Props) {
             className={`min-h-8 px-2.5 text-xs font-semibold rounded-md border ${keyboardOn ? 'bg-amber-500 border-amber-500 text-gray-900' : 'border-neutral-500 text-neutral-200'}`}>⌨ Keyboard</button>
         </div>
         <input ref={inputRef} type="text" onKeyDown={handleScan} inputMode={keyboardOn ? 'text' : 'none'} autoFocus autoComplete="off" autoCapitalize="off" spellCheck={false}
-          placeholder="Siap scan..." className="w-full min-h-14 border-2 border-amber-500 rounded-lg text-center font-mono font-bold text-xl tracking-wider text-gray-900 focus:outline-none focus:ring-4 focus:ring-amber-300" />
+          placeholder="Siap scan..." className="w-full min-h-14 bg-white border-2 border-amber-500 rounded-lg text-center font-mono font-bold text-xl tracking-wider text-gray-900 focus:outline-none focus:ring-4 focus:ring-amber-300" />
       </div>
 
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-        <div className="bg-gray-100 p-2 font-bold text-xs text-gray-700">Rekonsiliasi per SKU / LOT (ASN vs aktual)</div>
+        <div className="bg-gray-100 p-2 flex flex-wrap items-center justify-between gap-2">
+          <span className="font-bold text-xs text-gray-700">Rekonsiliasi per SKU / LOT (ASN vs aktual)</span>
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-gray-600">Urut:
+            <span className="inline-flex rounded-md overflow-hidden border border-gray-300">
+              <button type="button" onClick={() => setSortBy('sku')} className={`px-2 min-h-8 font-bold ${sortBy === 'sku' ? 'bg-gray-900 text-white' : 'bg-white'}`}>SKU</button>
+              <button type="button" onClick={() => setSortBy('type')} className={`px-2 min-h-8 font-bold ${sortBy === 'type' ? 'bg-gray-900 text-white' : 'bg-white'}`}>Type</button>
+            </span>
+          </span>
+        </div>
         <div className="max-h-[50vh] overflow-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-gray-900 text-white sticky top-0"><tr><th className="p-2">LOT</th><th className="p-2">ASN</th><th className="p-2">SCAN</th><th className="p-2">SISA</th><th className="p-2">STATUS</th></tr></thead>
@@ -223,7 +238,7 @@ export default function RecordTab({ asn, skuMap, checker, notify }: Props) {
                 const sisa = r2(r.expected - r.scannedCt);
                 return (
                   <tr key={r.sku} className="border-b">
-                    <td className="p-2"><div className="font-bold">{r.sku}</div><div className="text-[10px] text-gray-400">{r.description.replace(`${r.sku}-`, '')}</div></td>
+                    <td className="p-2"><div className="font-bold">{r.sku}</div>{typeMap.get(r.sku) && <div className="text-[10px] font-semibold text-gray-500 uppercase">{typeMap.get(r.sku)}</div>}<div className="text-[10px] text-gray-400">{r.description.replace(`${r.sku}-`, '')}</div></td>
                     <td className="p-2">{r.inAsn ? `${r.expected} BOX` : '-'}</td>
                     <td className="p-2 text-blue-600 font-bold">{r.scannedCt} CT <span className="text-gray-400 font-normal">({r.boxes} SN)</span>{r.exceptions > 0 && <span className="ml-1 text-orange-700">⚠{r.exceptions}</span>}</td>
                     <td className={`p-2 font-semibold ${r.inAsn && sisa < -0.05 ? 'text-red-600' : ''}`}>{r.inAsn ? sisa : '-'}</td>

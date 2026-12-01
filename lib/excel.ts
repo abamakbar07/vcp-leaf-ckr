@@ -50,8 +50,8 @@ export async function writeWorkbook(sheets: { name: string; rows: any[] }[], fil
 }
 
 export const SKU_TEMPLATE = [
-  { lot_code: 'LB2370', std_net_weight_kg: 180 },
-  { lot_code: 'LB2625', std_net_weight_kg: 200 },
+  { lot_code: 'LB2370', std_net_weight_kg: 180, material_type: 'LAMINA' },
+  { lot_code: 'LB2625', std_net_weight_kg: 200, material_type: 'STEM' },
 ];
 
 export const ORDER_TEMPLATE = [

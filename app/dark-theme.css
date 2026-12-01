@@ -1,0 +1,136 @@
+/* =====================================================================
+   DARK THEME (mengikuti pengaturan tema HP / PC: prefers-color-scheme)
+
+   Komponen di app ini ditulis dengan utilitas Tailwind "terang" (bg-white, text-gray-900, dst).
+   Blok di bawah memetakan ulang utilitas itu ke palet gelap, jadi seluruh halaman ikut tanpa
+   mengubah tiap komponen. Aturan ini tidak dalam @layer, sehingga menang atas utilitas Tailwind.
+
+   - Hanya untuk layar (@media screen): hasil cetak (Surat Jalan, Kartu Stock) tetap putih.
+   - Warna solid dengan teks putih (tombol hijau/merah/amber, toast) sengaja TIDAK diubah.
+   - Kertas (.stock-card-sheet, .sj-sheet) dikecualikan di bagian paling bawah.
+   ===================================================================== */
+
+@media screen and (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --dk-page: #0d1219;
+    --dk-surface: #151b27;
+    --dk-well: #0f151f;      /* isi input / select */
+    --dk-raised: #1c2433;
+    --dk-muted: #283246;
+    --dk-line: #2a3447;
+    --dk-line-strong: #3b475c;
+    --dk-fill: #475569;      /* pengganti bg gray-900 / slate-900 (header tabel, tombol aktif) */
+    --dk-fill-hover: #56657b;
+  }
+
+  /* ---------- Permukaan ---------- */
+  .bg-white { background-color: var(--dk-surface); }
+  .bg-gray-50, .bg-slate-50 { background-color: var(--dk-page); }
+  .bg-gray-100, .bg-slate-100 { background-color: var(--dk-raised); }
+  .bg-gray-200, .bg-slate-200 { background-color: var(--dk-muted); }
+  .bg-slate-300, .disabled\:bg-slate-300:disabled { background-color: var(--dk-line-strong); }
+  .bg-gray-900, .bg-slate-900 { background-color: var(--dk-fill); }
+  .bg-slate-800 { background-color: #3b4a60; }
+  .bg-white\/95 { background-color: rgb(21 27 39 / .95); }
+  .bg-white\/80 { background-color: rgb(21 27 39 / .8); }
+  .bg-white\/60 { background-color: rgb(21 27 39 / .6); }
+  .bg-slate-50\/70, .hover\:bg-slate-50\/70:hover { background-color: rgb(13 18 25 / .7); }
+  .bg-slate-200\/80 { background-color: rgb(40 50 70 / .8); }
+
+  /* isi input sedikit lebih gelap dari kartu supaya kolom isian terlihat */
+  :is(input, select, textarea).bg-white,
+  :is(input, select, textarea).bg-gray-50,
+  :is(input, select, textarea).bg-slate-50 { background-color: var(--dk-well); }
+
+  .hover\:bg-slate-100:hover { background-color: var(--dk-raised); }
+  .hover\:bg-slate-800:hover { background-color: var(--dk-fill-hover); }
+  .hover\:bg-slate-900:hover { background-color: var(--dk-fill-hover); }
+  .hover\:bg-amber-50:hover { background-color: rgb(245 158 11 / .14); }
+  .hover\:bg-red-100:hover { background-color: rgb(239 68 68 / .25); }
+  .hover\:text-slate-900:hover { color: #f1f5f9; }
+
+  /* ---------- Garis ---------- */
+  .border-gray-100, .border-slate-100, .border-gray-200, .border-slate-200, .border-slate-200\/70 { border-color: var(--dk-line); }
+  .border-gray-300, .border-slate-300 { border-color: var(--dk-line-strong); }
+  .border-gray-900 { border-color: #94a3b8; }
+  .divide-slate-100 > :not(:last-child) { border-color: var(--dk-line); }
+  .accent-gray-900 { accent-color: #cbd5e1; }
+
+  /* ---------- Teks netral ---------- */
+  .text-gray-900, .text-slate-900, .text-black { color: #f1f5f9; }
+  .text-gray-800, .text-slate-800 { color: #e2e8f0; }
+  .text-gray-700, .text-slate-700 { color: #cbd5e1; }
+  .text-gray-600, .text-slate-600 { color: #b6c1d1; }
+  .text-gray-500, .text-slate-500 { color: #94a3b8; }
+  .text-gray-400, .text-slate-400 { color: #8190a6; }
+  .text-gray-300, .text-slate-300 { color: #64748b; }
+  /* teks gelap di atas warna solid terang tetap gelap */
+  .bg-amber-500.text-gray-900, .bg-amber-500 .text-gray-900 { color: #111827; }
+
+  /* ---------- Hijau ---------- */
+  .bg-green-50, .bg-emerald-50 { background-color: rgb(34 197 94 / .10); }
+  .bg-green-100, .bg-green-200, .bg-emerald-100 { background-color: rgb(34 197 94 / .18); }
+  .text-green-900, .text-green-800 { color: #86efac; }
+  .text-green-700, .text-green-600 { color: #4ade80; }
+  .text-emerald-800 { color: #6ee7b7; }
+  .border-green-200, .border-emerald-200 { border-color: rgb(34 197 94 / .35); }
+
+  /* ---------- Merah ---------- */
+  .bg-red-50 { background-color: rgb(239 68 68 / .12); }
+  .bg-red-100 { background-color: rgb(239 68 68 / .20); }
+  .text-red-800, .text-red-700, .text-red-600 { color: #fca5a5; }
+  .text-rose-600 { color: #fda4af; }
+  .border-red-200 { border-color: rgb(239 68 68 / .40); }
+
+  /* ---------- Amber / kuning ---------- */
+  .bg-amber-50 { background-color: rgb(245 158 11 / .12); }
+  .bg-amber-100, .bg-yellow-100 { background-color: rgb(245 158 11 / .18); }
+  .bg-amber-200 { background-color: rgb(245 158 11 / .26); }
+  .text-amber-900, .text-amber-800 { color: #fcd34d; }
+  .text-amber-200 { color: #fde68a; }
+  .text-yellow-800, .text-yellow-700 { color: #fde047; }
+  .border-amber-100, .border-amber-200, .border-amber-300, .border-amber-400 { border-color: rgb(245 158 11 / .38); }
+
+  /* ---------- Oranye ---------- */
+  .bg-orange-50 { background-color: rgb(249 115 22 / .12); }
+  .bg-orange-100, .bg-orange-200 { background-color: rgb(249 115 22 / .20); }
+  .text-orange-900, .text-orange-800 { color: #fdba74; }
+  .text-orange-700, .text-orange-600 { color: #fb923c; }
+  .border-orange-200 { border-color: rgb(249 115 22 / .40); }
+  .focus\:ring-orange-200:focus { --tw-ring-color: rgb(249 115 22 / .35); }
+
+  /* ---------- Biru / sky / indigo / ungu ---------- */
+  .bg-blue-50, .bg-sky-50 { background-color: rgb(59 130 246 / .12); }
+  .bg-blue-100, .bg-sky-100 { background-color: rgb(59 130 246 / .20); }
+  .bg-indigo-100 { background-color: rgb(99 102 241 / .22); }
+  .bg-purple-100 { background-color: rgb(168 85 247 / .22); }
+  .text-blue-600, .text-blue-700 { color: #93c5fd; }
+  .text-blue-800, .text-blue-900 { color: #bfdbfe; }
+  .text-sky-900 { color: #7dd3fc; }
+  .text-indigo-900 { color: #c7d2fe; }
+  .text-purple-800 { color: #d8b4fe; }
+  .border-blue-200, .border-sky-200 { border-color: rgb(59 130 246 / .40); }
+
+  /* ---------- Kertas cetak (tetap terang di layar gelap) ---------- */
+  .stock-card-sheet { background-color: #fff; color: #000; }
+  .stock-card-sheet .bg-white { background-color: #fff; }
+  .stock-card-sheet .text-black { color: #000; }
+  .stock-card-sheet .text-slate-700 { color: #334155; }
+  .stock-card-sheet .text-slate-600 { color: #475569; }
+}
+
+/* ---------- Layar kecil: cegah iOS / Android zoom otomatis saat fokus ke input ---------- */
+@media screen and (max-width: 640px) {
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='file']),
+  select,
+  textarea { font-size: 16px; }
+}
+
+/* Garis default (border-b tanpa warna) di Tailwind v4 = currentColor -> putih menyilaukan di mode gelap.
+   Ditaruh di @layer base supaya utilitas border-* tetap menang. */
+@layer base {
+  @media screen and (prefers-color-scheme: dark) {
+    *, ::before, ::after { border-color: var(--dk-line); }
+  }
+}

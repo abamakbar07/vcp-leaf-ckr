@@ -1,0 +1,53 @@
+/* Kertas Surat Jalan: warna eksplisit (tidak ikut dark mode), A4 portrait */
+.sj-zoom { --sj-zoom: 1; }
+@media screen { .sj-zoom { zoom: var(--sj-zoom); } }
+
+.sj-sheet {
+  width: 190mm;
+  min-height: 277mm;
+  margin: 0 auto;
+  padding: 0;
+  background: #fff;
+  color: #000;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 10pt;
+  box-sizing: border-box;
+}
+.sj-sheet * { color: inherit; box-sizing: border-box; }
+@media screen {
+  .sj-sheet { padding: 8mm; box-shadow: 0 1px 3px rgba(0,0,0,.25), 0 8px 24px rgba(0,0,0,.18); }
+}
+
+.sj-head { display: flex; justify-content: space-between; align-items: flex-start; }
+.sj-logo { height: 17mm; width: auto; display: block; }
+.sj-city { font-size: 9pt; text-align: right; }
+.sj-to { margin-top: 10mm; text-align: right; font-size: 9pt; line-height: 1.45; }
+.sj-to b { font-weight: 700; }
+.sj-title { text-align: center; margin-top: 4mm; }
+.sj-title h1 { margin: 0; font-size: 13pt; letter-spacing: .5px; }
+.sj-title div { font-size: 8.5pt; margin-top: 1mm; }
+.sj-meta { margin-top: 5mm; font-size: 8.5pt; line-height: 1.7; }
+.sj-meta .sj-line { display: inline-block; min-width: 62mm; border-bottom: 1px solid #000; height: 1em; vertical-align: bottom; padding: 0 1mm; }
+
+.sj-table { width: 100%; border-collapse: collapse; margin-top: 3mm; font-size: 8pt; }
+.sj-table th { background: #3340d2; color: #fff !important; font-weight: 700; padding: 2.2mm 1.5mm; text-align: center; border: 1px solid #3340d2; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.sj-table td { padding: 1.1mm 1.5mm; text-align: center; border: 1px solid #b9c3d6; }
+.sj-table tr { break-inside: avoid; page-break-inside: avoid; }
+.sj-table thead { display: table-header-group; }
+.sj-table tfoot td { font-weight: 700; background: #eef1f8; border-top: 1.5px solid #3340d2; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.sj-table td.sj-left { text-align: left; }
+
+.sj-note { margin-top: 5mm; font-size: 8.5pt; white-space: pre-wrap; }
+.sj-sign { margin-top: 10mm; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6mm; text-align: center; font-size: 8.5pt; break-inside: avoid; page-break-inside: avoid; }
+.sj-sign .sj-space { height: 17mm; }
+.sj-sign .sj-who { display: flex; align-items: flex-end; justify-content: center; gap: 1mm; }
+.sj-sign .sj-who i { font-style: normal; }
+.sj-sign .sj-who span { flex: 1; border-bottom: 1px solid #000; min-height: 1.2em; padding: 0 1mm; }
+
+@media print {
+  .sj-no-print { display: none !important; }
+  #sj-print-root, #sj-print-root * { visibility: visible; }
+  #sj-print-root { position: absolute; left: 0; top: 0; width: 100%; background: #fff !important; }
+  .sj-sheet { width: 100%; min-height: 0; box-shadow: none !important; margin: 0; padding: 0; }
+  .sj-zoom { zoom: 1 !important; }
+}

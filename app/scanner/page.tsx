@@ -4,7 +4,8 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '@/lib/supabaseClient';
-import { fetchPaged } from '@/lib/db';
+import { loadSkuMaps } from '@/lib/sku';
+import { fetchOrders, findOrdersByPo } from '@/lib/orders';
 import { parseHMSBarcode, playAudio, triggerHaptic, getISOWeek } from '@/lib/utils';
 import type { ParsedBarcode } from '@/lib/utils';
 import { Package, Truck, ClipboardCheck } from 'lucide-react';
@@ -19,6 +20,7 @@ import type { FeedbackType, Notify, Order, OrderItem, PoStatus } from '@/compone
 
 type ValidBarcode = Extract<ParsedBarcode, { isValid: true }>;
 
+const SCANNER_ORDER_WINDOW_DAYS = 45;
 const whOf = (o: Order) => o.wh_id || 'WH01';
 const ritOf = (o: Order) => o.arrival_time || '-';
 
@@ -46,6 +48,7 @@ export default function ScannerApp() {
   const [poItems, setPoItems] = useState<OrderItem[]>([]);
   const poItemsRef = useRef<OrderItem[]>([]); // dibaca saat scan (hindari state basi)
   const skuRef = useRef<Map<string, number>>(new Map());
+  const [typeMap, setTypeMap] = useState<Map<string, string>>(new Map()); // lot -> material type
   const ibRef = useRef(new IbCache()); // Inventory Balance per LOT (cek umur fumigasi dari memori, tanpa query per scan)
   const ibKeyRef = useRef('');
   const [ibMeta, setIbMeta] = useState<SnapshotMeta | null>(null);
@@ -94,16 +97,14 @@ export default function ScannerApp() {
     if (lastTab === 'picking' || lastTab === 'monitoring' || lastTab === 'loading') setActiveTab(lastTab);
 
     async function initData() {
-      const { data: skuData, error: skuError } = await supabase.from('vcp-op-sku_master').select('lot_code, std_net_weight_kg');
-      if (skuError) console.error('Error loading SKU Master:', skuError);
-      if (skuData) {
-        const map = new Map<string, number>();
-        skuData.forEach(item => map.set(item.lot_code, Number(item.std_net_weight_kg)));
-        skuRef.current = map;
-      }
       try {
-        const orderData = await fetchPaged<Order>((from, to) => supabase.from('vcp-op-orders').select('*')
-          .order('arrival_date', { ascending: true }).order('arrival_time').order('po_number').range(from, to));
+        const { weights, types } = await loadSkuMaps();
+        skuRef.current = weights;
+        setTypeMap(types);
+      } catch (skuError) { console.error('Error loading SKU Master:', skuError); }
+      try {
+        // Hanya order dalam rentang kerja (45 hari terakhir + mendatang); PO lama dicari langsung saat input manual
+        const orderData = await fetchOrders(SCANNER_ORDER_WINDOW_DAYS, true) as Order[];
         setAllOrders(orderData);
         setWhList(Array.from(new Set(orderData.map(d => d.wh_id || 'WH01'))));
       } catch (error) {
@@ -128,7 +129,7 @@ export default function ScannerApp() {
   };
 
   // --- LOAD DETAIL PO (parameter eksplisit supaya tidak bergantung state yang belum ter-update) ---
-  const loadPODetails = useCallback(async (po: string, rit: string) => {
+  const loadPODetails = useCallback(async (po: string, rit: string, whHint?: string) => {
     if (!po || !rit) { applyItems([]); setPoStatus(null); return; }
     try {
       const { data: items, error: itemsError } = await supabase
@@ -159,7 +160,7 @@ export default function ScannerApp() {
       // Status Grouping & QC (kalau tabel belum dibuat, cukup log error, scan tetap jalan)
       const hdr = allOrders.find(o => o.po_number === po && ritOf(o) === rit);
       const { data: st, error: stErr } = await supabase.from('vcp-op-po_status').select('*')
-        .eq('po_number', po).eq('arrival_time', rit).eq('wh_id', hdr ? whOf(hdr) : 'WH01').maybeSingle();
+        .eq('po_number', po).eq('arrival_time', rit).eq('wh_id', hdr ? whOf(hdr) : (whHint || 'WH01')).maybeSingle();
       if (stErr) console.error('Load po_status:', stErr);
       setPoStatus((st as PoStatus) || null);
     } catch (err: any) {
@@ -184,7 +185,21 @@ export default function ScannerApp() {
     if (e.key !== 'Enter') return;
     const val = manualPo.trim();
     if (!val) return;
-    const matched = allOrders.find(o => o.po_number === val);
+    let matched = allOrders.find(o => o.po_number === val);
+    if (!matched) {
+      // Di luar rentang yang dimuat di awal: cari langsung ke database
+      try {
+        const found = (await findOrdersByPo(val)) as Order[];
+        if (found.length > 0) {
+          matched = found[0];
+          setAllOrders(prev => {
+            const seen = new Set(prev.map(o => `${o.po_number}|${o.arrival_time}`));
+            return [...prev, ...found.filter(o => !seen.has(`${o.po_number}|${o.arrival_time}`))];
+          });
+          setWhList(prev => Array.from(new Set([...prev, ...found.map(o => o.wh_id || 'WH01')])));
+        }
+      } catch (err) { console.error('Cari PO:', err); }
+    }
     if (!matched) {
       return notify(`❌ PO [${val}] tidak ditemukan di Master Data! Pastikan Admin sudah import Order.`, 'error');
     }
@@ -194,7 +209,7 @@ export default function ScannerApp() {
     setActiveRit(ritOf(matched));
     setActivePO(matched.po_number);
     notify(`🔍 PO Ditemukan! (RIT: ${ritOf(matched)} | Tgl: ${matched.arrival_date})`, 'success');
-    await loadPODetails(matched.po_number, ritOf(matched));
+    await loadPODetails(matched.po_number, ritOf(matched), whOf(matched));
     inputRef.current?.focus();
   };
 
@@ -466,6 +481,7 @@ _Reported via VCP-OP RF Scanner App_`;
           allOrders={allOrders}
           whList={whList}
           skuRef={skuRef}
+          typeMap={typeMap}
           checkerName={checkerName}
           notify={notify}
         />
@@ -626,7 +642,7 @@ _Reported via VCP-OP RF Scanner App_`;
               autoCapitalize="off"
               spellCheck={false}
               placeholder="Siap scan..."
-              className="w-full min-h-14 border-2 border-amber-500 rounded-lg text-center font-mono font-bold text-xl tracking-wider text-gray-900 focus:outline-none focus:ring-4 focus:ring-amber-300"
+              className="w-full min-h-14 bg-white border-2 border-amber-500 rounded-lg text-center font-mono font-bold text-xl tracking-wider text-gray-900 focus:outline-none focus:ring-4 focus:ring-amber-300"
             />
           </div>
 

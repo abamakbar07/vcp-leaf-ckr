@@ -49,6 +49,11 @@ export function AppNav() {
       label: 'Inventory',
       visible: Boolean(user && canAccessModule(user.role, 'operational')),
     },
+    {
+      href: '/tools/surat-jalan',
+      label: 'Surat Jalan',
+      visible: Boolean(user && canAccessModule(user.role, 'operational')),
+    },
     // {
     //   href: '/loading',
     //   label: 'Loading',

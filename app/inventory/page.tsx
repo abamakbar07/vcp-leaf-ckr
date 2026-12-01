@@ -18,6 +18,8 @@ import StockCardPrintModal, {
 } from '@/components/inventory/StockCardPrintModal';
 import { writeWorkbook } from '@/lib/excel';
 import { AppNav } from '@/components/AppNav';
+import IbSearchPanel from '@/components/inventory/IbSearchPanel';
+import { loadSkuMaps } from '@/lib/sku';
 import { useToast } from '@/components/ui/Toast';
 
 import {
@@ -104,6 +106,9 @@ export default function InventoryPage() {
 
   const [customer, setCustomer] = useState('');
   const [q, setQ] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
+  const [typeMap, setTypeMap] = useState<Map<string, string>>(new Map());
+  const [tab, setTab] = useState<'summary' | 'search'>('summary');
 
   const [view, setView] = useState<
     'all' | 'valid' | 'expired' | 'nodate'
@@ -161,6 +166,7 @@ export default function InventoryPage() {
 
       setMeta(snapshot);
       setLimit(fumLimit);
+      loadSkuMaps().then(m => { if (!cancelled) setTypeMap(m.types); }).catch(() => {});
     };
 
     void initialize();
@@ -369,15 +375,19 @@ export default function InventoryPage() {
             (r.sku_desc || '').toLowerCase().includes(n)
         );
 
+      const matchesType = !typeFilter || typeMap.get(r.sku) === typeFilter;
+
       const matchesView =
         view === 'all' ||
         (view === 'valid' && r.eligible > 0) ||
         (view === 'expired' && r.expired > 0) ||
         (view === 'nodate' && r.no_date > 0);
 
-      return matchesCustomer && matchesSearch && matchesView;
+      return matchesCustomer && matchesSearch && matchesType && matchesView;
     });
-  }, [rows, customer, q, view]);
+  }, [rows, customer, q, view, typeFilter, typeMap]);
+
+  const typeOptions = useMemo(() => Array.from(new Set(typeMap.values())).sort(), [typeMap]);
 
   const tot = useMemo(
     () =>
@@ -582,6 +592,7 @@ export default function InventoryPage() {
           rows: filtered.map((r) => ({
             Customer: r.customer_id,
             SKU: r.sku,
+            'Type Material': typeMap.get(r.sku) || '',
             Deskripsi: r.sku_desc,
             'Stok tersedia': r.total_avail,
             [`Valid (<=${limit} hr)`]: r.eligible,
@@ -664,20 +675,66 @@ export default function InventoryPage() {
         </div>
 
         {/* ================================================
+            TANGGAL PENGIRIMAN (acuan umur fumigasi) + TAB
+        ================================================= */}
+
+        <div className="flex flex-wrap items-end gap-3 mb-3">
+          <div className="w-44">
+            <label className={lbl}>Tanggal pengiriman</label>
+            <input
+              type="date"
+              value={delivery}
+              onChange={(e) => e.target.value && setDelivery(e.target.value)}
+              className={inp}
+            />
+          </div>
+
+          <div className="flex rounded-lg overflow-hidden border border-gray-300 bg-white">
+            {([['summary', 'Ringkasan SKU'], ['search', 'Cari Detail']] as const).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setTab(k)}
+                className={`px-4 min-h-10 text-xs font-bold ${tab === k ? 'bg-gray-900 text-white' : 'bg-white text-gray-600'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {tab === 'search' && (
+          <IbSearchPanel
+            delivery={delivery}
+            limit={limit}
+            customers={customers}
+            typeMap={typeMap}
+            notify={notify}
+          />
+        )}
+
+        {tab === 'summary' && (
+          <>
+
+        {/* ================================================
             FILTER
         ================================================= */}
 
         <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-3 mb-4 grid grid-cols-2 md:grid-cols-5 gap-2">
           <div>
-            <label className={lbl}>Tanggal pengiriman</label>
-            <input
-              type="date"
-              value={delivery}
-              onChange={(e) =>
-                e.target.value && setDelivery(e.target.value)
-              }
+            <label className={lbl}>Type Material</label>
+            <select
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
               className={inp}
-            />
+            >
+              <option value="">Semua</option>
+              {typeOptions.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div>
@@ -912,7 +969,14 @@ export default function InventoryPage() {
                         onClick={() => void toggle(r)}
                         className="border-b cursor-pointer hover:bg-amber-50"
                       >
-                        <td className="p-2 font-bold">{r.sku}</td>
+                        <td className="p-2">
+                          <div className="font-bold">{r.sku}</div>
+                          {typeMap.get(r.sku) && (
+                            <div className="text-[10px] font-semibold text-gray-500 uppercase">
+                              {typeMap.get(r.sku)}
+                            </div>
+                          )}
+                        </td>
                         <td className="p-2 text-gray-600">
                           {(r.sku_desc || '').replace(
                             `${r.sku}-`,
@@ -1036,6 +1100,9 @@ export default function InventoryPage() {
             </tbody>
           </table>
         </div>
+
+          </>
+        )}
 
         {/* ================================================
             STOCK CARD PRINT MODAL

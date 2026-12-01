@@ -13,6 +13,7 @@ interface Props {
   allOrders: Order[];
   whList: string[];
   skuRef: MutableRefObject<Map<string, number>>;
+  typeMap: Map<string, string>;
   checkerName: string;
   notify: Notify;
 }
@@ -34,7 +35,7 @@ async function fetchPaged<T>(build: (from: number, to: number) => PromiseLike<{ 
 
 type RowStatus = 'OPEN' | 'PARTIAL' | 'DONE' | 'OVER' | 'DI LUAR ORDER';
 
-export default function PickingTab({ active, allOrders, whList, skuRef, checkerName, notify }: Props) {
+export default function PickingTab({ active, allOrders, whList, skuRef, typeMap, checkerName, notify }: Props) {
   const [wh, setWh] = useState('');
   const [week, setWeek] = useState('');
   const [date, setDate] = useState('');
@@ -45,6 +46,7 @@ export default function PickingTab({ active, allOrders, whList, skuRef, checkerN
   const [keyboardOn, setKeyboardOn] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
   const [mode, setMode] = useState<'scan' | 'manual'>('scan');
+  const [sortBy, setSortBy] = useState<'lot' | 'type'>('lot'); // urutan tabel: LOT A-Z, atau per Material Type lalu LOT
   const [manual, setManual] = useState<Map<string, number>>(new Map());   // lot -> CT yang diisi manual
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [okKg, setOkKg] = useState<Map<string, number>>(new Map());        // lot -> kg hasil scan dengan fumigasi OK
@@ -154,10 +156,14 @@ export default function PickingTab({ active, allOrders, whList, skuRef, checkerN
       else if (picked >= target - 0.05) status = 'DONE';
       else if (picked > 0) status = 'PARTIAL';
       else status = 'OPEN';
-      return { lot, target: target ?? 0, picked, scanCt, manualCt, boxes: boxes.get(lot) || 0, status, inOrder: target !== undefined };
+      return { lot, type: typeMap.get(lot) || '', target: target ?? 0, picked, scanCt, manualCt, boxes: boxes.get(lot) || 0, status, inOrder: target !== undefined };
     });
-    return list.sort((a, b) => Number(b.inOrder) - Number(a.inOrder) || a.lot.localeCompare(b.lot));
-  }, [targets, pickedKg, boxes, manual, skuRef]);
+    const typeKey = (t: string) => (t === '' ? '\uffff' : t); // LOT tanpa type di paling bawah
+    return list.sort((a, b) =>
+      Number(b.inOrder) - Number(a.inOrder) ||
+      (sortBy === 'type' ? typeKey(a.type).localeCompare(typeKey(b.type)) : 0) ||
+      a.lot.localeCompare(b.lot));
+  }, [targets, pickedKg, boxes, manual, skuRef, typeMap, sortBy]);
 
   const totalTarget = rows.reduce((s, r) => s + r.target, 0);
   const fulfilled = rows.filter(r => r.inOrder).reduce((s, r) => s + Math.min(r.picked, r.target), 0);
@@ -382,13 +388,21 @@ export default function PickingTab({ active, allOrders, whList, skuRef, checkerN
           autoCapitalize="off"
           spellCheck={false}
           placeholder="Siap scan..."
-          className="w-full min-h-14 border-2 border-amber-500 rounded-lg text-center font-mono font-bold text-xl tracking-wider text-gray-900 focus:outline-none focus:ring-4 focus:ring-amber-300"
+          className="w-full min-h-14 bg-white border-2 border-amber-500 rounded-lg text-center font-mono font-bold text-xl tracking-wider text-gray-900 focus:outline-none focus:ring-4 focus:ring-amber-300"
         />
       </div>
 
       {/* TABEL PER LOT */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-        <div className="bg-gray-100 p-2 font-bold text-xs text-gray-700">Progress Picking per LOT (target = total order tanggal ini)</div>
+        <div className="bg-gray-100 p-2 flex flex-wrap items-center justify-between gap-2">
+          <span className="font-bold text-xs text-gray-700">Progress Picking per LOT (target = total order tanggal ini)</span>
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-gray-600">Urut:
+            <span className="inline-flex rounded-md overflow-hidden border border-gray-300">
+              <button type="button" onClick={() => setSortBy('lot')} className={`px-2 min-h-8 font-bold ${sortBy === 'lot' ? 'bg-gray-900 text-white' : 'bg-white'}`}>LOT</button>
+              <button type="button" onClick={() => setSortBy('type')} className={`px-2 min-h-8 font-bold ${sortBy === 'type' ? 'bg-gray-900 text-white' : 'bg-white'}`}>Type</button>
+            </span>
+          </span>
+        </div>
         <div className="max-h-[50vh] overflow-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-gray-900 text-white sticky top-0">
@@ -408,7 +422,7 @@ export default function PickingTab({ active, allOrders, whList, skuRef, checkerN
                 const commit = () => { if (draft !== undefined) { const n = parseFloat(draft); if (!isNaN(n)) commitManual(r.lot, n); else setDrafts(p => { const x = { ...p }; delete x[r.lot]; return x; }); } };
                 return (
                   <tr key={r.lot} className="border-b align-top">
-                    <td className="p-2 font-bold">{r.lot}</td>
+                    <td className="p-2"><div className="font-bold">{r.lot}</div>{r.type && <div className="text-[10px] font-semibold text-gray-500 uppercase">{r.type}</div>}</td>
                     <td className="p-2">{r.inOrder ? `${r.target} CT` : '-'}</td>
                     <td className="p-2 text-blue-600 font-bold">{r.picked} CT <span className="text-gray-400 font-normal">({r.boxes} bx{r.manualCt > 0 ? ` + ${r.manualCt} man` : ''})</span></td>
                     <td className={`p-2 font-semibold ${r.inOrder && sisa < -0.05 ? 'text-red-600' : ''}`}>{r.inOrder ? `${sisa} CT` : '-'}</td>

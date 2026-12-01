@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
-import { loadSkuMap } from '@/lib/dashboardData';
+import { loadSkuMaps } from '@/lib/sku';
 import type { AsnSummary } from '@/lib/inbound';
 import { AppNav } from '@/components/AppNav';
 import { useToast } from '@/components/ui/Toast';
@@ -21,6 +21,7 @@ export default function InboundPage() {
   const [asns, setAsns] = useState<AsnSummary[]>([]);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [skuMap, setSkuMap] = useState<Map<string, number>>(new Map());
+  const [typeMap, setTypeMap] = useState<Map<string, string>>(new Map());
 
   const loadAsns = useCallback(async () => {
     const { data, error } = await supabase.from('inbound_asn_summary').select('*')
@@ -31,7 +32,7 @@ export default function InboundPage() {
 
   useEffect(() => {
     setChecker(localStorage.getItem(NAME_KEY) || '');
-    loadSkuMap().then(setSkuMap).catch(() => {});
+    loadSkuMaps().then(m => { setSkuMap(m.weights); setTypeMap(m.types); }).catch(() => {});
     loadAsns();
   }, [loadAsns]);
 
@@ -71,10 +72,10 @@ export default function InboundPage() {
       </div>
 
       {tab === 'asn' && (
-        <AsnTab asns={asns} skuMap={skuMap} checker={checker} notify={notify} onChanged={loadAsns}
+        <AsnTab asns={asns} skuMap={skuMap} typeMap={typeMap} checker={checker} notify={notify} onChanged={loadAsns}
           onOpen={id => { setActiveId(id); setTab('record'); }} />
       )}
-      {tab === 'record' && <RecordTab asn={active} skuMap={skuMap} checker={checker} notify={notify} />}
+      {tab === 'record' && <RecordTab asn={active} skuMap={skuMap} typeMap={typeMap} checker={checker} notify={notify} />}
       {tab === 'receive' && <ReceiveTab asn={active} checker={checker} notify={notify} />}
     </div>
   );
