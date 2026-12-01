@@ -24,3 +24,66 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* =========================================
+   STOCK CARD PRINT STYLES (A4 LANDSCAPE)
+   ========================================= */
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 6mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* Sembunyikan seluruh UI aplikasi saat print */
+  body * {
+    visibility: hidden;
+  }
+
+  /* Tampilkan hanya area cetak kartu stock */
+  #stock-card-print-root,
+  #stock-card-print-root * {
+    visibility: visible;
+  }
+
+  #stock-card-print-root {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    background: #ffffff !important;
+  }
+
+  /* 1 Lokasi = 1 Lembar Kertas A4 */
+  .stock-card-sheet {
+    width: 285mm;
+    page-break-after: always;
+    break-after: page;
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .stock-card-sheet:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  .stock-card-table thead {
+    display: table-header-group;
+  }
+
+  .stock-card-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
