@@ -1,15 +1,13 @@
 'use client';
 import { Fragment, useState } from 'react';
 import type { PoRow, Stage } from '@/lib/dashboardData';
+import { STAGE_BADGE_CLS, STAGE_LABEL, STAGE_ORDER } from '@/lib/stage';
+import GenerateReportButton from '@/components/reports/GenerateReportButton';
+import type { ToastType } from '@/components/ui/Toast';
 
-export const STAGE_META: Record<Stage, { label: string; cls: string }> = {
-  OPEN: { label: 'OPEN', cls: 'bg-gray-200 text-gray-700' },
-  GROUPING: { label: 'GROUPING', cls: 'bg-sky-100 text-sky-900' },
-  QC: { label: 'QC DONE', cls: 'bg-indigo-100 text-indigo-900' },
-  MONITORING: { label: 'MONITORING', cls: 'bg-amber-100 text-amber-900' },
-  READY: { label: 'READY TO LOAD', cls: 'bg-orange-200 text-orange-900' },
-  LOADED: { label: 'LOADED', cls: 'bg-green-200 text-green-900' },
-};
+export const STAGE_META: Record<Stage, { label: string; cls: string }> = Object.fromEntries(
+  STAGE_ORDER.map(st => [st, { label: STAGE_LABEL[st], cls: STAGE_BADGE_CLS[st] }]),
+) as Record<Stage, { label: string; cls: string }>;
 
 const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 
@@ -28,7 +26,7 @@ function Tick({ done, at, by }: { done: boolean; at: string | null; by: string |
   return <div className="text-[11px] leading-tight"><span className="text-green-700 font-extrabold">✓</span> {fmt(at)}<div className="text-gray-500">{by}</div></div>;
 }
 
-export default function PoTable({ rows }: { rows: PoRow[] }) {
+export default function PoTable({ rows, notify }: { rows: PoRow[]; notify: (msg: string, type?: ToastType) => void }) {
   const [open, setOpen] = useState<Set<string>>(new Set());
   const toggle = (k: string) => setOpen(p => { const n = new Set(p); if (n.has(k)) n.delete(k); else n.add(k); return n; });
 
@@ -69,6 +67,7 @@ export default function PoTable({ rows }: { rows: PoRow[] }) {
                 <tr className="bg-gray-50 border-b">
                   <td colSpan={10} className="p-3">
                     {r.notes.length > 0 && <ul className="mb-2 text-orange-800 font-semibold space-y-0.5">{r.notes.map(n => <li key={n}>⚠ {n}</li>)}</ul>}
+                    <div className="flex flex-wrap gap-4 items-start">
                     <table className="w-full max-w-xl text-[11px]">
                       <thead><tr className="text-gray-500"><th className="text-left p-1">LOT</th><th className="text-left p-1">Target</th><th className="text-left p-1">Scanned</th><th className="text-left p-1">Loaded</th><th className="text-left p-1">Sisa scan</th></tr></thead>
                       <tbody>
@@ -80,6 +79,12 @@ export default function PoTable({ rows }: { rows: PoRow[] }) {
                         ))}
                       </tbody>
                     </table>
+                    {r.eta && (
+                      <div className="w-full sm:w-64">
+                        <GenerateReportButton target={{ scope: 'order', po_number: r.po, arrival_time: r.eta }} notify={notify} />
+                      </div>
+                    )}
+                    </div>
                   </td>
                 </tr>
               )}

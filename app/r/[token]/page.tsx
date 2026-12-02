@@ -1,0 +1,205 @@
+// Halaman report evidence PUBLIK (tanpa login): /r/<token>
+// Data selalu diambil langsung dari DB per request, jadi foto/status baru langsung tampil tanpa generate ulang link.
+import { Suspense, cache } from 'react';
+import type { Metadata } from 'next';
+import { headers } from 'next/headers';
+import { after } from 'next/server';
+import { notFound } from 'next/navigation';
+import {
+  PUBLIC_REFRESH_SECONDS, fmtDate, fmtDateTime, fmtEta,
+} from '@/config/reportShare';
+import { STAGE_BADGE_CLS } from '@/lib/stage';
+import { baseUrl, recordView, resolveToken } from '@/lib/reports/shareLinks';
+import { loadDispatchReport, loadOrderReport, type EvidenceReport, type Progress } from '@/lib/reports/evidenceData';
+import type { EvidencePhoto } from '@/lib/reports/shipmentData';
+import PhotoGallery, { type GalleryGroup } from '@/components/reports/PhotoGallery';
+import AutoRefresh from '@/components/reports/AutoRefresh';
+
+const BOT_UA = /bot|crawler|spider|preview|WhatsApp|facebookexternalhit|TelegramBot|Slackbot|Discordbot/i;
+
+// Satu kali query per request (dipakai generateMetadata dan halaman)
+const getReport = cache(async (token: string) => {
+  const link = await resolveToken(token);
+  if (!link) return null;
+  const report = link.scope === 'order'
+    ? await loadOrderReport(link.po_number as string, link.arrival_time as string)
+    : await loadDispatchReport(Number(link.dispatch_id));
+  return report ? { link, report } : null;
+});
+
+const titleOf = (r: EvidenceReport) =>
+  r.kind === 'order'
+    ? `Evidence PO ${r.po} · ETA ${fmtEta(r.eta)}`
+    : `Evidence Armada ${r.vehicle || r.ritLabel || ''} · ETA ${fmtEta(r.eta)}`.replace(/\s+/g, ' ');
+
+export async function generateMetadata({ params }: PageProps<'/r/[token]'>): Promise<Metadata> {
+  const { token } = await params;
+  const robots = { index: false, follow: false };
+  const data = await getReport(token);
+  if (!data) return { title: 'Link report tidak tersedia', robots };
+
+  const r = data.report;
+  const title = titleOf(r);
+  const description = [
+    `Status: ${r.stageLabel}`,
+    r.date && `Tgl ${fmtDate(r.date)}`,
+    r.vehicle && `Armada ${r.vehicle}`,
+    `${r.photoCount} foto evidence`,
+    r.lastUpdated && `Update ${fmtDateTime(r.lastUpdated)}`,
+  ].filter(Boolean).join(' · ');
+  const image = r.photos[0]?.url || '/assa-logo.jpg';
+
+  return {
+    metadataBase: new URL(baseUrl()),
+    title, description, robots,
+    openGraph: { title, description, type: 'website', siteName: 'ASSA VCP', locale: 'id_ID', images: [{ url: image, alt: title }] },
+    twitter: { card: 'summary_large_image', title, description, images: [image] },
+  };
+}
+
+export default function ReportPage({ params }: PageProps<'/r/[token]'>) {
+  return (
+    <main className="min-h-screen bg-gray-50 text-gray-900">
+      <div className="max-w-2xl mx-auto p-3 sm:p-5">
+        <Suspense fallback={<Skeleton />}>
+          {params.then(({ token }) => <ReportContent token={token} />)}
+        </Suspense>
+      </div>
+    </main>
+  );
+}
+
+async function ReportContent({ token }: { token: string }) {
+  const data = await getReport(token);
+  if (!data) notFound();
+  const { link, report: r } = data;
+
+  // Hitung view hanya untuk pembukaan halaman oleh orang: bukan bot preview, bukan auto-refresh (request RSC)
+  const h = await headers();
+  if (!BOT_UA.test(h.get('user-agent') || '') && !h.get('rsc')) after(() => recordView(link).catch(() => undefined));
+
+  return (
+    <>
+      <Header r={r} />
+      <Section title="Progres">
+        <ProgressBlock p={r.progress} />
+        {r.kind === 'dispatch' && <PoList r={r} />}
+      </Section>
+      <Section title="Timeline">
+        <ol className="relative border-l-2 border-gray-200 ml-2">
+          {r.timeline.map(t => (
+            <li key={t.key} className="ml-4 pb-3 last:pb-0">
+              <span className={`absolute -left-[9px] mt-1 w-4 h-4 rounded-full border-2 ${t.done ? 'bg-green-600 border-green-600' : 'bg-white border-gray-300'}`} />
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                <span className={`text-sm font-bold ${t.done ? 'text-gray-900' : 'text-gray-400'}`}>{t.label}</span>
+                <span className="text-xs text-gray-500 tabular-nums">{t.at ? fmtDateTime(t.at) : t.done ? '' : 'Belum'}</span>
+              </div>
+              {t.detail && <div className="text-xs text-gray-500">{t.detail}</div>}
+            </li>
+          ))}
+        </ol>
+      </Section>
+      <Section title={`Foto Evidence (${r.photoCount})`}>
+        <PhotoGallery groups={galleryGroups(r)} />
+      </Section>
+      <footer className="text-center text-[11px] text-gray-400 py-4">
+        Data diambil langsung dari sistem ASSA VCP. Halaman memuat ulang otomatis tiap {PUBLIC_REFRESH_SECONDS} detik.
+      </footer>
+    </>
+  );
+}
+
+function Header({ r }: { r: EvidenceReport }) {
+  const rows: [string, string][] = r.kind === 'order'
+    ? [['No. PO', r.po], ['Tanggal', fmtDate(r.date)], ['ETA', fmtEta(r.eta)], ['Rit', r.ritLabel || fmtEta(r.eta)], ['Armada', r.vehicle || '-'], ['Tujuan', [r.wh, r.blend].filter(Boolean).join(' · ') || '-']]
+    : [['Armada', r.vehicle || '-'], ['Rit', r.ritLabel || fmtEta(r.eta)], ['Tanggal', fmtDate(r.date)], ['ETA', fmtEta(r.eta)], ['Gudang', r.wh || '-'], ['Jumlah PO', String(r.orders.length)]];
+  return (
+    <header className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-3">
+      <div className="flex items-start justify-between gap-3 mb-3">
+        <div>
+          <div className="text-[11px] font-bold uppercase tracking-wide text-gray-500">{r.kind === 'order' ? 'Report Evidence Pengiriman' : 'Report Evidence Armada'}</div>
+          <h1 className="text-lg font-extrabold leading-tight">{r.kind === 'order' ? `PO ${r.po}` : r.vehicle || r.ritLabel || 'Armada'}</h1>
+        </div>
+        <span className={`flex-none px-2.5 py-1 rounded-md text-xs font-extrabold ${STAGE_BADGE_CLS[r.stage]}`}>{r.stageLabel}</span>
+      </div>
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
+        {rows.map(([k, v]) => (
+          <div key={k}><dt className="text-[11px] text-gray-500">{k}</dt><dd className="font-bold break-words">{v}</dd></div>
+        ))}
+      </dl>
+      <div className="flex flex-wrap items-center justify-between gap-2 mt-3 pt-3 border-t border-gray-100">
+        <span className="text-xs text-gray-600">Terakhir diperbarui: <strong>{r.lastUpdated ? fmtDateTime(r.lastUpdated) : '-'}</strong></span>
+        <AutoRefresh seconds={PUBLIC_REFRESH_SECONDS} />
+      </div>
+    </header>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-3">
+      <h2 className="font-bold text-sm mb-3">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function Bar({ label, value, total, color, sub }: { label: string; value: number; total: number; color: string; sub: string }) {
+  const pct = total > 0 ? Math.min(100, Math.round((value / total) * 100)) : 0;
+  return (
+    <div>
+      <div className="flex justify-between text-xs font-bold"><span>{label}</span><span className="tabular-nums">{pct}%</span></div>
+      <div className="bg-gray-200 rounded h-2.5 overflow-hidden my-1"><div className={`h-full ${color}`} style={{ width: `${pct}%` }} /></div>
+      <div className="text-[11px] text-gray-500 tabular-nums">{sub}</div>
+    </div>
+  );
+}
+
+function ProgressBlock({ p }: { p: Progress }) {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <Bar label="Scan monitoring" value={p.scanned} total={p.target} color="bg-gray-900" sub={`${p.scanned} / ${p.target} CT · ${p.boxes} box`} />
+      <Bar label="Muat ke truk" value={p.loaded} total={p.target} color="bg-orange-500" sub={`${p.loaded} / ${p.target} CT · ${p.loadedBoxes}/${p.boxes} box`} />
+    </div>
+  );
+}
+
+function PoList({ r }: { r: Extract<EvidenceReport, { kind: 'dispatch' }> }) {
+  return (
+    <ul className="mt-4 divide-y divide-gray-100 border-t border-gray-100">
+      {r.orders.map(o => (
+        <li key={o.po} className="py-2 flex items-center justify-between gap-2 text-sm">
+          <div className="min-w-0">
+            <div className="font-bold">PO {o.po}</div>
+            <div className="text-[11px] text-gray-500 tabular-nums">{o.blend || '-'} · muat {o.progress.loaded}/{o.progress.target} CT · 📷 {o.photos.length}</div>
+          </div>
+          <span className={`flex-none px-2 py-0.5 rounded text-[11px] font-extrabold ${STAGE_BADGE_CLS[o.stage]}`}>{o.stageLabel}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function galleryGroups(r: EvidenceReport): GalleryGroup[] {
+  const toItem = (p: EvidencePhoto) => ({
+    url: p.url,
+    label: p.po ? `PO ${p.po} · ${p.label}` : p.label,
+    caption: p.takenAt ? fmtDateTime(p.takenAt) : '',
+  });
+  const by = (s: EvidencePhoto['stage']) => r.photos.filter(p => p.stage === s).map(toItem);
+  return [
+    { title: '1. Evidence staging (monitoring)', photos: by('MONITORING') },
+    { title: '2. Trap armada, sebelum muat', photos: by('TRAP_BEFORE') },
+    { title: '3. Trap armada, setelah muat', photos: by('TRAP_AFTER') },
+  ];
+}
+
+function Skeleton() {
+  return (
+    <div className="animate-pulse space-y-3" aria-label="Memuat report">
+      <div className="h-40 bg-white rounded-xl border border-gray-200" />
+      <div className="h-24 bg-white rounded-xl border border-gray-200" />
+      <div className="h-64 bg-white rounded-xl border border-gray-200" />
+    </div>
+  );
+}

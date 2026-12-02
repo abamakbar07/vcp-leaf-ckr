@@ -5,8 +5,9 @@ import { fetchByPo, fetchPaged, whOf } from './db';
 import { loadSkuMaps } from './sku';
 import { shiftDays, todayLocal } from './orders';
 import { DEFAULT_FUM_LIMIT, ibStaleness, loadCurrentSnapshot, loadFumigationLimit } from './inventory';
+import { deriveStage, type Stage } from './stage';
 
-export type Stage = 'OPEN' | 'GROUPING' | 'QC' | 'MONITORING' | 'READY' | 'LOADED';
+export type { Stage };
 export type PickStatus = 'OPEN' | 'PARTIAL' | 'DONE' | 'OVER' | 'DI LUAR ORDER';
 
 export interface LotLine { lot: string; target: number; scanned: number; loaded: number }
@@ -167,12 +168,7 @@ export async function fetchDashboard(date: string, wh: string, sku: Map<string, 
     const grouping = { done: !!st?.grouping_done, at: st?.grouping_at || null, by: st?.grouping_by || null };
     const qc = { done: !!st?.qc_done, at: st?.qc_at || null, by: st?.qc_by || null };
 
-    let stage: Stage = 'OPEN';
-    if (target > 0 && loaded >= target - 0.05) stage = 'LOADED';
-    else if (target > 0 && scanned >= target - 0.05) stage = 'READY';
-    else if (scanned > 0) stage = 'MONITORING';
-    else if (qc.done) stage = 'QC';
-    else if (grouping.done) stage = 'GROUPING';
+    const stage: Stage = deriveStage({ target, scanned, loaded, qcDone: qc.done, groupingDone: grouping.done });
 
     const notes: string[] = [];
     if (scanned > 0 && !grouping.done) notes.push('Grouping belum dicentang');

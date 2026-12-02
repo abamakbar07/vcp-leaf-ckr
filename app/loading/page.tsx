@@ -1,8 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { createClient } from '@supabase/supabase-js';
+import GenerateReportButton from '@/components/reports/GenerateReportButton';
 
 export default function LoadingValidation() {
   const supabase = createClient(
@@ -13,6 +14,8 @@ export default function LoadingValidation() {
   const [loadedItems, setLoadedItems] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [feedback, setFeedback] = useState({ message: '', type: '' });
+  const [rits, setRits] = useState<string[]>([]); // RIT (arrival_time) milik PO aktif
+  const notify = (message: string, type: string) => setFeedback({ message, type });
 
   // 1. Fetch Loaded Items (Realtime or Poll)
   const fetchLoadedItems = async (po: string) => {
@@ -25,6 +28,8 @@ export default function LoadingValidation() {
       .order('scanned_at', { ascending: false });
 
     if (!error && data) setLoadedItems(data);
+    const { data: ords } = await supabase.from('vcp-op-orders').select('arrival_time').eq('po_number', po).order('arrival_time');
+    setRits(Array.from(new Set((ords || []).map((o: any) => o.arrival_time).filter(Boolean))));
     setIsLoading(false);
   };
 
@@ -47,26 +52,9 @@ export default function LoadingValidation() {
     }
   };
 
-  // 3. Generate Shareable Link Feature
-  const handleGenerateLink = async () => {
-    if (!activePO) {
-      setFeedback({ message: '⚠️ Pilih PO terlebih dahulu!', type: 'warning' });
-      return;
-    }
-
-    try {
-      // Automatically uses the current deployment domain (localhost or Cloudflare Pages URL)
-      const baseUrl = window.location.origin;
-      const shareUrl = `${baseUrl}/dispatch/share/${activePO}`;
-      
-      await navigator.clipboard.writeText(shareUrl);
-      setFeedback({ message: '🚀 Link Dispatch berhasil di-copy ke clipboard!', type: 'success' });
-      
-      // Optional: Update dispatch status in database
-      await supabase.from('vcp-op-orders').update({ status: 'DISPATCHED' }).eq('po_number', activePO);
-    } catch (err) {
-      setFeedback({ message: '❌ Gagal copy link!', type: 'error' });
-    }
+  // 3. Report evidence publik per PO + RIT (link /r/<token>, dibuat lewat /api/reports/share)
+  const markDispatched = async (rit: string) => {
+    await supabase.from('vcp-op-orders').update({ status: 'DISPATCHED' }).eq('po_number', activePO).eq('arrival_time', rit);
   };
 
   return (
@@ -87,7 +75,7 @@ export default function LoadingValidation() {
           placeholder="Masukkan Nomor PO"
           className="border p-2 rounded flex-1"
           value={activePO}
-          onChange={(e) => setActivePO(e.target.value)}
+          onChange={(e) => { setActivePO(e.target.value); setRits([]); }}
           onKeyDown={(e) => e.key === 'Enter' && fetchLoadedItems(activePO)}
         />
         <button onClick={() => fetchLoadedItems(activePO)} className="bg-blue-600 text-white px-4 py-2 rounded">
@@ -130,13 +118,22 @@ export default function LoadingValidation() {
         </table>
       </div>
 
-      {/* Generate Link Action */}
-      <button 
-        onClick={handleGenerateLink}
-        className="w-full bg-slate-800 hover:bg-slate-900 text-white font-bold py-3 rounded-lg flex items-center justify-center gap-2 transition-colors"
-      >
-        <span>🚀 Selesaikan Loading & Generate Link</span>
-      </button>
+      {/* Generate Report (per RIT) */}
+      {activePO && rits.length === 0 && !isLoading && (
+        <p className="text-sm text-slate-500">Tekan &quot;Load Data&quot; untuk menampilkan tombol Generate Report per RIT.</p>
+      )}
+      <div className="space-y-3">
+        {rits.map(rit => (
+          <div key={rit} className="bg-white shadow rounded p-3">
+            <div className="text-sm font-bold text-slate-700 mb-2">PO {activePO} · RIT {rit}</div>
+            <GenerateReportButton
+              target={{ scope: 'order', po_number: activePO, arrival_time: rit }}
+              notify={notify}
+              onGenerated={() => markDispatched(rit)}
+            />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

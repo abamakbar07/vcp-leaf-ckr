@@ -10,6 +10,7 @@ import { useToast } from '@/components/ui/Toast';
 import SkuMasterSection from '@/components/admin/SkuMasterSection';
 import OrderImportSection from '@/components/admin/OrderImportSection';
 import ExportSection from '@/components/admin/ExportSection';
+import ShareLinksSection from '@/components/admin/ShareLinksSection';
 import MasterOrdersSection from '@/components/admin/MasterOrdersSection';
 import InventoryImportSection from '@/components/admin/InventoryImportSection';
 
@@ -50,6 +51,7 @@ export default function AdminPage() {
         <SkuMasterSection rows={skuRows} hasTypeColumn={hasTypeColumn} onSaved={loadSku} notify={notify} />
         <OrderImportSection skuMap={skuMap} onSaved={loadMaster} notify={notify} />
         <ExportSection orders={orders} notify={notify} />
+        <ShareLinksSection notify={notify} />
         <MasterOrdersSection orders={orders} sinceDays={sinceDays} onSinceDaysChange={setSinceDays} loading={loading} onReload={loadMaster} notify={notify} />
       </Suspense>
     </div>

@@ -1,0 +1,178 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+// Export Excel rekap pengiriman (1 baris per PO + RIT) untuk rentang tanggal.
+// Streaming: workbook ditulis per chunk order langsung ke response, jadi memori server tetap kecil untuk data besar.
+import { PassThrough, Readable } from 'node:stream';
+import ExcelJS from 'exceljs';
+import { NextResponse } from 'next/server';
+import { requireApiAuth } from '@/lib/auth/session';
+import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { EXPORT_MAX_RANGE_DAYS, MIN_EVIDENCE_PHOTOS, REPORT_TIMEZONE, fmtEta } from '@/config/reportShare';
+import { STAGE_LABEL, STAGE_ORDER, type Stage } from '@/lib/stage';
+import { ORDER_COLUMNS, loadDispatchSessions, loadShipments, type DispatchInfo, type OrderRef } from '@/lib/reports/shipmentData';
+import { ensureLinksBulk, reportUrl } from '@/lib/reports/shareLinks';
+
+const CHUNK = 500;
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
+const WIB_OFFSET_MS = 7 * 60 * 60 * 1000; // Asia/Jakarta tanpa DST
+
+const COLUMNS: Partial<ExcelJS.Column>[] = [
+  { header: 'Tanggal', key: 'date', width: 12, style: { numFmt: 'yyyy-mm-dd' } },
+  { header: 'No. PO', key: 'po', width: 16 },
+  { header: 'WH', key: 'wh', width: 7 },
+  { header: 'Blend / Tujuan', key: 'blend', width: 16 },
+  { header: 'ETA / RIT', key: 'eta', width: 9 },
+  { header: 'RIT Armada', key: 'ritLabel', width: 12 },
+  { header: 'No. Polisi', key: 'vehicle', width: 14 },
+  { header: 'Status', key: 'status', width: 15 },
+  { header: 'Grouping', key: 'groupingAt', width: 17 },
+  { header: 'QC', key: 'qcAt', width: 17 },
+  { header: 'Scan Pertama', key: 'firstScanAt', width: 17 },
+  { header: 'Scan Terakhir', key: 'lastScanAt', width: 17 },
+  { header: 'Muat Pertama', key: 'firstLoadedAt', width: 17 },
+  { header: 'Muat Terakhir', key: 'lastLoadedAt', width: 17 },
+  { header: 'Data Armada Dibuat', key: 'dispatchAt', width: 17 },
+  { header: 'Target (CT)', key: 'target', width: 11 },
+  { header: 'Scan (CT)', key: 'scanned', width: 10 },
+  { header: 'Muat (CT)', key: 'loaded', width: 10 },
+  { header: 'Box Scan', key: 'boxes', width: 9 },
+  { header: 'Box Muat', key: 'loadedBoxes', width: 9 },
+  { header: 'Foto Monitoring', key: 'monPhotos', width: 10 },
+  { header: 'Foto Armada', key: 'trapPhotos', width: 10 },
+  { header: 'Total Foto', key: 'totalPhotos', width: 10 },
+  { header: 'Link Report PO', key: 'linkOrder', width: 18 },
+  { header: 'Link Report Armada', key: 'linkDispatch', width: 18 },
+];
+const DATETIME_KEYS = ['groupingAt', 'qcAt', 'firstScanAt', 'lastScanAt', 'firstLoadedAt', 'lastLoadedAt', 'dispatchAt'];
+COLUMNS.forEach(c => { if (DATETIME_KEYS.includes(c.key as string)) c.style = { numFmt: 'yyyy-mm-dd hh:mm' }; });
+
+// Excel tidak punya timezone: simpan jam dinding WIB sebagai tanggal Excel
+const wibDate = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() + WIB_OFFSET_MS) : null);
+const ymdDate = (ymd: string) => (YMD.test(ymd) ? new Date(`${ymd}T00:00:00Z`) : ymd);
+const link = (url: string | null, empty: string) => (url ? { text: 'Buka report', hyperlink: url, tooltip: url } : empty);
+
+export async function GET(request: Request) {
+  const auth = await requireApiAuth('dashboard');
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
+  const sp = new URL(request.url).searchParams;
+  const from = sp.get('from') || '';
+  const to = sp.get('to') || from;
+  const wh = (sp.get('wh') || 'ALL').trim();
+  const status = (sp.get('status') || 'ALL').trim();
+  if (!YMD.test(from) || !YMD.test(to)) return NextResponse.json({ error: 'Tanggal harus format YYYY-MM-DD.' }, { status: 400 });
+  if (from > to) return NextResponse.json({ error: 'Tanggal "dari" harus sebelum atau sama dengan "sampai".' }, { status: 400 });
+  const days = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
+  if (days > EXPORT_MAX_RANGE_DAYS) return NextResponse.json({ error: `Rentang maksimal ${EXPORT_MAX_RANGE_DAYS} hari (dipilih ${days} hari).` }, { status: 400 });
+  if (status !== 'ALL' && !STAGE_ORDER.includes(status as Stage)) return NextResponse.json({ error: 'Status tidak dikenal.' }, { status: 400 });
+  if (!/^[\w-]{1,20}$/.test(wh)) return NextResponse.json({ error: 'WH tidak valid.' }, { status: 400 });
+
+  const ordersQuery = (offset: number) => {
+    let q: any = supabaseAdmin.from('vcp-op-orders').select(ORDER_COLUMNS).gte('arrival_date', from).lte('arrival_date', to);
+    if (wh !== 'ALL') q = wh === 'WH01' ? q.or('wh_id.eq.WH01,wh_id.is.null') : q.eq('wh_id', wh);
+    return q.order('arrival_date').order('arrival_time').order('po_number').range(offset, offset + CHUNK - 1);
+  };
+
+  // Cek query pertama sebelum mulai streaming, supaya error DB masih bisa dikembalikan sebagai JSON
+  const first = await ordersQuery(0);
+  if (first.error) return NextResponse.json({ error: first.error.message }, { status: 500 });
+
+  const out = new PassThrough();
+  const wb = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: out, useStyles: true, useSharedStrings: false });
+  wb.creator = 'ASSA VCP';
+  wb.created = new Date();
+
+  const produce = async () => {
+    const ws = wb.addWorksheet('Rekap Pengiriman', { views: [{ state: 'frozen', ySplit: 1 }] });
+    ws.columns = COLUMNS;
+    ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: COLUMNS.length } };
+    const header = ws.getRow(1);
+    header.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    header.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F2937' } };
+    header.commit();
+
+    const dispatchCache = new Map<number, DispatchInfo>();
+    let total = 0;
+    let page: OrderRef[] = (first.data || []) as OrderRef[];
+    for (let offset = 0; page.length > 0; offset += CHUNK) {
+      if (request.signal.aborted) throw new Error('Download dibatalkan');
+
+      const rows = await loadShipments(supabaseAdmin, page);
+      if (dispatchCache.size > 5000) dispatchCache.clear(); // batas memori; sesi lama di-load ulang kalau perlu
+      const needIds = Array.from(new Set(rows.map(r => r.dispatchId).filter((v): v is number => !!v && !dispatchCache.has(v))));
+      (await loadDispatchSessions(supabaseAdmin, needIds)).forEach((v, k) => dispatchCache.set(k, v));
+
+      const picked = status === 'ALL' ? rows : rows.filter(r => r.stage === status);
+      const dispOf = (r: (typeof rows)[number]) => (r.dispatchId ? dispatchCache.get(r.dispatchId) || null : null);
+
+      // Link hanya untuk baris yang sudah punya evidence (sama dengan syarat tombol Generate Report)
+      const eligibleOrders = picked.filter(r => r.monitoringPhotos.length + (dispOf(r)?.photos.length || 0) >= MIN_EVIDENCE_PHOTOS);
+      const eligibleDispatch = Array.from(new Set(picked.filter(r => {
+        const d = dispOf(r);
+        return d && (d.photos.length > 0 || r.monitoringPhotos.length > 0);
+      }).map(r => r.dispatchId as number)));
+      const tokens = await ensureLinksBulk(
+        eligibleOrders.map(r => ({ po: r.po, arrivalTime: r.arrivalTime })), eligibleDispatch, auth.user.id,
+      );
+
+      for (const r of picked) {
+        const d = dispOf(r);
+        const oTok = tokens.orders.get(`${r.po}|${r.arrivalTime}`);
+        const dTok = r.dispatchId ? tokens.dispatches.get(String(r.dispatchId)) : undefined;
+        const row = ws.addRow({
+          date: ymdDate(r.date), po: r.po, wh: r.wh, blend: r.blend, eta: fmtEta(r.arrivalTime),
+          ritLabel: d?.ritNumber || '', vehicle: d?.vehicle || '', status: STAGE_LABEL[r.stage],
+          groupingAt: wibDate(r.groupingAt), qcAt: wibDate(r.qcAt),
+          firstScanAt: wibDate(r.firstScanAt), lastScanAt: wibDate(r.lastScanAt),
+          firstLoadedAt: wibDate(r.firstLoadedAt), lastLoadedAt: wibDate(r.lastLoadedAt),
+          dispatchAt: wibDate(d?.createdAt || null),
+          target: r.target, scanned: r.scanned, loaded: r.loaded, boxes: r.boxes, loadedBoxes: r.loadedBoxes,
+          monPhotos: r.monitoringPhotos.length, trapPhotos: d?.photos.length || 0,
+          totalPhotos: r.monitoringPhotos.length + (d?.photos.length || 0),
+          linkOrder: link(oTok ? reportUrl(oTok, request.url) : null, 'Belum ada evidence'),
+          linkDispatch: link(dTok ? reportUrl(dTok, request.url) : null, d ? 'Belum ada evidence' : 'Armada belum dicatat'),
+        });
+        for (const key of ['linkOrder', 'linkDispatch']) {
+          const cell = row.getCell(key);
+          cell.font = typeof cell.value === 'object' && cell.value
+            ? { color: { argb: 'FF0563C1' }, underline: true }
+            : { color: { argb: 'FF9CA3AF' }, italic: true };
+        }
+        row.commit();
+        total += 1;
+      }
+
+      if (page.length < CHUNK) break;
+      const next = await ordersQuery(offset + CHUNK);
+      if (next.error) throw next.error;
+      page = (next.data || []) as OrderRef[];
+    }
+    ws.commit();
+
+    const info = wb.addWorksheet('Filter');
+    info.columns = [{ header: 'Parameter', key: 'k', width: 22 }, { header: 'Nilai', key: 'v', width: 40 }];
+    info.getRow(1).font = { bold: true };
+    [
+      ['Tanggal dari', from], ['Tanggal sampai', to], ['Warehouse', wh], ['Status', status === 'ALL' ? 'Semua' : STAGE_LABEL[status as Stage]],
+      ['Jumlah baris', total],
+      ['Diexport oleh', auth.user.full_name || auth.user.user_id],
+      ['Waktu export', new Date().toLocaleString('id-ID', { timeZone: REPORT_TIMEZONE }) + ' WIB'],
+      ['Catatan', `Waktu dalam WIB. Link report dibuat otomatis untuk baris yang punya minimal ${MIN_EVIDENCE_PHOTOS} foto evidence.`],
+    ].forEach(([k, v]) => info.addRow({ k, v }).commit());
+    info.commit();
+    await wb.commit();
+  };
+
+  produce().catch(err => {
+    console.error('Export rekap pengiriman gagal:', err);
+    out.destroy(err instanceof Error ? err : new Error(String(err)));
+  });
+
+  const filename = `Rekap_Pengiriman_${from}_sd_${to}_${wh}${status === 'ALL' ? '' : `_${status}`}.xlsx`;
+  return new Response(Readable.toWeb(out) as ReadableStream, {
+    headers: {
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-store',
+    },
+  });
+}

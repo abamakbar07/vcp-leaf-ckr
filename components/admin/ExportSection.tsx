@@ -5,7 +5,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { fetchByPo, fetchPaged } from '@/lib/db';
 import { writeWorkbook } from '@/lib/excel';
-import { countDispatchPhotos, generateOutboundPdf } from '@/lib/pdfReport';
 import type { ToastType } from '@/components/ui/Toast';
 
 interface Props {
@@ -23,22 +22,12 @@ export default function ExportSection({ orders, notify }: Props) {
   const [manualPo, setManualPo] = useState('');
   const [busyXls, setBusyXls] = useState(false);
 
-  const [sessions, setSessions] = useState<any[]>([]);
-  const [sessionId, setSessionId] = useState('');
-  const [busyPdf, setBusyPdf] = useState(false);
-
   const dates = useMemo(() => Array.from(new Set(orders.map(o => o.arrival_date))).sort().reverse(), [orders]);
   const rits = useMemo(() => Array.from(new Set(orders.filter(o => !date || o.arrival_date === date).map(o => o.arrival_time))).sort(), [orders, date]);
   const visible = useMemo(() => orders.filter(o => (!date || o.arrival_date === date) && (!rit || o.arrival_time === rit)), [orders, date, rit]);
 
   // Filter berubah -> otomatis centang semua PO yang tampil (sama seperti versi lama)
   useEffect(() => { setSelected(new Set(visible.map(keyOf))); }, [visible]);
-
-  const loadSessions = async () => {
-    const { data } = await supabase.from('vcp-op-outbound_dispatch_sessions').select('*').order('created_at', { ascending: false }).limit(30);
-    setSessions(data || []);
-  };
-  useEffect(() => { loadSessions(); }, []);
 
   const allVisibleChecked = visible.length > 0 && visible.every(o => selected.has(keyOf(o)));
   const toggleAll = (on: boolean) => setSelected(prev => {
@@ -101,25 +90,14 @@ export default function ExportSection({ orders, notify }: Props) {
     finally { setBusyXls(false); }
   };
 
-  const exportPdf = async () => {
-    if (!sessionId) return notify('❌ Pilih Sesi RIT Outbound terlebih dahulu!', 'warning');
-    setBusyPdf(true);
-    notify('⏳ Generating PDF Report...', 'warning');
-    try {
-      await generateOutboundPdf(sessionId);
-      notify('🎉 PDF Evidence Report berhasil di-download!', 'success');
-    } catch (err: any) { notify(`❌ Gagal generate PDF: ${err.message}`, 'error'); }
-    finally { setBusyPdf(false); }
-  };
-
   const selCls = 'w-full border border-gray-300 rounded-md p-2 bg-gray-50 font-semibold';
 
   return (
     <section className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 mb-4">
-      <h2 className="font-bold text-base text-gray-900 mb-3">3. Export Report &amp; PDF Evidence</h2>
+      <h2 className="font-bold text-base text-gray-900 mb-3">3. Export Scan Log</h2>
 
       {/* EXCEL SCAN LOG */}
-      <div className="pb-4 mb-4 border-b border-dashed border-gray-300">
+      <div>
         <div className="flex justify-between items-center mb-2">
           <label className="text-xs font-bold text-gray-500">Export Excel (data scan monitoring)</label>
           <span onClick={() => setManual(v => !v)} className="text-xs font-semibold text-yellow-800 underline cursor-pointer">
@@ -173,27 +151,6 @@ export default function ExportSection({ orders, notify }: Props) {
         </button>
       </div>
 
-      {/* PDF OUTBOUND */}
-      <div>
-        <label className="block text-xs font-bold text-red-700 mb-1">CETAK PDF OUTBOUND (BERDASARKAN RIT TRUK):</label>
-        <div className="flex gap-2">
-          <select value={sessionId} onChange={e => setSessionId(e.target.value)} className={`${selCls} flex-1`}>
-            <option value="">-- PILIH SESI LOADING TRUK / RIT --</option>
-            {sessions.map(s => {
-              const n = countDispatchPhotos(s);
-              return (
-                <option key={s.id} value={s.id}>
-                  {n < 4 ? `⚠️ ${n}/4 foto | ` : ''}{s.dispatch_date} | {s.rit_number} ({s.vehicle_number})
-                </option>
-              );
-            })}
-          </select>
-          <button onClick={exportPdf} disabled={busyPdf} className="px-4 min-h-11 rounded-lg bg-red-600 text-white font-bold text-sm disabled:opacity-60">
-            {busyPdf ? '⏳' : '📄 PDF'}
-          </button>
-        </div>
-        <p className="text-[11px] text-gray-500 mt-1">Sesi bertanda ⚠️ belum punya ke-4 foto dispatch (foto parsial). PDF tetap bisa dibuat dengan foto yang ada.</p>
-      </div>
     </section>
   );
 }

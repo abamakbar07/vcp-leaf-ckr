@@ -3,7 +3,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 const SESSION_COOKIE_NAME = 'vcp_session';
 
 const PUBLIC_PATHS = ['/', '/login'];
-const PUBLIC_PREFIXES = ['/tools/hioki', '/api/auth/login', '/api/auth/session', '/_next', '/favicon.ico'];
+// '/r/' = report evidence publik (akses dikontrol token acak, lihat lib/reports/shareLinks.ts)
+const PUBLIC_PREFIXES = ['/r/', '/tools/hioki', '/api/auth/login', '/api/auth/session', '/_next', '/favicon.ico'];
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;

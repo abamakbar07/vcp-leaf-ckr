@@ -8,6 +8,7 @@ import { useToast } from '@/components/ui/Toast';
 import PoTable from '@/components/dashboard/PoTable';
 import LotTable from '@/components/dashboard/LotTable';
 import RitTable from '@/components/dashboard/RitTable';
+import ShipmentExportPanel from '@/components/dashboard/ShipmentExportPanel';
 import { getISOWeek } from '@/lib/utils';
 import { whOf } from '@/lib/db';
 import { buildAlerts, fetchDashboard, fetchOrderFilters, loadSkuMap, type DashboardData } from '@/lib/dashboardData';
@@ -189,14 +190,17 @@ export default function DashboardPage() {
           <h2 className="font-bold text-gray-900">Live Status PO Tracker <span className="text-xs font-normal text-gray-500">(klik baris untuk detail LOT)</span></h2>
           <button onClick={doExport} disabled={exporting} className="px-3 min-h-10 rounded-md bg-green-700 text-white text-xs font-bold disabled:opacity-60">{exporting ? '⏳ Menyiapkan...' : '📥 Export Excel Lengkap'}</button>
         </div>
-        <PoTable rows={rows} />
+        <PoTable rows={rows} notify={notify} />
       </section>
 
       {/* PER RIT / ARMADA */}
       <section className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 mb-4">
         <h2 className="font-bold text-gray-900 mb-2">Per RIT &amp; Armada</h2>
-        <RitTable rits={ritRows} activeRit={rit} />
+        <RitTable rits={ritRows} activeRit={rit} notify={notify} />
       </section>
+
+      {/* EXPORT REKAP PENGIRIMAN (rentang tanggal) */}
+      <ShipmentExportPanel defaultDate={date} whs={whs} defaultWh={wh} notify={notify} />
 
       {/* PER LOT */}
       <section className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 mb-4">
