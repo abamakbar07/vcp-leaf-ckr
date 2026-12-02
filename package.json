@@ -14,7 +14,7 @@
     "@supabase/supabase-js": "^2.118.0",
     "crypto": "latest",
     "dotenv": "^18.0.10",
-    "html2pdf.js": "^0.14.0",
+    "exceljs": "^4.4.0",
     "jsbarcode": "^3.12.3",
     "jszip": "^3.10.2",
     "lucide-react": "^1.66.0",

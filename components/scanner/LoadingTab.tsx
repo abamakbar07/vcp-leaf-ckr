@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { parseHMSBarcode, getISOWeek } from '@/lib/utils';
 import DispatchModal from './DispatchModal';
+import GenerateReportButton from '@/components/reports/GenerateReportButton';
 import { Notify, Order } from './types';
 
 interface Props {
@@ -28,6 +29,7 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
   const [logs, setLogs] = useState<LoadLog[]>([]);
   const [panelOpen, setPanelOpen] = useState(false);
   const [showDispatch, setShowDispatch] = useState(false);
+  const [dispatchTick, setDispatchTick] = useState(0); // naik setelah modal dispatch ditutup -> cek ulang status report
   const inputRef = useRef<HTMLInputElement>(null);
   const busyRef = useRef(false);
 
@@ -168,6 +170,16 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
               Foto BEFORE bisa disimpan sekarang. Foto AFTER aktif setelah semua box tervalidasi masuk truk.
             </p>
           )}
+
+          <div className="mt-3 pt-3 border-t border-dashed border-gray-300">
+            <label className="block text-xs font-bold text-gray-500 mb-1">Report evidence armada (untuk grup WhatsApp):</label>
+            <GenerateReportButton
+              target={{ scope: 'dispatch', wh_id: wh, arrival_date: date, arrival_time: rit }}
+              refreshKey={dispatchTick}
+              label="📤 Generate Report Armada"
+              notify={(m, t) => notify(m, t, true)}
+            />
+          </div>
         </div>
       )}
 
@@ -179,7 +191,7 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
           allLoaded={canDispatch}
           checkerName={checkerName}
           notify={notify}
-          onClose={() => setShowDispatch(false)}
+          onClose={() => { setShowDispatch(false); setDispatchTick(t => t + 1); }}
           onDone={() => { setShowDispatch(false); onDone(); }}
         />
       )}

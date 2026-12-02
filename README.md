@@ -23,7 +23,8 @@ Built with **Next.js 16 (App Router, Turbopack)**, **React 19**, **Tailwind CSS 
 | Inventory | `/inventory` | Administrator, Admin, Checker, FD | Inventory balances, snapshots, IB search by SKU/material type, printable stock cards |
 | Loading | `/loading` | Administrator, Admin, Checker, FD | Loading validation per order/RIT |
 | Surat Jalan | `/tools/surat-jalan` | Administrator, Admin, Checker, FD | Generates delivery notes, printed as A4 portrait |
-| Dashboard | `/dashboard` | All roles | KPIs plus PO, Lot and RIT tracking tables; Excel/PDF export |
+| Dashboard | `/dashboard` | All roles | KPIs plus PO, Lot and RIT tracking tables; daily Excel export and date-range shipment recap (Excel, with clickable evidence links) |
+| Evidence report | `/r/<token>` | **Public** (anyone with the link) | Read-only evidence page per PO+RIT or per truck, shared to WhatsApp via **Generate Report** |
 | Admin Panel | `/admin` | Administrator, Admin | User and PIN management, SKU master, order and inventory imports, exports |
 | Profile | `/profile` | All signed-in users | Change your own PIN |
 | Hioki Tools | `/tools/hioki` | **Public** (no login needed) | Upload and collect temperature/humidity logger files |
@@ -54,6 +55,7 @@ Create `.env.local` in the project root:
 NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon key>
 SUPABASE_SERVICE_ROLE_KEY=<service role key>   # server-only: never expose to the browser
+APP_BASE_URL=https://<your-domain>              # optional: base URL for public report links (default: request origin)
 ```
 
 `SUPABASE_SERVICE_ROLE_KEY` is used only by server code ([lib/supabaseAdmin.ts](lib/supabaseAdmin.ts)) and the seed script. Do not commit `.env.local`.
@@ -64,6 +66,7 @@ Run the SQL files in [supabase/migrations/](supabase/migrations/) in order, usin
 
 1. `20261123_auth_rbac.sql`: users, sessions, audit logs, security settings, RLS
 2. `20261201_sku_material_type.sql`: adds `material_type` to the SKU master
+3. `20261202_report_share_links.sql`: tokens for public evidence report links (`vcp-op-report_share_links`)
 
 > **Note:** These migrations do **not** cover the whole schema. The operational tables (`vcp-op-orders`, `vcp-op-order_items`, `vcp-op-sku_master`, `vcp-op-scan_logs`, `vcp-op-picking_logs`, `vcp-op-picking_manual`, `vcp-op-po_status`, `vcp-op-outbound_dispatch_sessions`, `vcp-op-staging_monitoring_logs`), the inbound and inventory tables (`inbound_asn`, `inbound_asn_items`, `inbound_asn_summary`, `inbound_scan_logs`, `inventory_balance`, `inventory_balance_current`, `inventory_snapshots`, `app_settings`, `hioki_uploads`) and the RPC `finalize_inventory_snapshot` must already exist in your Supabase project.
 >
@@ -71,7 +74,7 @@ Run the SQL files in [supabase/migrations/](supabase/migrations/) in order, usin
 
 Create these **Storage buckets**:
 
-- `staging-evidence`: photos from staging monitoring and dispatch
+- `staging-evidence`: photos from staging monitoring and dispatch. Must be **public**: the public evidence report and Excel links show these photo URLs directly
 - `hioki-uploads`: Hioki logger files
 
 ### 4. Seed initial users (optional)
@@ -119,6 +122,17 @@ npm run dev      # http://localhost:3000
 
 Accounts flagged as **Super User** can only be modified by another Super User.
 
+## Public evidence reports (WhatsApp sharing)
+
+The app is the single source of truth: the team updates monitoring/loading (with photos) in the app, and WhatsApp only carries a link.
+
+- **Generate Report** (scanner Monitoring tab, scanner Loading tab, dashboard PO row and RIT table, `/loading`) creates a link, or reuses the active one, and copies a ready-to-send WhatsApp message. **Share ke WhatsApp** opens `wa.me` with the same text. Any signed-in role can generate.
+- Two levels: per **PO + RIT** (one `vcp-op-orders` row) and per **truck** (one dispatch session, all its POs).
+- The button is enabled only when there is at least 1 evidence photo (`MIN_EVIDENCE_PHOTOS`).
+- Links use a random 256-bit token (`/r/<token>`), never expire, and are read live from the database, so photos added later appear without regenerating. Admins revoke links in **Admin → Link Report Evidence Publik**.
+- The public page shows no internal user names, serial numbers, fumigation data or notes. It is `noindex` and has Open Graph tags for the WhatsApp preview.
+- The message templates and related settings live in one file: [config/reportShare.ts](config/reportShare.ts).
+
 ---
 
 ## Project structure
@@ -127,15 +141,19 @@ Accounts flagged as **Super User** can only be modified by another Super User.
 app/                 Routes (App Router)
   api/auth/          Login, logout, session/PIN change
   api/admin/users/   User management API
+  api/reports/       Share links (generate/revoke) and shipment recap Excel export (streamed)
+  r/[token]/         Public evidence report page
   admin/ dashboard/ inbound/ inventory/ loading/ scanner/ profile/ login/
   tools/hioki/       Public Hioki logger tool
   tools/surat-jalan/ Delivery note generator
-components/          UI, grouped by module (admin, dashboard, inbound, inventory, scanner, tools, ui)
+components/          UI, grouped by module (admin, dashboard, inbound, inventory, reports, scanner, tools, ui)
+config/              reportShare.ts: WhatsApp templates and report settings
 lib/                 Data access and domain logic
   auth/              PIN/session crypto, RBAC, session helpers
   supabaseClient.ts  Browser client (anon key)
   supabaseAdmin.ts   Server client (service role)
-  excel.ts, pdfReport.ts, dashboardExport.ts   Import/export (xlsx, html2pdf)
+  excel.ts, dashboardExport.ts   Import/export (xlsx)
+  reports/           Server-side evidence report data, share links, WhatsApp message
 scripts/             One-off scripts (user seeding)
 supabase/migrations/ SQL migrations
 types/               Ambient type declarations
@@ -151,7 +169,7 @@ The app is a standard Next.js app and runs on Vercel or any Node host:
 npm run build && npm run start
 ```
 
-Set the same three environment variables on the host. Serve over HTTPS so that the session cookie and the camera photo capture (staging and dispatch evidence) work.
+Set the same environment variables on the host (including `APP_BASE_URL` for the production domain). Serve over HTTPS so that the session cookie and the camera photo capture (staging and dispatch evidence) work.
 
 ---
 

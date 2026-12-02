@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
     agentFeedback: true,
   },
   cacheComponents: true,
+  // exceljs (export Excel streaming di /api/reports/shipments/export) dipakai apa adanya dari node_modules
+  serverExternalPackages: ['exceljs'],
   partialPrefetching: true,
   turbopack: {
     rules: {

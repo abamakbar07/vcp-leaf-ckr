@@ -13,6 +13,7 @@ import BypassModal from '@/components/scanner/BypassModal';
 import LogsModal from '@/components/scanner/LogsModal';
 import MonitoringModal from '@/components/scanner/MonitoringModal';
 import LoadingTab from '@/components/scanner/LoadingTab';
+import GenerateReportButton from '@/components/reports/GenerateReportButton';
 import PickingTab from '@/components/scanner/PickingTab';
 import StatusConfirmModal from '@/components/scanner/StatusConfirmModal';
 import { DEFAULT_FUM_LIMIT, IbCache, checkFumigation, fmtDate, ibStaleness, loadFumigationLimit, type FumCheck, type LotStock, type SnapshotMeta } from '@/lib/inventory';
@@ -63,6 +64,7 @@ export default function ScannerApp() {
   const [keyboardOn, setKeyboardOn] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
   const [showMon, setShowMon] = useState(false);
+  const [monTick, setMonTick] = useState(0); // naik setelah modal foto ditutup -> status Generate Report dicek ulang
   const [poStatus, setPoStatus] = useState<PoStatus | null>(null);
   const [statusConfirm, setStatusConfirm] = useState<{ field: 'grouping' | 'qc'; next: boolean } | null>(null);
   const [statusBusy, setStatusBusy] = useState(false);
@@ -619,6 +621,12 @@ _Reported via VCP-OP RF Scanner App_`;
                 <button onClick={() => setShowMon(true)} className="mt-2 w-full min-h-10 rounded-md bg-amber-600 text-white text-xs font-bold">
                   📸 Monitoring Staging
                 </button>
+                <GenerateReportButton
+                  className="mt-2"
+                  target={{ scope: 'order', po_number: activePO, arrival_time: activeRit }}
+                  refreshKey={monTick}
+                  notify={(m, t) => notify(m, t, true)}
+                />
               </div>
             )}
           </div>
@@ -718,7 +726,7 @@ _Reported via VCP-OP RF Scanner App_`;
         <MonitoringModal
           po={activePO} rit={activeRit} whId={activeWH} totalTargetCT={totalTargetCT}
           checkerName={checkerName} notify={notify}
-          onClose={() => { setShowMon(false); inputRef.current?.focus(); }}
+          onClose={() => { setShowMon(false); setMonTick(t => t + 1); inputRef.current?.focus(); }}
         />
       )}
     </div>
