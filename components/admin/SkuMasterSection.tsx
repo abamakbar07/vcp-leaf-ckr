@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 import { useMemo, useRef, useState } from 'react';
+import { createColumnHelper } from '@tanstack/react-table';
+import DataTable, { useDataTable } from '@/components/ui/DataTable';
 import { supabase } from '@/lib/supabaseClient';
 import { getVal, readFirstSheet, writeWorkbook, SKU_TEMPLATE } from '@/lib/excel';
 import { DEFAULT_STD_NET, normalizeMaterialType, type SkuMasterRow } from '@/lib/sku';
@@ -20,7 +22,32 @@ type DraftStatus = 'BARU' | 'UBAH' | 'SAMA';
 const WEIGHT_KEYS = ['std_net_weight_kg', 'net_weight', 'net', 'weight', 'berat'];
 const TYPE_KEYS = ['material_type', 'material type', 'type material', 'type', 'tipe material', 'tipe', 'jenis'];
 const LOT_KEYS = ['lot_code', 'lot', 'sku', 'item'];
-const SHOW_LIMIT = 300;
+const PAGE_SIZE = 100;
+const STATUS_ORDER: DraftStatus[] = ['BARU', 'UBAH', 'SAMA'];
+const chip = (s: DraftStatus) => s === 'BARU' ? 'bg-green-100 text-green-900' : s === 'UBAH' ? 'bg-orange-100 text-orange-900' : 'bg-gray-200 text-gray-600';
+
+interface PreviewRow {
+  lot_code: string; std: number; type: string | null; cur: SkuMasterRow | undefined;
+  stdChanged: boolean; typeChanged: boolean; status: DraftStatus; defaultedStd: boolean;
+}
+const pcol = createColumnHelper<PreviewRow>();
+const PREVIEW_COLUMNS = [
+  pcol.accessor('lot_code', { header: 'SKU / Lot Code', meta: { filter: 'text', className: 'font-bold' } }),
+  pcol.accessor('std', {
+    header: 'Net Std', meta: { filter: 'range' },
+    cell: ({ row: { original: p } }) => <>{p.stdChanged ? <><span className="text-gray-400 line-through">{p.cur!.std_net_weight_kg}</span> → <strong>{p.std}</strong></> : p.std} kg</>,
+  }),
+  pcol.accessor(p => p.type ?? '', {
+    id: 'type', header: 'Material Type', meta: { filter: 'select' },
+    cell: ({ row: { original: p } }) => p.typeChanged ? <><span className="text-gray-400 line-through">{p.cur!.material_type ?? '-'}</span> → <strong>{p.type ?? '-'}</strong></> : (p.type ?? '-'),
+  }),
+  pcol.accessor('status', {
+    header: 'Status', meta: { filter: 'select', selectOrder: STATUS_ORDER },
+    sortingFn: (a, b) => STATUS_ORDER.indexOf(a.original.status) - STATUS_ORDER.indexOf(b.original.status),
+    cell: ({ getValue }) => <span className={`px-2 py-0.5 rounded font-bold ${chip(getValue())}`}>{getValue()}</span>,
+  }),
+];
+const scol = createColumnHelper<SkuMasterRow>();
 
 const hasHeader = (row: Record<string, any>, keys: string[]) =>
   Object.keys(row).some(h => keys.some(k => h.trim().toLowerCase() === k.toLowerCase()));
@@ -30,7 +57,6 @@ export default function SkuMasterSection({ rows, hasTypeColumn, onSaved, notify 
   const [fileCols, setFileCols] = useState({ weight: false, type: false });
   const [onlyChanged, setOnlyChanged] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [q, setQ] = useState('');
   const [onlyNoType, setOnlyNoType] = useState(false);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [savingLot, setSavingLot] = useState<string | null>(null);
@@ -66,7 +92,7 @@ export default function SkuMasterSection({ rows, hasTypeColumn, onSaved, notify 
   };
 
   // Gabungkan nilai file dengan data yang sudah ada -> hasil akhir + status per baris
-  const preview = useMemo(() => draft.map(d => {
+  const preview = useMemo((): PreviewRow[] => draft.map(d => {
     const cur = current.get(d.lot_code);
     const std = d.std ?? cur?.std_net_weight_kg ?? DEFAULT_STD_NET;
     const type = d.type ?? cur?.material_type ?? null;
@@ -134,17 +160,46 @@ export default function SkuMasterSection({ rows, hasTypeColumn, onSaved, notify 
     finally { setSavingLot(null); }
   };
 
-  const listed = useMemo(() => {
-    const needles = q.trim().toLowerCase().split(/[\s,]+/).filter(Boolean);
-    return rows.filter(r =>
-      (!onlyNoType || !r.material_type) &&
-      (needles.length === 0 || needles.some(n => r.lot_code.toLowerCase().includes(n) || (r.material_type || '').toLowerCase().includes(n))));
-  }, [rows, q, onlyNoType]);
+  const listed = useMemo(() => rows.filter(r => !onlyNoType || !r.material_type), [rows, onlyNoType]);
+
+  const onKey = (r: SkuMasterRow, field: 'type' | 'weight') => (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') { e.preventDefault(); (e.target as HTMLInputElement).blur(); }
+    else if (e.key === 'Escape') { setEdits(p => { const n = { ...p }; delete n[`${r.lot_code}:${field}`]; return n; }); (e.target as HTMLInputElement).blur(); }
+  };
+
+  const skuColumns = useMemo(() => [
+    scol.accessor('lot_code', { header: 'SKU', meta: { filter: 'text', className: 'font-bold' } }),
+    scol.accessor('std_net_weight_kg', {
+      header: 'Net Std (kg)', meta: { filter: 'range' },
+      cell: ({ row: { original: r } }) => {
+        const kW = `${r.lot_code}:weight`;
+        return (
+          <input type="number" inputMode="decimal" step="any" min="0" value={edits[kW] ?? String(r.std_net_weight_kg)} disabled={savingLot === r.lot_code}
+            onChange={e => setEdits(p => ({ ...p, [kW]: e.target.value }))} onBlur={() => saveRow(r, 'weight')} onKeyDown={onKey(r, 'weight')}
+            className="w-24 min-h-9 border border-gray-300 rounded-md px-2 bg-white font-semibold" />
+        );
+      },
+    }),
+    scol.accessor(r => r.material_type ?? '', {
+      id: 'material_type', header: 'Material Type', meta: { filter: 'select' },
+      cell: ({ row: { original: r } }) => {
+        const kT = `${r.lot_code}:type`;
+        return hasTypeColumn ? (
+          <input list="skuTypeList" value={edits[kT] ?? (r.material_type ?? '')} placeholder="-" disabled={savingLot === r.lot_code}
+            onChange={e => setEdits(p => ({ ...p, [kT]: e.target.value }))} onBlur={() => saveRow(r, 'type')} onKeyDown={onKey(r, 'type')}
+            className="w-40 min-h-9 border border-gray-300 rounded-md px-2 bg-white font-semibold uppercase" />
+        ) : <span className="text-gray-400">-</span>;
+      },
+    }),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [edits, savingLot, hasTypeColumn, rows]);
+
+  const skuTable = useDataTable({ data: listed, columns: skuColumns, getRowId: r => r.lot_code, pageSize: PAGE_SIZE, initialSorting: [{ id: 'lot_code', desc: false }] });
+  const previewTable = useDataTable({ data: preview, columns: PREVIEW_COLUMNS, getRowId: p => p.lot_code, pageSize: PAGE_SIZE });
 
   const downloadCurrent = () =>
     writeWorkbook([{ name: 'SKU Master', rows: rows.map(r => ({ lot_code: r.lot_code, std_net_weight_kg: r.std_net_weight_kg, material_type: r.material_type ?? '' })) }], 'SKU_Master_Current.xlsx');
 
-  const chip = (s: DraftStatus) => s === 'BARU' ? 'bg-green-100 text-green-900' : s === 'UBAH' ? 'bg-orange-100 text-orange-900' : 'bg-gray-200 text-gray-600';
 
   return (
     <section className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 mb-4">
@@ -198,72 +253,26 @@ export default function SkuMasterSection({ rows, hasTypeColumn, onSaved, notify 
             File berisi kolom: {[fileCols.weight && 'berat', fileCols.type && 'material type'].filter(Boolean).join(' + ')}.
             {counts.defaulted > 0 && <span className="text-orange-700 font-semibold"> {counts.defaulted} SKU baru tanpa berat di file dipakai default {DEFAULT_STD_NET} kg.</span>}
           </div>
-          <div className="max-h-72 overflow-auto border border-gray-200 rounded-md">
-            <table className="w-full text-xs whitespace-nowrap">
-              <thead className="bg-gray-900 text-white sticky top-0"><tr><th className="p-2 text-left">SKU / Lot Code</th><th className="p-2 text-left">Net Std</th><th className="p-2 text-left">Material Type</th><th className="p-2 text-left">Status</th></tr></thead>
-              <tbody>
-                {preview.slice(0, SHOW_LIMIT).map(p => (
-                  <tr key={p.lot_code} className="border-b">
-                    <td className="p-2 font-bold">{p.lot_code}</td>
-                    <td className="p-2">{p.stdChanged ? <><span className="text-gray-400 line-through">{p.cur!.std_net_weight_kg}</span> → <strong>{p.std}</strong></> : p.std} kg</td>
-                    <td className="p-2">{p.typeChanged ? <><span className="text-gray-400 line-through">{p.cur!.material_type ?? '-'}</span> → <strong>{p.type ?? '-'}</strong></> : (p.type ?? '-')}</td>
-                    <td className="p-2"><span className={`px-2 py-0.5 rounded font-bold ${chip(p.status)}`}>{p.status}</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {preview.length > SHOW_LIMIT && <div className="text-[11px] text-gray-500 mt-1">Menampilkan {SHOW_LIMIT} dari {preview.length} baris (semua tetap diproses).</div>}
+          <DataTable table={previewTable} maxHeightClass="max-h-72" tableClassName="w-full text-xs whitespace-nowrap" searchPlaceholder="Cari SKU / type di preview..." emptyText="Preview kosong." />
+          <div className="text-[11px] text-gray-500 mt-1">Filter hanya untuk melihat: tombol Simpan tetap memproses semua baris preview{onlyChanged ? ' yang berubah' : ''}.</div>
         </div>
       )}
 
       {/* Daftar SKU + edit manual */}
       <div className="mt-4 border-t border-gray-200 pt-3">
-        <div className="flex flex-wrap items-end gap-2 mb-2">
-          <div className="flex-1 min-w-48">
-            <label className="block text-xs font-bold text-gray-500 mb-1">Cari SKU / type</label>
-            <input value={q} onChange={e => setQ(e.target.value)} placeholder="LB8333 LQ9223 atau LAMINA..." className="w-full min-h-10 border border-gray-300 rounded-md p-2 bg-white text-sm font-semibold" />
-          </div>
-          {hasTypeColumn && (
-            <label className="inline-flex items-center gap-1.5 text-xs font-semibold min-h-10 cursor-pointer">
+        <datalist id="skuTypeList">{knownTypes.map(t => <option key={t} value={t} />)}</datalist>
+        <DataTable
+          table={skuTable}
+          maxHeightClass="max-h-80"
+          searchPlaceholder="Cari SKU / type: LB8333 LQ9223 atau LAMINA..."
+          emptyText="Tidak ada SKU yang cocok."
+          toolbarExtra={hasTypeColumn && (
+            <label className="inline-flex items-center gap-1.5 text-xs font-semibold min-h-8 cursor-pointer">
               <input type="checkbox" className="accent-gray-900" checked={onlyNoType} onChange={e => setOnlyNoType(e.target.checked)} /> Belum ada type ({noTypeCount})
             </label>
           )}
-        </div>
-        <datalist id="skuTypeList">{knownTypes.map(t => <option key={t} value={t} />)}</datalist>
-        <div className="max-h-80 overflow-auto border border-gray-200 rounded-md">
-          <table className="w-full text-xs">
-            <thead className="bg-gray-900 text-white sticky top-0"><tr><th className="p-2 text-left">SKU</th><th className="p-2 text-left">Net Std (kg)</th><th className="p-2 text-left">Material Type</th></tr></thead>
-            <tbody>
-              {listed.length === 0 && <tr><td colSpan={3} className="p-3 text-center text-gray-500">Tidak ada SKU yang cocok.</td></tr>}
-              {listed.slice(0, SHOW_LIMIT).map(r => {
-                const kT = `${r.lot_code}:type`, kW = `${r.lot_code}:weight`;
-                const onKey = (field: 'type' | 'weight') => (e: React.KeyboardEvent<HTMLInputElement>) => { if (e.key === 'Enter') { e.preventDefault(); (e.target as HTMLInputElement).blur(); } else if (e.key === 'Escape') { setEdits(p => { const n = { ...p }; delete n[`${r.lot_code}:${field}`]; return n; }); (e.target as HTMLInputElement).blur(); } };
-                return (
-                  <tr key={r.lot_code} className="border-b">
-                    <td className="p-2 font-bold">{r.lot_code}</td>
-                    <td className="p-2">
-                      <input type="number" inputMode="decimal" step="any" min="0" value={edits[kW] ?? String(r.std_net_weight_kg)} disabled={savingLot === r.lot_code}
-                        onChange={e => setEdits(p => ({ ...p, [kW]: e.target.value }))} onBlur={() => saveRow(r, 'weight')} onKeyDown={onKey('weight')}
-                        className="w-24 min-h-9 border border-gray-300 rounded-md px-2 bg-white font-semibold" />
-                    </td>
-                    <td className="p-2">
-                      {hasTypeColumn ? (
-                        <input list="skuTypeList" value={edits[kT] ?? (r.material_type ?? '')} placeholder="-" disabled={savingLot === r.lot_code}
-                          onChange={e => setEdits(p => ({ ...p, [kT]: e.target.value }))} onBlur={() => saveRow(r, 'type')} onKeyDown={onKey('type')}
-                          className="w-40 min-h-9 border border-gray-300 rounded-md px-2 bg-white font-semibold uppercase" />
-                      ) : <span className="text-gray-400">-</span>}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        <div className="text-[11px] text-gray-500 mt-1">
-          Edit langsung di sel lalu Enter / pindah kolom untuk menyimpan, Esc untuk batal.
-          {listed.length > SHOW_LIMIT && ` Menampilkan ${SHOW_LIMIT} dari ${listed.length}: persempit pencarian.`}
-        </div>
+        />
+        <div className="text-[11px] text-gray-500 mt-1">Edit langsung di sel lalu Enter / pindah kolom untuk menyimpan, Esc untuk batal.</div>
       </div>
     </section>
   );

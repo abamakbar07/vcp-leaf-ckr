@@ -1,43 +1,60 @@
 'use client';
+import { useMemo } from 'react';
+import { createColumnHelper } from '@tanstack/react-table';
+import DataTable, { useDataTable } from '@/components/ui/DataTable';
 import type { RitRow } from '@/lib/dashboardData';
 import GenerateReportButton from '@/components/reports/GenerateReportButton';
 import type { ToastType } from '@/components/ui/Toast';
 
+const col = createColumnHelper<RitRow>();
+const pct = (v: number, t: number) => (t > 0 ? Math.round((v / t) * 100) : 0);
+const photoLabel = (r: RitRow) => (!r.dispatch ? 'Belum ada armada' : r.dispatch.photos === 4 ? 'Lengkap' : 'Foto kurang');
+
 export default function RitTable({ rits, activeRit, notify }: { rits: RitRow[]; activeRit: string; notify: (msg: string, type?: ToastType) => void }) {
+  const columns = useMemo(() => [
+    col.accessor('rit', { header: 'RIT / ETA', meta: { filter: 'select', className: 'font-extrabold' } }),
+    col.accessor('wh', { header: 'WH', meta: { filter: 'select' } }),
+    col.accessor('poCount', { header: 'PO', meta: { filter: 'range' } }),
+    col.accessor(r => pct(r.groupingDone, r.poCount), {
+      id: 'grouping', header: 'Grouping', meta: { filter: 'range', label: 'Grouping (%)' },
+      cell: ({ row: { original: r } }) => `${r.groupingDone}/${r.poCount}`,
+    }),
+    col.accessor(r => pct(r.qcDone, r.poCount), {
+      id: 'qc', header: 'QC', meta: { filter: 'range', label: 'QC (%)' },
+      cell: ({ row: { original: r } }) => `${r.qcDone}/${r.poCount}`,
+    }),
+    col.accessor(r => pct(r.scanned, r.target), {
+      id: 'scan', header: 'Scan / Target', meta: { filter: 'range', label: 'Scan (%)', className: 'tabular-nums' },
+      cell: ({ row: { original: r } }) => `${+r.scanned.toFixed(1)} / ${+r.target.toFixed(1)}`,
+    }),
+    col.accessor(r => pct(r.loaded, r.target), {
+      id: 'loaded', header: 'Loaded', meta: { filter: 'range', label: 'Loaded (%)', className: 'tabular-nums' },
+      cell: ({ row: { original: r }, getValue }) => <span className={`font-bold ${getValue() >= 100 ? 'text-green-700' : 'text-orange-700'}`}>{+r.loaded.toFixed(1)} ({getValue()}%)</span>,
+    }),
+    col.accessor(r => (r.dispatch ? `${r.dispatch.ritNumber} ${r.dispatch.vehicle}` : ''), {
+      id: 'armada', header: 'Armada', meta: { filter: 'text' },
+      cell: ({ row: { original: r } }) => (r.dispatch ? <>{r.dispatch.ritNumber} · <strong>{r.dispatch.vehicle}</strong></> : <span className="text-gray-400">belum ada</span>),
+    }),
+    col.accessor(photoLabel, {
+      id: 'photos', header: 'Foto Dispatch', meta: { filter: 'select', selectOrder: ['Lengkap', 'Foto kurang', 'Belum ada armada'] },
+      sortingFn: (a, b) => (a.original.dispatch ? a.original.dispatch.photos + 1 : 0) - (b.original.dispatch ? b.original.dispatch.photos + 1 : 0),
+      cell: ({ row: { original: r } }) => (r.dispatch ? <span className={r.dispatch.photos === 4 ? 'text-green-700 font-bold' : 'text-orange-700 font-bold'}>📷 {r.dispatch.photos}/4</span> : <span className="text-gray-300">—</span>),
+    }),
+    col.display({
+      id: 'report', header: 'Report Armada', meta: { className: 'min-w-[180px] whitespace-normal' },
+      cell: ({ row: { original: r } }) => (r.dispatch ? <GenerateReportButton target={{ scope: 'dispatch', dispatch_id: r.dispatch.id }} label="📤 Generate" notify={notify} /> : <span className="text-gray-300">—</span>),
+    }),
+  ], [notify]);
+  const table = useDataTable({ data: rits, columns, getRowId: r => `${r.wh}${r.rit}` });
+
   return (
-    <div className="overflow-auto border border-gray-200 rounded-md">
-      <table className="w-full text-xs whitespace-nowrap">
-        <thead className="bg-gray-900 text-white">
-          <tr>
-            <th className="p-2 text-left">RIT / ETA</th><th className="p-2 text-left">WH</th><th className="p-2 text-left">PO</th>
-            <th className="p-2 text-left">Grouping</th><th className="p-2 text-left">QC</th>
-            <th className="p-2 text-left">Scan / Target</th><th className="p-2 text-left">Loaded</th>
-            <th className="p-2 text-left">Armada</th><th className="p-2 text-left">Foto Dispatch</th><th className="p-2 text-left">Report Armada</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rits.length === 0 && <tr><td colSpan={10} className="p-4 text-center text-gray-500">Belum ada RIT.</td></tr>}
-          {rits.map(r => {
-            const pct = r.target > 0 ? Math.round((r.loaded / r.target) * 100) : 0;
-            return (
-              <tr key={`${r.wh}${r.rit}`} className={`border-b ${activeRit !== 'ALL' && activeRit === r.rit ? 'bg-amber-50' : ''}`}>
-                <td className="p-2 font-extrabold">{r.rit}</td>
-                <td className="p-2">{r.wh}</td>
-                <td className="p-2">{r.poCount}</td>
-                <td className="p-2">{r.groupingDone}/{r.poCount}</td>
-                <td className="p-2">{r.qcDone}/{r.poCount}</td>
-                <td className="p-2 tabular-nums">{+r.scanned.toFixed(1)} / {+r.target.toFixed(1)}</td>
-                <td className="p-2 tabular-nums"><span className={`font-bold ${pct >= 100 ? 'text-green-700' : 'text-orange-700'}`}>{+r.loaded.toFixed(1)} ({pct}%)</span></td>
-                <td className="p-2">{r.dispatch ? <>{r.dispatch.ritNumber} · <strong>{r.dispatch.vehicle}</strong></> : <span className="text-gray-400">belum ada</span>}</td>
-                <td className="p-2">{r.dispatch ? <span className={r.dispatch.photos === 4 ? 'text-green-700 font-bold' : 'text-orange-700 font-bold'}>📷 {r.dispatch.photos}/4</span> : <span className="text-gray-300">—</span>}</td>
-                <td className="p-2 min-w-[180px] whitespace-normal">
-                  {r.dispatch ? <GenerateReportButton target={{ scope: 'dispatch', dispatch_id: r.dispatch.id }} label="📤 Generate" notify={notify} /> : <span className="text-gray-300">—</span>}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      table={table}
+      maxHeightClass=""
+      tableClassName="w-full text-xs whitespace-nowrap"
+      searchPlaceholder="Cari RIT, WH, armada..."
+      emptyText="Belum ada RIT."
+      rowClassName={row => (activeRit !== 'ALL' && activeRit === row.original.rit ? 'bg-amber-50' : '')}
+    />
   );
 }
