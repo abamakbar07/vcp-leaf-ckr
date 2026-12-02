@@ -1,5 +1,7 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createColumnHelper } from '@tanstack/react-table';
+import DataTable, { useDataTable } from '@/components/ui/DataTable';
 import type { ToastType } from '@/components/ui/Toast';
 import { fmtDateTime, fmtEta } from '@/config/reportShare';
 
@@ -7,6 +9,9 @@ interface LinkRow {
   id: string; scope: 'order' | 'dispatch'; po_number: string | null; arrival_time: string | null; dispatch_id: number | null;
   created_at: string; created_by: string; revoked_at: string | null; view_count: number; last_viewed_at: string | null; url: string;
 }
+
+const col = createColumnHelper<LinkRow>();
+const target = (l: LinkRow) => (l.scope === 'order' ? `PO ${l.po_number}` : `Armada #${l.dispatch_id}`);
 
 // Daftar link report evidence publik + revoke (Admin / Administrator)
 export default function ShareLinksSection({ notify }: { notify: (msg: string, type?: ToastType) => void }) {
@@ -46,13 +51,48 @@ export default function ShareLinksSection({ notify }: { notify: (msg: string, ty
     } finally { setBusyId(null); }
   };
 
+  const columns = useMemo(() => [
+    col.accessor(target, {
+      id: 'target', header: 'Untuk', meta: { filter: 'text' },
+      cell: ({ row: { original: l } }) => (
+        <>
+          <div className="font-bold">{target(l)}</div>
+          <div className="text-gray-500">{l.scope === 'order' ? `RIT ${fmtEta(l.arrival_time)}` : 'per armada'} · <a href={l.url} target="_blank" rel="noopener noreferrer" className="underline">buka</a></div>
+        </>
+      ),
+    }),
+    col.accessor(l => (l.scope === 'order' ? 'Per PO' : 'Per armada'), { id: 'scope', header: 'Jenis', meta: { filter: 'select' } }),
+    col.accessor('created_at', {
+      header: 'Dibuat', sortDescFirst: true,
+      cell: ({ row: { original: l } }) => <>{fmtDateTime(l.created_at)}<div className="text-gray-500">{l.created_by}</div></>,
+    }),
+    col.accessor('created_by', { header: 'Pembuat', meta: { filter: 'select' } }),
+    col.accessor('view_count', {
+      header: 'Dilihat', meta: { filter: 'range', className: 'tabular-nums' },
+      cell: ({ row: { original: l } }) => <>{l.view_count}×{l.last_viewed_at && <div className="text-gray-500">{fmtDateTime(l.last_viewed_at)}</div>}</>,
+    }),
+    col.accessor(l => (l.revoked_at ? 'Dicabut' : 'Aktif'), {
+      id: 'status', header: 'Status', meta: { filter: 'select' },
+      cell: ({ row: { original: l } }) => (l.revoked_at ? <span className="text-red-700 font-bold">Dicabut {fmtDateTime(l.revoked_at)}</span> : <span className="text-green-700 font-bold">Aktif</span>),
+    }),
+    col.display({
+      id: 'aksi', header: 'Aksi', meta: { align: 'center' }, enableHiding: false,
+      cell: ({ row: { original: l } }) => !l.revoked_at && (
+        <button type="button" onClick={() => revoke(l)} disabled={busyId === l.id}
+          className="px-3 min-h-9 rounded-md bg-red-600 text-white font-bold disabled:opacity-60">{busyId === l.id ? '⏳' : 'Cabut'}</button>
+      ),
+    }),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [busyId, q, showRevoked]);
+  const table = useDataTable({ data: links, columns, getRowId: l => l.id, initialVisibility: { scope: false, created_by: false } });
+
   return (
     <section className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 mb-4">
       <h2 className="font-bold text-base text-gray-900 mb-1">Link Report Evidence Publik</h2>
       <p className="text-xs text-gray-500 mb-3">Link yang dibagikan ke WhatsApp (bisa dibuka tanpa login). Cabut link kalau tersebar ke pihak yang tidak berhak.</p>
 
       <form className="flex flex-wrap gap-2 mb-3" onSubmit={e => { e.preventDefault(); load(q, showRevoked); }}>
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Cari No. PO / ID armada"
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Cari No. PO / ID armada di database (maks 200 link terbaru)"
           className="flex-1 min-w-[180px] min-h-10 border border-gray-300 rounded-md px-3 font-semibold" />
         <label className="flex items-center gap-2 text-xs font-semibold text-gray-600">
           <input type="checkbox" checked={showRevoked} onChange={e => { setShowRevoked(e.target.checked); load(q, e.target.checked); }} className="w-4 h-4 accent-gray-900" />
@@ -61,36 +101,14 @@ export default function ShareLinksSection({ notify }: { notify: (msg: string, ty
         <button type="submit" disabled={loading} className="px-4 min-h-10 rounded-md bg-amber-600 text-white text-xs font-bold disabled:opacity-60">{loading ? '⏳' : '🔍 Cari'}</button>
       </form>
 
-      <div className="max-h-80 overflow-auto border border-gray-200 rounded-md">
-        <table className="w-full text-xs">
-          <thead className="bg-gray-900 text-white sticky top-0">
-            <tr>
-              <th className="p-2 text-left">Untuk</th><th className="p-2 text-left">Dibuat</th>
-              <th className="p-2 text-left">Dilihat</th><th className="p-2 text-left">Status</th><th className="p-2 text-center">Aksi</th>
-            </tr>
-          </thead>
-          <tbody>
-            {links.length === 0 && <tr><td colSpan={5} className="p-4 text-center text-gray-500">{loading ? 'Memuat...' : 'Belum ada link.'}</td></tr>}
-            {links.map(l => (
-              <tr key={l.id} className="border-b align-top">
-                <td className="p-2">
-                  <div className="font-bold">{l.scope === 'order' ? `PO ${l.po_number}` : `Armada #${l.dispatch_id}`}</div>
-                  <div className="text-gray-500">{l.scope === 'order' ? `RIT ${fmtEta(l.arrival_time)}` : 'per armada'} · <a href={l.url} target="_blank" rel="noopener noreferrer" className="underline">buka</a></div>
-                </td>
-                <td className="p-2">{fmtDateTime(l.created_at)}<div className="text-gray-500">{l.created_by}</div></td>
-                <td className="p-2 tabular-nums">{l.view_count}×{l.last_viewed_at && <div className="text-gray-500">{fmtDateTime(l.last_viewed_at)}</div>}</td>
-                <td className="p-2">{l.revoked_at ? <span className="text-red-700 font-bold">Dicabut {fmtDateTime(l.revoked_at)}</span> : <span className="text-green-700 font-bold">Aktif</span>}</td>
-                <td className="p-2 text-center">
-                  {!l.revoked_at && (
-                    <button type="button" onClick={() => revoke(l)} disabled={busyId === l.id}
-                      className="px-3 min-h-9 rounded-md bg-red-600 text-white font-bold disabled:opacity-60">{busyId === l.id ? '⏳' : 'Cabut'}</button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        table={table}
+        loading={loading && links.length === 0}
+        maxHeightClass="max-h-80"
+        searchPlaceholder="Saring hasil di bawah..."
+        emptyText="Belum ada link."
+        rowClassName={() => 'align-top'}
+      />
     </section>
   );
 }

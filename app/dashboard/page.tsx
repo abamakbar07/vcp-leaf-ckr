@@ -2,7 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { AppNav } from '@/components/AppNav';
 import { useToast } from '@/components/ui/Toast';
 import PoTable from '@/components/dashboard/PoTable';
@@ -28,6 +28,9 @@ function Card({ title, sub, value, total, pct, color, note }: { title: string; s
     </div>
   );
 }
+
+// Tabel TanStack memanggil Date.now() saat render di mode dev: Suspense supaya tidak ikut prerender (cacheComponents)
+const TableFallback = () => <div className="p-4 text-center text-xs text-gray-400">Memuat tabel...</div>;
 
 const pctOf = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
 
@@ -123,7 +126,7 @@ export default function DashboardPage() {
   const p = data?.picking;
 
   return (
-    <div className="max-w-6xl mx-auto p-4 bg-gray-50 min-h-screen text-sm">
+    <div className="w-full max-w-6xl mx-auto p-4 bg-gray-50 min-h-screen text-sm">
       <AppNav />
       {toast}
 
@@ -190,13 +193,13 @@ export default function DashboardPage() {
           <h2 className="font-bold text-gray-900">Live Status PO Tracker <span className="text-xs font-normal text-gray-500">(klik baris untuk detail LOT)</span></h2>
           <button onClick={doExport} disabled={exporting} className="px-3 min-h-10 rounded-md bg-green-700 text-white text-xs font-bold disabled:opacity-60">{exporting ? '⏳ Menyiapkan...' : '📥 Export Excel Lengkap'}</button>
         </div>
-        <PoTable rows={rows} notify={notify} />
+        <Suspense fallback={<TableFallback />}><PoTable rows={rows} notify={notify} /></Suspense>
       </section>
 
       {/* PER RIT / ARMADA */}
       <section className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 mb-4">
         <h2 className="font-bold text-gray-900 mb-2">Per RIT &amp; Armada</h2>
-        <RitTable rits={ritRows} activeRit={rit} notify={notify} />
+        <Suspense fallback={<TableFallback />}><RitTable rits={ritRows} activeRit={rit} notify={notify} /></Suspense>
       </section>
 
       {/* EXPORT REKAP PENGIRIMAN (rentang tanggal) */}
@@ -206,7 +209,7 @@ export default function DashboardPage() {
       <section className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 mb-4">
         <h2 className="font-bold text-gray-900 mb-0.5">Rekonsiliasi per LOT <span className="text-xs font-normal text-gray-500">(level tanggal, semua RIT)</span></h2>
         <p className="text-xs text-gray-500 mb-2">Target order vs hasil Picking vs scan Monitoring vs Loaded. Picking dan Monitoring adalah data terpisah, jadi selisih di sini hanya sebagai pembanding.</p>
-        <LotTable lots={data?.lots ?? []} pickingHasData={!!p?.hasData} />
+        <Suspense fallback={<TableFallback />}><LotTable lots={data?.lots ?? []} pickingHasData={!!p?.hasData} /></Suspense>
       </section>
     </div>
   );
