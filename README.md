@@ -1,36 +1,160 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+<p align="center">
+  <img src="public/assa-logo.jpg" alt="ASSA Logistics" height="80">
+</p>
 
-## Getting Started
+# VCP Leaf CKR — Warehouse Operations App
 
-First, run the development server:
+Built for **ASSA Logistics**.
+
+A web app for running day-to-day warehouse work for leaf and clove material. It covers outbound picking and loading, inbound ASN and receiving, inventory control, delivery notes (*surat jalan*), management dashboards, and a public Hioki data-logger tool.
+
+Built with **Next.js 16 (App Router, Turbopack)**, **React 19**, **Tailwind CSS 4** and **Supabase** (Postgres + Storage).
+
+> ⚠️ This project runs a recent Next.js version whose APIs and conventions differ from older releases. Before changing framework-level code, read the bundled docs in `node_modules/next/dist/docs/` (see [AGENTS.md](AGENTS.md)).
+
+---
+
+## Features
+
+| Module | Route | Who can use it | What it does |
+| --- | --- | --- | --- |
+| Scanner & Picking | `/scanner` | Administrator, Admin, Checker, FD | Barcode picking against orders, bypass/manual picks, staging monitoring with photo evidence, dispatch sessions, picking/scan logs |
+| Inbound | `/inbound` | Administrator, Admin, Checker, FD | ASN creation, receiving by scan, inbound records, barcode labels |
+| Inventory | `/inventory` | Administrator, Admin, Checker, FD | Inventory balances, snapshots, IB search by SKU/material type, printable stock cards |
+| Loading | `/loading` | Administrator, Admin, Checker, FD | Loading validation per order/RIT |
+| Surat Jalan | `/tools/surat-jalan` | Administrator, Admin, Checker, FD | Generates delivery notes, printed as A4 portrait |
+| Dashboard | `/dashboard` | All roles | KPIs plus PO, Lot and RIT tracking tables; Excel/PDF export |
+| Admin Panel | `/admin` | Administrator, Admin | User and PIN management, SKU master, order and inventory imports, exports |
+| Profile | `/profile` | All signed-in users | Change your own PIN |
+| Hioki Tools | `/tools/hioki` | **Public** (no login needed) | Upload and collect temperature/humidity logger files |
+
+The landing page (`/`) links to each module. Dark mode is supported ([app/dark-theme.css](app/dark-theme.css)).
+
+---
+
+## Getting started
+
+### Prerequisites
+
+- Node.js 20+
+- npm (a `package-lock.json` is committed; a `pnpm-lock.yaml` is also present if you prefer pnpm)
+- A Supabase project
+
+### 1. Install
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### 2. Configure environment
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Create `.env.local` in the project root:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon key>
+SUPABASE_SERVICE_ROLE_KEY=<service role key>   # server-only: never expose to the browser
+```
 
-## Learn More
+`SUPABASE_SERVICE_ROLE_KEY` is used only by server code ([lib/supabaseAdmin.ts](lib/supabaseAdmin.ts)) and the seed script. Do not commit `.env.local`.
 
-To learn more about Next.js, take a look at the following resources:
+### 3. Set up the database
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Run the SQL files in [supabase/migrations/](supabase/migrations/) in order, using the Supabase SQL editor or `supabase db push`:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. `20261123_auth_rbac.sql`: users, sessions, audit logs, security settings, RLS
+2. `20261201_sku_material_type.sql`: adds `material_type` to the SKU master
 
-## Deploy on Vercel
+> **Note:** These migrations do **not** cover the whole schema. The operational tables (`vcp-op-orders`, `vcp-op-order_items`, `vcp-op-sku_master`, `vcp-op-scan_logs`, `vcp-op-picking_logs`, `vcp-op-picking_manual`, `vcp-op-po_status`, `vcp-op-outbound_dispatch_sessions`, `vcp-op-staging_monitoring_logs`), the inbound and inventory tables (`inbound_asn`, `inbound_asn_items`, `inbound_asn_summary`, `inbound_scan_logs`, `inventory_balance`, `inventory_balance_current`, `inventory_snapshots`, `app_settings`, `hioki_uploads`) and the RPC `finalize_inventory_snapshot` must already exist in your Supabase project.
+>
+> The auth code also reads and writes an `app_users.pin` column, while the migration defines `pin_hash`. Make sure the live table matches the code.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Create these **Storage buckets**:
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `staging-evidence`: photos from staging monitoring and dispatch
+- `hioki-uploads`: Hioki logger files
+
+### 4. Seed initial users (optional)
+
+```bash
+npx tsx scripts/seed-users.ts
+```
+
+The script creates the predefined accounts in [scripts/seed-users.ts](scripts/seed-users.ts) and skips any that already exist. It prints a table of **initial PINs**. Hand these out securely: users are forced to change their PIN on first login.
+
+### 5. Run
+
+```bash
+npm run dev      # http://localhost:3000
+```
+
+---
+
+## Scripts
+
+| Command | Description |
+| --- | --- |
+| `npm run dev` | Start the dev server (Turbopack) |
+| `npm run build` | Production build |
+| `npm run start` | Serve the production build |
+| `npm run lint` | Run ESLint |
+
+---
+
+## Authentication & roles
+
+- Users sign in with a **User ID + 6-digit PIN**. Weak PINs (repeated, sequential or patterned digits) are rejected.
+- Sessions are server-side. The `vcp_session` cookie holds a random token, and only its SHA-256 hash is stored in `user_sessions`. Sessions last 12 hours by default.
+- After 5 failed logins an account is locked for 15 minutes. These limits are constants in [app/api/auth/login/route.ts](app/api/auth/login/route.ts). The `app_security_settings` table is seeded with matching values, but the code does not read it yet.
+- Login, PIN and user-management events are written to `auth_audit_logs`.
+- [middleware.ts](middleware.ts) redirects unauthenticated requests to `/login` (APIs get `401`). Per-role access is enforced in [lib/auth/rbac.ts](lib/auth/rbac.ts) and [components/auth/RoleGuard.tsx](components/auth/RoleGuard.tsx).
+
+| Level | Role | Default home | Access |
+| --- | --- | --- | --- |
+| 1 | Administrator | `/admin` | Everything |
+| 2 | Admin | `/dashboard` | Everything. Cannot manage Administrator/Admin accounts or grant those roles |
+| 3 | Management | `/dashboard` | Dashboard only |
+| 4 | Checker | `/scanner` | Operational tools + dashboard |
+| 5 | FD | `/scanner` | Operational tools + dashboard |
+
+Accounts flagged as **Super User** can only be modified by another Super User.
+
+---
+
+## Project structure
+
+```
+app/                 Routes (App Router)
+  api/auth/          Login, logout, session/PIN change
+  api/admin/users/   User management API
+  admin/ dashboard/ inbound/ inventory/ loading/ scanner/ profile/ login/
+  tools/hioki/       Public Hioki logger tool
+  tools/surat-jalan/ Delivery note generator
+components/          UI, grouped by module (admin, dashboard, inbound, inventory, scanner, tools, ui)
+lib/                 Data access and domain logic
+  auth/              PIN/session crypto, RBAC, session helpers
+  supabaseClient.ts  Browser client (anon key)
+  supabaseAdmin.ts   Server client (service role)
+  excel.ts, pdfReport.ts, dashboardExport.ts   Import/export (xlsx, html2pdf)
+scripts/             One-off scripts (user seeding)
+supabase/migrations/ SQL migrations
+types/               Ambient type declarations
+```
+
+---
+
+## Deployment
+
+The app is a standard Next.js app and runs on Vercel or any Node host:
+
+```bash
+npm run build && npm run start
+```
+
+Set the same three environment variables on the host. Serve over HTTPS so that the session cookie and the camera photo capture (staging and dispatch evidence) work.
+
+---
+
+## License
+
+[MIT](LICENSE) © 2026 Muhamad Akbar Afriansyah
