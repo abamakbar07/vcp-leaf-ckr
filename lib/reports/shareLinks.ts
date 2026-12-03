@@ -6,12 +6,15 @@ import { REPORT_PATH_PREFIX } from '@/config/reportShare';
 
 const TABLE = 'vcp-op-report_share_links';
 
-export type ShareScope = 'order' | 'dispatch';
-export type ShareTarget = { scope: 'order'; po: string; arrivalTime: string } | { scope: 'dispatch'; dispatchId: number };
+export type ShareScope = 'order' | 'dispatch' | 'dock';
+export type ShareTarget =
+  | { scope: 'order'; po: string; arrivalTime: string }
+  | { scope: 'dispatch'; dispatchId: number }
+  | { scope: 'dock'; arrivalId: number };
 
 export interface ShareLink {
   id: string; token: string; scope: ShareScope;
-  po_number: string | null; arrival_time: string | null; dispatch_id: number | null;
+  po_number: string | null; arrival_time: string | null; dispatch_id: number | null; dock_arrival_id: number | null;
   created_by: string | null; created_at: string; revoked_at: string | null;
   view_count: number; last_viewed_at: string | null;
 }
@@ -31,7 +34,9 @@ export const reportUrl = (token: string, requestUrl?: string) => `${baseUrl(requ
 
 function activeQuery(t: ShareTarget) {
   const q = supabaseAdmin.from(TABLE).select('*').is('revoked_at', null).eq('scope', t.scope);
-  return t.scope === 'order' ? q.eq('po_number', t.po).eq('arrival_time', t.arrivalTime) : q.eq('dispatch_id', t.dispatchId);
+  if (t.scope === 'order') return q.eq('po_number', t.po).eq('arrival_time', t.arrivalTime);
+  if (t.scope === 'dock') return q.eq('dock_arrival_id', t.arrivalId);
+  return q.eq('dispatch_id', t.dispatchId);
 }
 
 export async function findActiveLink(t: ShareTarget): Promise<ShareLink | null> {
@@ -47,7 +52,9 @@ export async function getOrCreateShareLink(t: ShareTarget, userId: string | null
 
   const row = t.scope === 'order'
     ? { scope: 'order', po_number: t.po, arrival_time: t.arrivalTime }
-    : { scope: 'dispatch', dispatch_id: t.dispatchId };
+    : t.scope === 'dock'
+      ? { scope: 'dock', dock_arrival_id: t.arrivalId }
+      : { scope: 'dispatch', dispatch_id: t.dispatchId };
   const { data, error } = await supabaseAdmin.from(TABLE).insert({ ...row, token: newToken(), created_by: userId }).select('*').single();
   if (error) {
     if ((error as any).code === '23505') { // request lain baru saja membuat link untuk target yang sama
@@ -84,7 +91,7 @@ export async function listShareLinks(opts: { q?: string; includeRevoked?: boolea
   let q: any = supabaseAdmin.from(TABLE).select('*').order('created_at', { ascending: false }).limit(opts.limit ?? 100);
   if (!opts.includeRevoked) q = q.is('revoked_at', null);
   const term = opts.q?.trim().replace(/[%,()]/g, '');
-  if (term) q = /^\d+$/.test(term) ? q.or(`po_number.ilike.%${term}%,dispatch_id.eq.${term}`) : q.ilike('po_number', `%${term}%`);
+  if (term) q = /^\d+$/.test(term) ? q.or(`po_number.ilike.%${term}%,dispatch_id.eq.${term},dock_arrival_id.eq.${term}`) : q.ilike('po_number', `%${term}%`);
   const { data, error } = await q;
   if (error) throw error;
   return (data || []) as ShareLink[];
@@ -141,4 +148,25 @@ export async function ensureLinksBulk(
   }
   await loadExisting();
   return { orders: orderTokens, dispatches: dispatchTokens };
+}
+
+/** Pastikan kedatangan dock ini punya link aktif. Mengembalikan map arrivalId -> token. */
+export async function ensureDockLinks(arrivalIds: number[], userId: string | null): Promise<Map<number, string>> {
+  const tokens = new Map<number, string>();
+  const ids = Array.from(new Set(arrivalIds));
+  if (ids.length === 0) return tokens;
+  const load = async () => {
+    for (let i = 0; i < ids.length; i += 200) {
+      const { data, error } = await supabaseAdmin.from(TABLE).select('dock_arrival_id, token')
+        .eq('scope', 'dock').is('revoked_at', null).in('dock_arrival_id', ids.slice(i, i + 200));
+      if (error) throw error;
+      (data || []).forEach((r: any) => tokens.set(Number(r.dock_arrival_id), r.token));
+    }
+  };
+  await load();
+  for (const id of ids.filter(x => !tokens.has(x))) {
+    const { link } = await getOrCreateShareLink({ scope: 'dock', arrivalId: id }, userId);
+    tokens.set(id, link.token);
+  }
+  return tokens;
 }

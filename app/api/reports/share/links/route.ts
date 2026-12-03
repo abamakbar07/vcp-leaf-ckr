@@ -20,7 +20,7 @@ export async function GET(request: Request) {
     }
     return NextResponse.json({
       links: links.map(l => ({
-        id: l.id, scope: l.scope, po_number: l.po_number, arrival_time: l.arrival_time, dispatch_id: l.dispatch_id,
+        id: l.id, scope: l.scope, po_number: l.po_number, arrival_time: l.arrival_time, dispatch_id: l.dispatch_id, dock_arrival_id: l.dock_arrival_id,
         created_at: l.created_at, created_by: l.created_by ? names.get(l.created_by) || '-' : '-',
         revoked_at: l.revoked_at, view_count: l.view_count, last_viewed_at: l.last_viewed_at,
         url: reportUrl(l.token, request.url),

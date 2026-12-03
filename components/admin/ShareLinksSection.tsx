@@ -6,12 +6,17 @@ import type { ToastType } from '@/components/ui/Toast';
 import { fmtDateTime, fmtEta } from '@/config/reportShare';
 
 interface LinkRow {
-  id: string; scope: 'order' | 'dispatch'; po_number: string | null; arrival_time: string | null; dispatch_id: number | null;
+  id: string; scope: 'order' | 'dispatch' | 'dock'; po_number: string | null; arrival_time: string | null; dispatch_id: number | null;
+  dock_arrival_id: number | null;
   created_at: string; created_by: string; revoked_at: string | null; view_count: number; last_viewed_at: string | null; url: string;
 }
 
 const col = createColumnHelper<LinkRow>();
-const target = (l: LinkRow) => (l.scope === 'order' ? `PO ${l.po_number}` : `Armada #${l.dispatch_id}`);
+const titleOf = (l: LinkRow) =>
+  l.scope === 'order' ? `PO ${l.po_number}` : l.scope === 'dock' ? `Dock #${l.dock_arrival_id}` : `Armada #${l.dispatch_id}`;
+const subOf = (l: LinkRow) =>
+  l.scope === 'order' ? `RIT ${fmtEta(l.arrival_time)}` : l.scope === 'dock' ? 'kedatangan loading dock' : 'per armada';
+const target = titleOf;
 
 // Daftar link report evidence publik + revoke (Admin / Administrator)
 export default function ShareLinksSection({ notify }: { notify: (msg: string, type?: ToastType) => void }) {
@@ -37,7 +42,7 @@ export default function ShareLinksSection({ notify }: { notify: (msg: string, ty
   useEffect(() => { load('', false); }, [load]);
 
   const revoke = async (l: LinkRow) => {
-    const what = l.scope === 'order' ? `PO ${l.po_number} (RIT ${fmtEta(l.arrival_time)})` : `armada #${l.dispatch_id}`;
+    const what = l.scope === 'order' ? `PO ${l.po_number} (RIT ${fmtEta(l.arrival_time)})` : `${titleOf(l)} (${subOf(l)})`;
     if (!confirm(`Cabut link report ${what}?\n\nLink yang sudah dibagikan di WhatsApp tidak bisa dibuka lagi. Generate berikutnya akan membuat link baru.`)) return;
     setBusyId(l.id);
     try {
@@ -57,11 +62,11 @@ export default function ShareLinksSection({ notify }: { notify: (msg: string, ty
       cell: ({ row: { original: l } }) => (
         <>
           <div className="font-bold">{target(l)}</div>
-          <div className="text-gray-500">{l.scope === 'order' ? `RIT ${fmtEta(l.arrival_time)}` : 'per armada'} · <a href={l.url} target="_blank" rel="noopener noreferrer" className="underline">buka</a></div>
+          <div className="text-gray-500">{subOf(l)} · <a href={l.url} target="_blank" rel="noopener noreferrer" className="underline">buka</a></div>
         </>
       ),
     }),
-    col.accessor(l => (l.scope === 'order' ? 'Per PO' : 'Per armada'), { id: 'scope', header: 'Jenis', meta: { filter: 'select' } }),
+    col.accessor(l => (l.scope === 'order' ? 'Per PO' : l.scope === 'dock' ? 'Loading dock' : 'Per armada'), { id: 'scope', header: 'Jenis', meta: { filter: 'select' } }),
     col.accessor('created_at', {
       header: 'Dibuat', sortDescFirst: true,
       cell: ({ row: { original: l } }) => <>{fmtDateTime(l.created_at)}<div className="text-gray-500">{l.created_by}</div></>,
@@ -92,7 +97,7 @@ export default function ShareLinksSection({ notify }: { notify: (msg: string, ty
       <p className="text-xs text-gray-500 mb-3">Link yang dibagikan ke WhatsApp (bisa dibuka tanpa login). Cabut link kalau tersebar ke pihak yang tidak berhak.</p>
 
       <form className="flex flex-wrap gap-2 mb-3" onSubmit={e => { e.preventDefault(); load(q, showRevoked); }}>
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Cari No. PO / ID armada di database (maks 200 link terbaru)"
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Cari No. PO / ID armada / ID dock di database (maks 200 link terbaru)"
           className="flex-1 min-w-[180px] min-h-10 border border-gray-300 rounded-md px-3 font-semibold" />
         <label className="flex items-center gap-2 text-xs font-semibold text-gray-600">
           <input type="checkbox" checked={showRevoked} onChange={e => { setShowRevoked(e.target.checked); load(q, e.target.checked); }} className="w-4 h-4 accent-gray-900" />

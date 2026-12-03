@@ -4,7 +4,8 @@ const SESSION_COOKIE_NAME = 'vcp_session';
 
 const PUBLIC_PATHS = ['/', '/login'];
 // '/r/' = report evidence publik (akses dikontrol token acak, lihat lib/reports/shareLinks.ts)
-const PUBLIC_PREFIXES = ['/r/', '/tools/hioki', '/api/auth/login', '/api/auth/session', '/_next', '/favicon.ico'];
+// '/dock/register' = form registrasi kedatangan driver (publik, QR di pos security; API-nya divalidasi + rate limit)
+const PUBLIC_PREFIXES = ['/r/', '/tools/hioki', '/dock/register', '/api/dock/register', '/api/auth/login', '/api/auth/session', '/_next', '/favicon.ico'];
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;

@@ -1,10 +1,41 @@
 // lib/reports/shareMessage.ts - isi placeholder template WA (config/reportShare.ts) dari data report
 import {
-  WA_TEMPLATE_DISPATCH, WA_TEMPLATE_ORDER, buildWaShareUrl, fmtDate, fmtDateTime, fmtEta, renderWaMessage,
+  WA_TEMPLATE_DISPATCH, WA_TEMPLATE_DOCK, WA_TEMPLATE_ORDER, buildWaShareUrl, fmtDate, fmtDateTime, fmtEta, renderWaMessage,
+  type WaVars,
 } from '@/config/reportShare';
-import type { EvidenceReport } from './evidenceData';
+import type { DockReport } from './dockReport';
+import type { ShareableReport } from './shareTarget';
 
-export function buildShareMessage(r: EvidenceReport, url: string) {
+/** Placeholder template WA dock (dipakai juga oleh rekap harian) */
+export function dockWaVars(r: DockReport, url: string): WaVars {
+  return {
+    kegiatan: r.activity,
+    chamber: r.chamber || 'CHAMBER -',
+    dock: r.dock,
+    tanggal: fmtDate(r.date),
+    tgl_plan: r.planDate ? fmtDate(r.planDate) : 'belum terhubung',
+    selisih_plan: r.planDate ? `(${r.planDiffLabel})` : '',
+    no_antrian: r.queueNo,
+    vendor: r.vendor,
+    material: r.material,
+    no_polisi: r.vehicle,
+    driver: r.driver,
+    no_kontainer: r.containerNo,
+    no_seal: r.sealNo,
+    no_dn: r.dnNo,
+    trip: r.trip,
+    status: r.stageLabel,
+    tanggal_jam: fmtDateTime(r.lastUpdated || new Date()),
+    jumlah_foto: r.photoCount,
+    link_report: url,
+  };
+}
+
+export function buildShareMessage(r: ShareableReport, url: string) {
+  if (r.kind === 'dock') {
+    const text = renderWaMessage(WA_TEMPLATE_DOCK, dockWaVars(r, url)).replace(/ +$/gm, ''); // hapus spasi sisa placeholder kosong di akhir baris
+    return { text, waUrl: buildWaShareUrl(text) };
+  }
   const common = {
     tanggal: fmtDate(r.date),
     eta: fmtEta(r.eta),

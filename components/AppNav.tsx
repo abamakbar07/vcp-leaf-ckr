@@ -50,6 +50,11 @@ export function AppNav() {
       visible: Boolean(user && canAccessModule(user.role, 'operational')),
     },
     {
+      href: '/dock',
+      label: 'Loading Dock',
+      visible: Boolean(user && canAccessModule(user.role, 'dock')),
+    },
+    {
       href: '/tools/surat-jalan',
       label: 'Surat Jalan',
       visible: Boolean(user && canAccessModule(user.role, 'operational')),
