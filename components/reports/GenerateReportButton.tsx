@@ -5,7 +5,8 @@ import { MIN_EVIDENCE_PHOTOS } from '@/config/reportShare';
 
 export type ReportTarget =
   | { scope: 'order'; po_number: string; arrival_time: string }
-  | { scope: 'dispatch'; dispatch_id?: number | null; wh_id?: string; arrival_date?: string; arrival_time?: string };
+  | { scope: 'dispatch'; dispatch_id?: number | null; wh_id?: string; arrival_date?: string; arrival_time?: string }
+  | { scope: 'dock'; dock_arrival_id: number };
 
 type NotifyFn = (msg: string, type: 'success' | 'error' | 'warning') => void;
 

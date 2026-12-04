@@ -16,7 +16,7 @@ export async function DELETE(_request: Request, context: { params: Promise<{ id:
     if (!link) return NextResponse.json({ error: 'Link tidak ditemukan atau sudah dicabut.' }, { status: 404 });
     await logAuditEvent({
       actorUserId: auth.user.user_id, eventType: 'REPORT_LINK_REVOKED',
-      details: { linkId: link.id, scope: link.scope, po: link.po_number, rit: link.arrival_time, dispatchId: link.dispatch_id },
+      details: { linkId: link.id, scope: link.scope, po: link.po_number, rit: link.arrival_time, dispatchId: link.dispatch_id, dockArrivalId: link.dock_arrival_id },
     }).catch(() => undefined);
     return NextResponse.json({ ok: true });
   } catch (e: any) {

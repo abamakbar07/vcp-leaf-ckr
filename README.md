@@ -22,9 +22,11 @@ Built with **Next.js 16 (App Router, Turbopack)**, **React 19**, **Tailwind CSS 
 | Inbound | `/inbound` | Administrator, Admin, Checker, FD | ASN creation, receiving by scan, inbound records, barcode labels |
 | Inventory | `/inventory` | Administrator, Admin, Checker, FD | Inventory balances, snapshots, IB search by SKU/material type, printable stock cards |
 | Loading | `/loading` | Administrator, Admin, Checker, FD | Loading validation per order/RIT |
+| Loading Dock | `/dock` | Administrator, Admin, Checker, FD, Security (Planning & Rekap: Administrator, Admin) | Timeslot loading dock: truck arrivals per chamber/dock, gate and loading/unloading photo evidence, planning import and matching, daily recap (WhatsApp text, photo ZIP, Excel) |
+| Driver registration | `/dock/register` | **Public** (QR at the security post) | Drivers register their arrival (vendor, loading/unloading, type, plate, name, phone) and get a queue number |
 | Surat Jalan | `/tools/surat-jalan` | Administrator, Admin, Checker, FD | Generates delivery notes, printed as A4 portrait |
 | Dashboard | `/dashboard` | All roles | KPIs plus PO, Lot and RIT tracking tables; daily Excel export and date-range shipment recap (Excel, with clickable evidence links) |
-| Evidence report | `/r/<token>` | **Public** (anyone with the link) | Read-only evidence page per PO+RIT or per truck, shared to WhatsApp via **Generate Report** |
+| Evidence report | `/r/<token>` | **Public** (anyone with the link) | Read-only evidence page per PO+RIT, per truck, or per loading-dock arrival, shared to WhatsApp via **Generate Report** |
 | Admin Panel | `/admin` | Administrator, Admin | User and PIN management, SKU master, order and inventory imports, exports |
 | Profile | `/profile` | All signed-in users | Change your own PIN |
 | Hioki Tools | `/tools/hioki` | **Public** (no login needed) | Upload and collect temperature/humidity logger files |
@@ -67,6 +69,7 @@ Run the SQL files in [supabase/migrations/](supabase/migrations/) in order, usin
 1. `20261123_auth_rbac.sql`: users, sessions, audit logs, security settings, RLS
 2. `20261201_sku_material_type.sql`: adds `material_type` to the SKU master
 3. `20261202_report_share_links.sql`: tokens for public evidence report links (`vcp-op-report_share_links`)
+4. `20261203_dock_timeslot.sql`: Timeslot Loading Dock tables (`vcp-op-dock_plans`, `vcp-op-dock_arrivals`, `vcp-op-dock_photos`), the `Security` role, and the `dock` scope for report links
 
 > **Note:** These migrations do **not** cover the whole schema. The operational tables (`vcp-op-orders`, `vcp-op-order_items`, `vcp-op-sku_master`, `vcp-op-scan_logs`, `vcp-op-picking_logs`, `vcp-op-picking_manual`, `vcp-op-po_status`, `vcp-op-outbound_dispatch_sessions`, `vcp-op-staging_monitoring_logs`), the inbound and inventory tables (`inbound_asn`, `inbound_asn_items`, `inbound_asn_summary`, `inbound_scan_logs`, `inventory_balance`, `inventory_balance_current`, `inventory_snapshots`, `app_settings`, `hioki_uploads`) and the RPC `finalize_inventory_snapshot` must already exist in your Supabase project.
 >
@@ -119,6 +122,7 @@ npm run dev      # http://localhost:3000
 | 3 | Management | `/dashboard` | Dashboard only |
 | 4 | Checker | `/scanner` | Operational tools + dashboard |
 | 5 | FD | `/scanner` | Operational tools + dashboard |
+| 6 | Security | `/dock` | Loading Dock only (arrivals, gate/process photos, status, WhatsApp report) |
 
 Accounts flagged as **Super User** can only be modified by another Super User.
 
@@ -133,6 +137,20 @@ The app is the single source of truth: the team updates monitoring/loading (with
 - The public page shows no internal user names, serial numbers, fumigation data or notes. It is `noindex` and has Open Graph tags for the WhatsApp preview.
 - The message templates and related settings live in one file: [config/reportShare.ts](config/reportShare.ts).
 
+## Timeslot Loading Dock
+
+One record per truck arrival replaces manual WhatsApp updates and photo collecting.
+
+1. **Driver** opens `/dock/register` (public; print the link as a QR at the security post) and submits vendor, loading/unloading, type (Leaf/Clove or Sundries), plate, name and phone. They get a queue number (e.g. `D1203-007`). Re-submitting the same plate on the same day returns the same number. The endpoint is rate-limited per IP and has a honeypot field.
+2. **Security** (`/dock` → Kedatangan) opens the arrival, sees where to send the driver (chamber + dock from the linked plan), fills container/seal/DN/trip, and takes the gate photos: Surat Jalan, SIM, KIR, front and side of the vehicle, wheel chock, ignition key removed, and container/seal numbers (required only when a container number is set). **Gate OK** is blocked until the required photos exist. Status then goes Di Dock → Proses → Selesai → Keluar.
+3. **Security or Checker** add loading/unloading photos: container before, 1/4, 1/2, full, container after, other.
+4. **Admin** (`/dock` → Planning) imports the plan from Excel (template button) or adds rows manually: date, slot time, vendor, activity, type, container no., DN no., trip, chamber (SFP, PMID-2027, PMID-A, PMID-B, HMS, CLOVE) and dock no. (free text).
+5. **Generate Report** in the arrival detail creates the public `/r/<token>` page (driver phone masked) and copies the WhatsApp message. **Rekap** copies a daily WhatsApp/email recap with every report link, downloads all photos as a ZIP (one folder per arrival), and exports Excel.
+
+**Plan vs actual on different days (H-1 / H+1).** The plan date and the actual arrival date are stored separately and never overwrite each other. Arrivals are matched to plans within ±`DOCK_MATCH_WINDOW_DAYS` (2) days, scored by container no., DN, vendor and activity, with a penalty per day apart. An exact, unambiguous container/DN match links automatically; otherwise Security/Admin pick from suggestions or search plans with no date limit. Badges show *Sesuai plan*, *Terlambat H+n* or *Lebih awal H-n*. A plan with no arrival after the window becomes *Tidak datang*. Arrivals that are still open stay on the security list after midnight.
+
+Labels, chambers, photo categories, required photos and the matching window live in [config/dockTimeslot.ts](config/dockTimeslot.ts). The WhatsApp templates (`WA_TEMPLATE_DOCK`, `WA_TEMPLATE_DOCK_DAILY`) are in [config/reportShare.ts](config/reportShare.ts). Photos go to `staging-evidence/dock/<arrivalId>/`.
+
 ---
 
 ## Project structure
@@ -143,17 +161,19 @@ app/                 Routes (App Router)
   api/admin/users/   User management API
   api/reports/       Share links (generate/revoke) and shipment recap Excel export (streamed)
   r/[token]/         Public evidence report page
+  dock/              Timeslot Loading Dock (dock/register = public driver form); API in api/dock/
   admin/ dashboard/ inbound/ inventory/ loading/ scanner/ profile/ login/
   tools/hioki/       Public Hioki logger tool
   tools/surat-jalan/ Delivery note generator
-components/          UI, grouped by module (admin, dashboard, inbound, inventory, reports, scanner, tools, ui)
-config/              reportShare.ts: WhatsApp templates and report settings
+components/          UI, grouped by module (admin, dashboard, dock, inbound, inventory, reports, scanner, tools, ui)
+config/              reportShare.ts: WhatsApp templates and report settings; dockTimeslot.ts: loading dock rules
 lib/                 Data access and domain logic
   auth/              PIN/session crypto, RBAC, session helpers
   supabaseClient.ts  Browser client (anon key)
   supabaseAdmin.ts   Server client (service role)
   excel.ts, dashboardExport.ts   Import/export (xlsx)
   reports/           Server-side evidence report data, share links, WhatsApp message
+  dock/              Loading dock data access, validation, plan matching
 scripts/             One-off scripts (user seeding)
 supabase/migrations/ SQL migrations
 types/               Ambient type declarations

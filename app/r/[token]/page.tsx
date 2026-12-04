@@ -12,7 +12,9 @@ import { STAGE_BADGE_CLS } from '@/lib/stage';
 import { baseUrl, recordView, resolveToken } from '@/lib/reports/shareLinks';
 import { loadDispatchReport, loadOrderReport, type EvidenceReport, type Progress } from '@/lib/reports/evidenceData';
 import type { EvidencePhoto } from '@/lib/reports/shipmentData';
+import { loadDockReport, type DockReport } from '@/lib/reports/dockReport';
 import PhotoGallery, { type GalleryGroup } from '@/components/reports/PhotoGallery';
+import DockReportView from '@/components/reports/DockReportView';
 import AutoRefresh from '@/components/reports/AutoRefresh';
 
 const BOT_UA = /bot|crawler|spider|preview|WhatsApp|facebookexternalhit|TelegramBot|Slackbot|Discordbot/i;
@@ -21,14 +23,18 @@ const BOT_UA = /bot|crawler|spider|preview|WhatsApp|facebookexternalhit|Telegram
 const getReport = cache(async (token: string) => {
   const link = await resolveToken(token);
   if (!link) return null;
-  const report = link.scope === 'order'
+  const report: EvidenceReport | DockReport | null = link.scope === 'order'
     ? await loadOrderReport(link.po_number as string, link.arrival_time as string)
-    : await loadDispatchReport(Number(link.dispatch_id));
+    : link.scope === 'dock'
+      ? await loadDockReport(Number(link.dock_arrival_id))
+      : await loadDispatchReport(Number(link.dispatch_id));
   return report ? { link, report } : null;
 });
 
-const titleOf = (r: EvidenceReport) =>
-  r.kind === 'order'
+const titleOf = (r: EvidenceReport | DockReport) =>
+  r.kind === 'dock'
+    ? `Evidence ${r.activity === 'BONGKAR' ? 'Bongkar' : 'Muat'} ${r.vehicle} · ${[r.chamber, r.dock && `Dock ${r.dock}`].filter(Boolean).join(' ') || r.queueNo}`
+    : r.kind === 'order'
     ? `Evidence PO ${r.po} · ETA ${fmtEta(r.eta)}`
     : `Evidence Armada ${r.vehicle || r.ritLabel || ''} · ETA ${fmtEta(r.eta)}`.replace(/\s+/g, ' ');
 
@@ -44,6 +50,7 @@ export async function generateMetadata({ params }: PageProps<'/r/[token]'>): Pro
     `Status: ${r.stageLabel}`,
     r.date && `Tgl ${fmtDate(r.date)}`,
     r.vehicle && `Armada ${r.vehicle}`,
+    r.kind === 'dock' && r.vendor && `Vendor ${r.vendor}`,
     `${r.photoCount} foto evidence`,
     r.lastUpdated && `Update ${fmtDateTime(r.lastUpdated)}`,
   ].filter(Boolean).join(' · ');
@@ -77,6 +84,8 @@ async function ReportContent({ token }: { token: string }) {
   // Hitung view hanya untuk pembukaan halaman oleh orang: bukan bot preview, bukan auto-refresh (request RSC)
   const h = await headers();
   if (!BOT_UA.test(h.get('user-agent') || '') && !h.get('rsc')) after(() => recordView(link).catch(() => undefined));
+
+  if (r.kind === 'dock') return <DockReportView r={r} />;
 
   return (
     <>

@@ -42,7 +42,47 @@ Update  : {tanggal_jam}
 Lihat evidence lengkap:
 {link_report}`;
 
-export type WaVars = Record<string, string | number | null | undefined>;
+/**
+ * Per kedatangan armada di loading dock (Timeslot Loading Dock).
+ * Placeholder: kegiatan, chamber, dock, tanggal, tgl_plan, selisih_plan, no_antrian, vendor, material, no_polisi, driver,
+ * no_kontainer, no_seal, no_dn, trip, status, tanggal_jam, jumlah_foto, link_report
+ */
+export const WA_TEMPLATE_DOCK = `*UPDATE {kegiatan} – {chamber} DOCK {dock}*
+Tanggal  : {tanggal}
+Plan     : {tgl_plan} {selisih_plan}
+Antrian  : {no_antrian}
+Vendor   : {vendor}
+Jenis    : {material}
+Armada   : {no_polisi}
+Driver   : {driver}
+Kontainer: {no_kontainer} / Seal {no_seal}
+DN       : {no_dn}
+Trip ke- : {trip}
+Status   : {status}
+Update   : {tanggal_jam}
+
+Lihat evidence lengkap ({jumlah_foto} foto):
+{link_report}`;
+
+/** Rekap harian loading dock. Placeholder: tanggal, jumlah, jumlah_bongkar, jumlah_muat, daftar, tidak_datang, tanggal_jam */
+export const WA_TEMPLATE_DOCK_DAILY = `*REKAP BONGKAR MUAT LOADING DOCK*
+Tanggal : {tanggal}
+Total   : {jumlah} armada (Bongkar {jumlah_bongkar} · Muat {jumlah_muat})
+
+{daftar}
+
+Plan tidak datang:
+{tidak_datang}
+
+Update: {tanggal_jam}`;
+
+/** Satu baris di {daftar} rekap harian. Placeholder sama dengan WA_TEMPLATE_DOCK + no (urutan). */
+export const WA_TEMPLATE_DOCK_DAILY_ITEM = `{no}. *{no_polisi}* · {kegiatan} {material} · {vendor}
+   {chamber} Dock {dock} · Kont {no_kontainer} · DN {no_dn} · Trip {trip}
+   Status {status} · Plan {tgl_plan} {selisih_plan}
+   {link_report}`;
+
+export type WaVars =Record<string, string | number | null | undefined>;
 
 export function renderWaMessage(template: string, vars: WaVars): string {
   return template.replace(/\{(\w+)\}/g, (_, k: string) => {

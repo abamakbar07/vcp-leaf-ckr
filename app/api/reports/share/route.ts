@@ -6,14 +6,16 @@ import { findActiveLink, getOrCreateShareLink, reportUrl } from '@/lib/reports/s
 import { resolveTarget, type TargetInput } from '@/lib/reports/shareTarget';
 import { buildShareMessage } from '@/lib/reports/shareMessage';
 
+// Report dock dibuat Security (tanpa akses dashboard) -> cek modul 'dock'; scope lain tetap 'dashboard'
+const moduleFor = (scope: unknown) => (scope === 'dock' ? 'dock' : 'dashboard') as 'dock' | 'dashboard';
+
 const notEligibleMsg = `Belum bisa generate report: upload minimal ${MIN_EVIDENCE_PHOTOS} foto evidence dulu.`;
 
 // GET: status tombol "Generate Report" (aktif / tidak + link yang sudah ada). Semua role yang login.
 export async function GET(request: Request) {
-  const auth = await requireApiAuth('dashboard');
-  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
-
   const params = Object.fromEntries(new URL(request.url).searchParams) as TargetInput;
+  const auth = await requireApiAuth(moduleFor(params.scope));
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
   try {
     const r = await resolveTarget(params);
     if (!r.ok) return NextResponse.json({ eligible: false, photoCount: 0, reason: r.error, code: r.reason ?? null }, { status: r.status === 400 ? 400 : 200 });
@@ -30,11 +32,11 @@ export async function GET(request: Request) {
 
 // POST: buat link (atau pakai yang sudah ada) + susun pesan WhatsApp. Semua role yang login.
 export async function POST(request: Request) {
-  const auth = await requireApiAuth('dashboard');
-  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
-
   let body: TargetInput;
   try { body = await request.json(); } catch { return NextResponse.json({ error: 'Body JSON tidak valid.' }, { status: 400 }); }
+
+  const auth = await requireApiAuth(moduleFor(body?.scope));
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   try {
     const r = await resolveTarget(body);

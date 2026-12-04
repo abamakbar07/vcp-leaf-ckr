@@ -2,11 +2,11 @@ import { NextResponse } from 'next/server';
 import { requireApiAuth, logAuditEvent } from '@/lib/auth/session';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { generateSecurePin } from '@/lib/auth/crypto';
-import { canManageTargetUser, UserRole } from '@/lib/auth/rbac';
+import { ALL_ROLES, canManageTargetUser, UserRole } from '@/lib/auth/rbac';
 
 // export const runtime = 'nodejs';
 
-const VALID_ROLES: UserRole[] = ['Administrator', 'Admin', 'Management', 'Checker', 'FD'];
+const VALID_ROLES: UserRole[] = ALL_ROLES;
 
 export async function GET() {
   const auth = await requireApiAuth('admin');

@@ -44,3 +44,14 @@ export async function uploadPhoto(
   if (error) throw error;
   return supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
 }
+
+// Foto Timeslot Loading Dock: staging-evidence/dock/<arrivalId>/<KATEGORI>_<epoch ms>.jpg
+// (folder bertingkat; API /api/dock/arrivals/:id/photos hanya menerima URL dengan pola ini)
+export async function uploadDockPhoto(file: File, arrivalId: number, category: string): Promise<string> {
+  const blob = await compressImage(file, 1280, 0.75);
+  const safeCat = category.replace(/[^A-Z0-9_]/gi, '_');
+  const path = `dock/${arrivalId}/${safeCat}_${Date.now()}.jpg`;
+  const { error } = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg' });
+  if (error) throw error;
+  return supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+}

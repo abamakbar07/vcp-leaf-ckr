@@ -1,4 +1,6 @@
-export type UserRole = 'Administrator' | 'Admin' | 'Management' | 'Checker' | 'FD';
+export type UserRole = 'Administrator' | 'Admin' | 'Management' | 'Checker' | 'FD' | 'Security';
+
+export const ALL_ROLES: UserRole[] = ['Administrator', 'Admin', 'Management', 'Checker', 'FD', 'Security'];
 
 export interface AuthenticatedUser {
   id: string;
@@ -17,6 +19,7 @@ export const ROLE_LEVEL: Record<UserRole, number> = {
   Management: 3,
   Checker: 4,
   FD: 5,
+  Security: 6,
 };
 
 export const ROLE_DEFAULT_HOME: Record<UserRole, string> = {
@@ -25,16 +28,20 @@ export const ROLE_DEFAULT_HOME: Record<UserRole, string> = {
   Management: '/dashboard',
   Checker: '/scanner',
   FD: '/scanner',
+  Security: '/dock',
 };
 
-export type AppModule = 'operational' | 'dashboard' | 'admin' | 'hioki' | 'profile';
+// dock = Timeslot Loading Dock (kedatangan + foto evidence); dockPlan = planning & rekap dock (Admin)
+export type AppModule = 'operational' | 'dashboard' | 'admin' | 'hioki' | 'profile' | 'dock' | 'dockPlan';
 
 const MODULE_PERMISSIONS: Record<AppModule, UserRole[]> = {
-  hioki: ['Administrator', 'Admin', 'Management', 'Checker', 'FD'],
-  profile: ['Administrator', 'Admin', 'Management', 'Checker', 'FD'],
+  hioki: ['Administrator', 'Admin', 'Management', 'Checker', 'FD', 'Security'],
+  profile: ['Administrator', 'Admin', 'Management', 'Checker', 'FD', 'Security'],
   dashboard: ['Administrator', 'Admin', 'Management', 'Checker', 'FD'],
   operational: ['Administrator', 'Admin', 'Checker', 'FD'],
   admin: ['Administrator', 'Admin'],
+  dock: ['Administrator', 'Admin', 'Checker', 'FD', 'Security'],
+  dockPlan: ['Administrator', 'Admin'],
 };
 
 export function canAccessModule(role: UserRole, module: AppModule): boolean {
@@ -46,6 +53,8 @@ export function canAccessPath(role: UserRole, pathname: string): boolean {
   if (pathname.startsWith('/profile')) return true;
   if (pathname.startsWith('/dashboard')) return canAccessModule(role, 'dashboard');
   if (pathname.startsWith('/admin')) return canAccessModule(role, 'admin');
+  if (pathname.startsWith('/dock/register')) return true;
+  if (pathname.startsWith('/dock')) return canAccessModule(role, 'dock');
   if (
     pathname.startsWith('/inbound') ||
     pathname.startsWith('/inventory') ||

@@ -26,6 +26,17 @@ async function LandingContent({
       publicAccess: false,
     },
     {
+      key: 'dock',
+      title: 'Timeslot Loading Dock',
+      description: 'Registrasi kedatangan armada, foto evidence gate & bongkar/muat, planning chamber/dock, dan report WhatsApp.',
+      links: [
+        { label: 'Buka Loading Dock', href: '/dock' },
+        { label: 'Form Registrasi Driver', href: '/dock/register' },
+      ],
+      authorized: user ? canAccessModule(user.role, 'dock') : false,
+      publicAccess: false,
+    },
+    {
       key: 'dashboard',
       title: 'Dashboard',
       description: 'Warehouse performance KPIs, PO/Lot/RIT tracking, and operational monitoring.',

@@ -1,15 +1,20 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // lib/reports/shareTarget.ts - SERVER ONLY. Ubah input request (body/query) jadi target link + muat report-nya.
 import { findDispatchId, loadDispatchReport, loadOrderReport, type EvidenceReport } from './evidenceData';
+import { loadDockReport, type DockReport } from './dockReport';
 import type { ShareTarget } from './shareLinks';
+
+/** Semua jenis report yang bisa dibagikan lewat link publik */
+export type ShareableReport = EvidenceReport | DockReport;
 
 export type TargetInput = {
   scope?: string; po_number?: string; arrival_time?: string;
   dispatch_id?: string | number; wh_id?: string; arrival_date?: string;
+  dock_arrival_id?: string | number;
 };
 
 export type Resolved =
-  | { ok: true; target: ShareTarget; report: EvidenceReport }
+  | { ok: true; target: ShareTarget; report: ShareableReport }
   | { ok: false; status: number; error: string; reason?: 'NO_DISPATCH' | 'NOT_FOUND' };
 
 const str = (v: any) => (typeof v === 'string' ? v.trim() : v === undefined || v === null ? '' : String(v).trim());
@@ -35,5 +40,12 @@ export async function resolveTarget(input: TargetInput): Promise<Resolved> {
     if (!report) return { ok: false, status: 404, error: 'Data armada tidak ditemukan.', reason: 'NOT_FOUND' };
     return { ok: true, target: { scope: 'dispatch', dispatchId: id }, report };
   }
-  return { ok: false, status: 400, error: "scope harus 'order' atau 'dispatch'." };
+  if (scope === 'dock') {
+    const id = Number(str(input.dock_arrival_id));
+    if (!Number.isInteger(id) || id <= 0) return { ok: false, status: 400, error: 'dock_arrival_id wajib diisi.' };
+    const report = await loadDockReport(id);
+    if (!report) return { ok: false, status: 404, error: 'Data kedatangan tidak ditemukan.', reason: 'NOT_FOUND' };
+    return { ok: true, target: { scope: 'dock', arrivalId: id }, report };
+  }
+  return { ok: false, status: 400, error: "scope harus 'order', 'dispatch', atau 'dock'." };
 }

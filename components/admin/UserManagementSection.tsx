@@ -218,6 +218,7 @@ export function UserManagementSection() {
             className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
           >
             <option value="FD">FD (Operational + Dashboard)</option>
+            <option value="Security">Security (Loading Dock Only)</option>
             <option value="Checker">Checker (Operational + Dashboard)</option>
             <option value="Management">Management (Dashboard Only)</option>
             <option value="Admin">Admin (Ops + Dashboard + Admin)</option>
@@ -252,6 +253,7 @@ export function UserManagementSection() {
           <option value="Management">Management</option>
           <option value="Checker">Checker</option>
           <option value="FD">FD</option>
+          <option value="Security">Security</option>
         </select>
       </div>
 
@@ -300,6 +302,7 @@ export function UserManagementSection() {
                       <option value="Management">Management</option>
                       <option value="Checker">Checker</option>
                       <option value="FD">FD</option>
+                      <option value="Security">Security</option>
                     </select>
                   </td>
                   <td className="px-4 py-3">
