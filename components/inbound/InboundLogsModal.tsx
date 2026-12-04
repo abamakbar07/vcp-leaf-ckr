@@ -40,7 +40,7 @@ export default function InboundLogsModal({ logs, onDelete, onClose }: Props) {
           </tbody>
         </table>
       </div>
-      <p className="text-[11px] text-gray-500 mt-2">⚠ = scan dengan pengecualian (LOT di luar ASN / over qty / SN ada di ASN lain). Arahkan kursor/tekan lama untuk melihat alasannya.</p>
+      <p className="text-[11px] text-gray-500 mt-2">⚠ = scan dengan pengecualian (LOT di luar SJ / over qty / SN ada di dokumen lain). Arahkan kursor/tekan lama untuk melihat alasannya.</p>
     </Modal>
   );
 }

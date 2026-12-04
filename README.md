@@ -19,7 +19,7 @@ Built with **Next.js 16 (App Router, Turbopack)**, **React 19**, **Tailwind CSS 
 | Module | Route | Who can use it | What it does |
 | --- | --- | --- | --- |
 | Scanner & Picking | `/scanner` | Administrator, Admin, Checker, FD | Barcode picking against orders, bypass/manual picks, staging monitoring with photo evidence, dispatch sessions, picking/scan logs |
-| Inbound | `/inbound` | Administrator, Admin, Checker, FD | ASN creation, receiving by scan, inbound records, barcode labels |
+| Inbound | `/inbound` | Administrator, Admin, Checker, FD | Inbound documents by container + DN + trip (manual entry by ops, bulk Excel upload by Admin), SN recording by scan, WMS receiving |
 | Inventory | `/inventory` | Administrator, Admin, Checker, FD | Inventory balances, snapshots, IB search by SKU/material type, printable stock cards |
 | Loading | `/loading` | Administrator, Admin, Checker, FD | Loading validation per order/RIT |
 | Loading Dock | `/dock` | Administrator, Admin, Checker, FD, Security (Planning & Rekap: Administrator, Admin) | Timeslot loading dock: truck arrivals per chamber/dock, gate and loading/unloading photo evidence, planning import and matching, daily recap (WhatsApp text, photo ZIP, Excel) |
@@ -70,6 +70,7 @@ Run the SQL files in [supabase/migrations/](supabase/migrations/) in order, usin
 2. `20261201_sku_material_type.sql`: adds `material_type` to the SKU master
 3. `20261202_report_share_links.sql`: tokens for public evidence report links (`vcp-op-report_share_links`)
 4. `20261203_dock_timeslot.sql`: Timeslot Loading Dock tables (`vcp-op-dock_plans`, `vcp-op-dock_arrivals`, `vcp-op-dock_photos`), the `Security` role, and the `dock` scope for report links
+5. `20261204_inbound_container_dn.sql`: inbound documents keyed by container + DN (`container_no`, `dn_no`, `trip_no`, `input_source`, `notes` on `inbound_asn`) and the RPCs `inbound_save_docs` / `inbound_update_doc` used by `/api/inbound/docs`. Requires the existing inbound tables
 
 > **Note:** These migrations do **not** cover the whole schema. The operational tables (`vcp-op-orders`, `vcp-op-order_items`, `vcp-op-sku_master`, `vcp-op-scan_logs`, `vcp-op-picking_logs`, `vcp-op-picking_manual`, `vcp-op-po_status`, `vcp-op-outbound_dispatch_sessions`, `vcp-op-staging_monitoring_logs`), the inbound and inventory tables (`inbound_asn`, `inbound_asn_items`, `inbound_asn_summary`, `inbound_scan_logs`, `inventory_balance`, `inventory_balance_current`, `inventory_snapshots`, `app_settings`, `hioki_uploads`) and the RPC `finalize_inventory_snapshot` must already exist in your Supabase project.
 >

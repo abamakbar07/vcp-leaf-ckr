@@ -8,7 +8,7 @@ import BarcodeView from './BarcodeView';
 import type { ToastType } from '@/components/ui/Toast';
 
 interface Props {
-  asn: AsnSummary | null;
+  asn: AsnSummary;
   checker: string;
   notify: (msg: string, type?: ToastType) => void;
 }
@@ -17,7 +17,7 @@ type Filter = 'pending' | 'done' | 'all';
 const ZOOMS = [100, 150, 200, 300];
 
 export default function ReceiveTab({ asn, checker, notify }: Props) {
-  const asnId = asn?.asn_id ?? null;
+  const asnId = asn.asn_id;
   const [logs, setLogs] = useState<InboundLog[]>([]);
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState<Filter>('pending');
@@ -38,7 +38,6 @@ export default function ReceiveTab({ asn, checker, notify }: Props) {
   }, []);
 
   const load = useCallback(async () => {
-    if (asnId === null) { setLogs([]); return; }
     setLoading(true);
     try {
       const rows = await fetchPaged<InboundLog>((f, t) => supabase.from('inbound_scan_logs').select('*').eq('asn_id', asnId).order('id').range(f, t));
@@ -83,8 +82,6 @@ export default function ReceiveTab({ asn, checker, notify }: Props) {
     try { await navigator.clipboard.writeText(sn); notify('📋 SN disalin', 'success'); } catch { notify('Gagal menyalin', 'warning'); }
   };
 
-  if (!asn) return <div className="bg-white rounded-lg border border-gray-200 p-6 text-center text-gray-500">Pilih ASN di bagian atas.</div>;
-
   const chip = (active: boolean) => `px-3 min-h-9 rounded-full text-xs font-bold border ${active ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-700 border-gray-300'}`;
 
   return (
@@ -111,7 +108,7 @@ export default function ReceiveTab({ asn, checker, notify }: Props) {
 
       {list.length === 0 ? (
         <div className="bg-white rounded-lg border border-gray-200 p-8 text-center">
-          {total === 0 ? <span className="text-gray-500">Belum ada SN yang direcord untuk ASN ini.</span>
+          {total === 0 ? <span className="text-gray-500">Belum ada SN yang di-scan untuk dokumen ini. Scan dulu di tab Scan SN.</span>
             : filter === 'pending' ? <span className="text-green-700 font-bold text-lg">🎉 Semua SN sudah receive di WMS!</span>
             : <span className="text-gray-500">Tidak ada SN untuk filter ini.</span>}
         </div>
