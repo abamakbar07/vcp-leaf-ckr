@@ -1,5 +1,8 @@
 import type { Metadata, Viewport } from "next";
+import { Suspense } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
+import { AppShellFooter, AppShellHeader } from "@/components/AppShell";
+import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -32,9 +35,24 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
+      data-theme="light"
+      suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <head>
+        {/* Tema (System/Light/Dark, lib/theme.ts) dipasang sebelum paint supaya tidak berkedip */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className="min-h-full flex flex-col">
+        {/* Navigasi & footer seragam untuk semua halaman (mode per route: lib/navigation.ts) */}
+        <Suspense fallback={null}>
+          <AppShellHeader />
+        </Suspense>
+        {children}
+        <Suspense fallback={null}>
+          <AppShellFooter />
+        </Suspense>
+      </body>
     </html>
   );
 }

@@ -33,7 +33,7 @@ export function PlanDiffBadge({ diff }: { diff: number | null | undefined }) {
   return <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold ${planDiffCls(diff)}`}>{planDiffLabel(diff)}</span>;
 }
 
-export const INPUT = 'w-full min-h-10 border border-gray-300 rounded-md px-2 text-sm font-semibold bg-white';
+export { FIELD as INPUT } from '@/components/ui/styles';
 export const BTN = 'min-h-10 px-3 rounded-md text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed';
 
 export const timeWib = (iso: string | null | undefined) =>

@@ -3,7 +3,9 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { AppNav } from '@/components/AppNav';
+import Link from 'next/link';
+import { PageContainer, PageHeader } from '@/components/ui/Page';
+import { FIELD, FIELD_LABEL } from '@/components/ui/styles';
 import { useToast } from '@/components/ui/Toast';
 import PoTable from '@/components/dashboard/PoTable';
 import LotTable from '@/components/dashboard/LotTable';
@@ -121,18 +123,18 @@ export default function DashboardPage() {
     finally { setExporting(false); }
   };
 
-  const selCls = 'w-full border border-gray-300 rounded-md p-2 bg-white font-semibold text-sm';
-  const lbl = 'block text-xs font-bold text-gray-500 mb-1';
+  const selCls = FIELD;
+  const lbl = FIELD_LABEL;
   const p = data?.picking;
 
   return (
-    <div className="w-full max-w-6xl mx-auto p-4 bg-gray-50 min-h-screen text-sm">
-      <AppNav />
+    <PageContainer>
       {toast}
+      <PageHeader title="Dashboard" description="Monitoring outbound per tanggal kedatangan: picking, grouping, QC, scan, loading & foto dispatch." />
 
       {/* FILTER */}
       <div className="bg-sky-50 border border-sky-200 rounded-lg p-3 mb-4">
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-2 [&>*]:min-w-0">
           <div><label className={lbl}>Warehouse</label>
             <select value={wh} onChange={e => setWh(e.target.value)} className={selCls}><option value="ALL">-- SEMUA --</option>{whs.map(w => <option key={w} value={w}>{w}</option>)}</select></div>
           <div><label className={lbl}>Week</label>
@@ -142,7 +144,7 @@ export default function DashboardPage() {
           <div><label className={lbl}>RIT (PO &amp; Armada)</label>
             <select value={rit} onChange={e => setRit(e.target.value)} className={selCls}><option value="ALL">-- SEMUA RIT --</option>{data?.rits.map(r => <option key={`${r.wh}${r.rit}`} value={r.rit}>{r.rit}</option>)}</select></div>
           <div className="flex items-end gap-2">
-            <button onClick={() => load()} disabled={loading} className="flex-1 min-h-10 rounded-md bg-amber-600 text-white font-bold text-xs disabled:opacity-60">{loading ? '⏳' : '🔄 Refresh'}</button>
+            <button onClick={() => load()} disabled={loading} className="flex-1 min-h-10 rounded-md bg-slate-900 text-white font-bold text-xs hover:bg-slate-800 disabled:opacity-60">{loading ? '⏳' : '🔄 Refresh'}</button>
           </div>
         </div>
         <div className="flex flex-wrap justify-between items-center gap-2 mt-2 text-xs text-gray-600">
@@ -160,7 +162,7 @@ export default function DashboardPage() {
             {!data.ib.hasSnapshot ? '📦 IB belum di-upload: pengecekan umur fumigasi tidak aktif'
               : `📦 IB per ${data.ib.asOf?.split('-').reverse().join('-')} · batas fumigasi ${data.ib.limit} hari sampai tanggal pengiriman${data.ib.stale ? ` · ⚠️ ${data.ib.days} hari tidak di-update` : ''}`}
           </span>
-          <a href="/inventory" className="font-bold underline">Lihat stok IB →</a>
+          <Link href="/inventory" className="font-bold underline">Lihat stok IB →</Link>
         </div>
       )}
 
@@ -211,6 +213,6 @@ export default function DashboardPage() {
         <p className="text-xs text-gray-500 mb-2">Target order vs hasil Picking vs scan Monitoring vs Loaded. Picking dan Monitoring adalah data terpisah, jadi selisih di sini hanya sebagai pembanding.</p>
         <Suspense fallback={<TableFallback />}><LotTable lots={data?.lots ?? []} pickingHasData={!!p?.hasData} /></Suspense>
       </section>
-    </div>
+    </PageContainer>
   );
 }

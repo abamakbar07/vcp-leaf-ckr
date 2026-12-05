@@ -14,6 +14,7 @@ import LogsModal from '@/components/scanner/LogsModal';
 import MonitoringModal from '@/components/scanner/MonitoringModal';
 import LoadingTab from '@/components/scanner/LoadingTab';
 import GenerateReportButton from '@/components/reports/GenerateReportButton';
+import { SegmentedTabs } from '@/components/ui/Tabs';
 import PickingTab from '@/components/scanner/PickingTab';
 import StatusConfirmModal from '@/components/scanner/StatusConfirmModal';
 import { DEFAULT_FUM_LIMIT, IbCache, checkFumigation, fmtDate, ibStaleness, loadFumigationLimit, type FumCheck, type LotStock, type SnapshotMeta } from '@/lib/inventory';
@@ -428,25 +429,14 @@ _Reported via VCP-OP RF Scanner App_`;
   const lblCls = 'block text-xs font-bold mb-1 text-gray-500';
 
   return (
-    <div onClick={handleRootClick} className="max-w-3xl mx-auto p-4 bg-gray-50 min-h-screen text-sm">
+    // Navigasi (bar RF ringkas + drawer menu) dari root layout: lib/navigation.ts -> mode "compact"
+    <div onClick={handleRootClick} className="w-full max-w-3xl mx-auto px-3 pt-3 pb-6 sm:p-4 text-sm">
 
       {/* FLASH LAYAR */}
       {flash && (
         <div className={`fixed inset-0 z-[9999] pointer-events-none opacity-80 ${
           flash === 'success' ? 'bg-green-700' : flash === 'warning' ? 'bg-amber-500' : 'bg-red-600'}`} />
       )}
-
-      {/* HEADER GLOBALS */}
-      <header className="bg-white shadow-sm rounded-lg p-4 mb-4 flex justify-between items-center border border-gray-200">
-        <div>
-          <h1 className="font-bold text-lg text-blue-900">VCP-OP RF Scanner</h1>
-          <p className="text-xs text-gray-500">Warehouse Fulfillment System</p>
-        </div>
-        <div className="flex gap-3">
-          <a href="/inventory" className="text-xs font-bold text-blue-600 hover:underline">📦 Stok IB</a>
-          <a href="/admin" className="text-xs font-bold text-blue-600 hover:underline">⚙️ Admin Portal</a>
-        </div>
-      </header>
 
       {/* TOAST FEEDBACK (fixed di bawah, tinggi & kontras) */}
       {feedback && (
@@ -458,23 +448,13 @@ _Reported via VCP-OP RF Scanner App_`;
       )}
 
       {/* TABS NAVIGATION */}
-      <div className="flex bg-white rounded-lg shadow-sm mb-4 overflow-hidden border border-gray-200">
-        <button onClick={() => changeTab('picking')}
-          className={`flex-1 py-3 text-[11px] font-bold flex items-center justify-center gap-1.5 transition ${activeTab === 'picking' ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600'}`}>
-          <Package size={15} /> 1. PICKING
-        </button>
-        <button onClick={() => changeTab('monitoring')}
-          className={`flex-1 py-3 text-[11px] font-bold flex items-center justify-center gap-1.5 transition ${activeTab === 'monitoring' ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600'}`}>
-          <ClipboardCheck size={15} /> 2. MONITORING
-        </button>
-        <button onClick={() => changeTab('loading')}
-          className={`flex-1 py-3 text-[11px] font-bold flex items-center justify-center gap-1.5 transition ${activeTab === 'loading' ? 'bg-orange-500 text-white' : 'bg-gray-100 text-gray-600'}`}>
-          <Truck size={15} /> 3. LOADING
-        </button>
-        <a href="/dashboard" className="flex-1 py-3 text-[11px] font-bold flex items-center justify-center gap-1.5 bg-gray-100 text-gray-600 no-underline">
-          📊 DASHBOARD
-        </a>
-      </div>
+      {/* TABS NAVIGATION (Dashboard, Stok IB & Admin sekarang di menu drawer bar atas, sesuai role) */}
+      <SegmentedTabs className="mb-4" size="lg" ariaLabel="Tahap scanner" value={activeTab} onChange={changeTab}
+        items={[
+          { key: 'picking', label: <><Package size={15} aria-hidden className="shrink-0" /> 1. PICKING</> },
+          { key: 'monitoring', label: <><ClipboardCheck size={15} aria-hidden className="shrink-0" /> 2. MONITORING</> },
+          { key: 'loading', label: <><Truck size={15} aria-hidden className="shrink-0" /> 3. LOADING</>, activeClass: 'bg-orange-500 text-white' },
+        ]} />
 
       {/* --- TAB: PICKING (summary per tanggal order, dibiarkan mounted supaya state tidak hilang) --- */}
       <div className={activeTab === 'picking' ? '' : 'hidden'}>

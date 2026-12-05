@@ -2,7 +2,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { AppNav } from '@/components/AppNav';
+import { FIELD, FIELD_LABEL } from '@/components/ui/styles';
 import { useToast } from '@/components/ui/Toast';
 import SuratJalanSheet, { type SjHeader, type SjOptions } from '@/components/tools/suratJalan/SuratJalanSheet';
 import { fmtQty, loadSkuMaps } from '@/lib/sku';
@@ -130,19 +130,19 @@ export default function SuratJalanPage() {
     return () => ro.disconnect();
   }, []);
 
-  const inp = 'w-full min-h-10 border border-gray-300 rounded-md px-2.5 py-1.5 bg-white font-semibold text-sm';
-  const lbl = 'block text-xs font-bold text-gray-500 mb-1';
+  const inp = FIELD;
+  const lbl = FIELD_LABEL;
   const chk = 'inline-flex items-center gap-2 min-h-10 text-sm font-semibold cursor-pointer';
 
   return (
-    <div className="min-h-screen bg-gray-50 text-sm">
+    <div className="w-full text-sm">
       {/* globals.css memakai @page A4 landscape (Kartu Stock). Di halaman ini dipaksa portrait; style ikut hilang saat pindah halaman. */}
       <style>{'@media print { @page { size: A4 portrait; margin: 10mm; } }'}</style>
-      <div className="sj-no-print"><AppNav />{toast}</div>
+      <div className="sj-no-print">{toast}</div>
 
       <div className="mx-auto max-w-7xl p-3 sm:p-4 grid gap-4 lg:grid-cols-[22rem_1fr] items-start">
         {/* ============ PANEL KONTROL ============ */}
-        <div className="sj-no-print space-y-3 lg:sticky lg:top-24">
+        <div className="sj-no-print space-y-3 lg:sticky lg:top-[calc(var(--app-header-h)_+_1rem)]">
           <section className="bg-white rounded-lg border border-gray-200 shadow-sm p-3">
             <h1 className="font-bold text-base text-gray-900 mb-2">Surat Jalan</h1>
             <div className="grid grid-cols-2 gap-2 mb-2">
