@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { PageContainer, PageHeader } from '@/components/ui/Page';
 import type { AuthenticatedUser } from '@/lib/auth/rbac';
 
 export default function ProfilePage() {
@@ -71,30 +72,16 @@ export default function ProfilePage() {
     setMessage({ type: 'ok', text: 'Your 6-digit PIN has been changed.' });
   }
 
-  async function handleLogout() {
-    await fetch('/api/auth/logout', { method: 'POST' });
-    router.push('/login');
-    router.refresh();
-  }
-
-  if (!user) return <div className="p-8 text-center text-sm text-slate-500">Loading profile...</div>;
+  if (!user) return <PageContainer width="narrow"><p className="p-8 text-center text-slate-500">Loading profile...</p></PageContainer>;
 
   return (
-    <main className="mx-auto max-w-3xl space-y-6 px-4 py-8 sm:px-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Profile & Security Settings</h1>
-          <p className="text-xs text-slate-500">
-            Manage your display information and personal 6-digit security PIN
-          </p>
-        </div>
-        <button
-          onClick={handleLogout}
-          className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
-        >
-          Logout
-        </button>
-      </div>
+    // Logout tersedia di menu user (bar navigasi / drawer)
+    <PageContainer width="narrow" className="space-y-6">
+      <PageHeader
+        className="!mb-0"
+        title="Profile & Security Settings"
+        description="Manage your display information and personal 6-digit security PIN"
+      />
 
       {message && (
         <div
@@ -200,6 +187,6 @@ export default function ProfilePage() {
           </div>
         </form>
       </section>
-    </main>
+    </PageContainer>
   );
 }

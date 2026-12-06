@@ -23,12 +23,17 @@ export default function MonitoringModal({ po, rit, whId, totalTargetCT, checkerN
   const [photoIn, setPhotoIn] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Serrico trap = 1 per 20 CT, dibulatkan ke atas (sama seperti versi statis)
-  const serricoQty = Math.ceil(totalTargetCT / 20);
+  // Saran default: 1 serrico trap per 20 CT (dibulatkan ke atas); user bisa ubah manual
+  const defaultSerricoQty = Math.ceil(totalTargetCT / 20);
+  const [serricoInput, setSerricoInput] = useState(String(defaultSerricoQty));
+  const serricoQty = Number(serricoInput);
 
   const submit = async () => {
     if (!kainMori.trim() || !photoMori || !photoOut || !photoIn) {
       return notify('❌ Nomor Kain Mori dan ke-3 Foto Wajib Diisi!', 'error');
+    }
+    if (serricoInput.trim() === '' || !Number.isInteger(serricoQty) || serricoQty < 0) {
+      return notify('❌ Serrico Qty harus berupa angka bulat ≥ 0!', 'error');
     }
     setBusy(true);
     try {
@@ -72,7 +77,10 @@ export default function MonitoringModal({ po, rit, whId, totalTargetCT, checkerN
         </div>
         <div>
           <label className="block text-xs font-bold text-gray-500 mb-1">Serrico Qty:</label>
-          <input readOnly value={serricoQty} className="w-full min-h-12 border-2 border-gray-200 bg-gray-100 rounded-lg px-3 font-semibold" />
+          <input type="number" inputMode="numeric" min={0} step={1} value={serricoInput}
+            onChange={e => setSerricoInput(e.target.value)}
+            className="w-full min-h-12 border-2 border-gray-300 rounded-lg px-3 font-semibold" />
+          <span className="block text-[10px] text-gray-400 mt-0.5">Saran: {defaultSerricoQty}</span>
         </div>
       </div>
       <hr className="border-dashed border-gray-300 my-3" />

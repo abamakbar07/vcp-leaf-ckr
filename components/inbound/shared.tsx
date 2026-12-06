@@ -24,12 +24,9 @@ export async function inboundApi<T = unknown>(url: string, init?: RequestInit & 
   return j as T;
 }
 
-export const INPUT = 'w-full min-h-11 border-2 border-gray-300 rounded-lg px-3 font-semibold bg-white focus:outline-none focus:border-blue-600 disabled:bg-gray-100';
+// Gaya field/tombol bersama (components/ui/styles.ts); nama lama dipertahankan untuk komponen inbound
+export { FIELD_LG as INPUT, BTN, BTN_PRIMARY, BTN_SECONDARY as BTN_GHOST, BTN_DANGER } from '@/components/ui/styles';
 export const LABEL = 'block text-xs font-bold text-gray-600 mb-1';
-export const BTN = 'inline-flex items-center justify-center gap-1 min-h-10 px-3 rounded-lg text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed';
-export const BTN_PRIMARY = `${BTN} bg-blue-600 text-white hover:bg-blue-700`;
-export const BTN_GHOST = `${BTN} border border-gray-300 bg-white text-gray-800 hover:bg-gray-50`;
-export const BTN_DANGER = `${BTN} bg-red-600 text-white hover:bg-red-700`;
 
 export function StatusBadge({ status }: { status: DocStatus }) {
   return (

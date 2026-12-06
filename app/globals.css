@@ -2,9 +2,23 @@
 @import "./dark-theme.css";
 
 :root {
-  --background: #ffffff;
+  /* latar halaman = gray-50: kartu putih (bg-white) tampil terpisah dari latar di semua halaman */
+  --background: #f9fafb;
   --foreground: #171717;
+  /* Tinggi bar navigasi yang menempel (sticky) di atas layar; 0 kalau bar ikut ter-scroll.
+     Dipakai elemen sticky di halaman (bar scan inbound, menu admin) supaya tidak tertutup navigasi. */
+  --app-header-h: 0px;
 }
+
+/* Bar navigasi mode "full" hanya sticky di layar lebar (lg); di HP ikut ter-scroll supaya ruang layar lega */
+@media (min-width: 64rem) {
+  :root:has(#app-header[data-mode='full']) {
+    --app-header-h: 3.5rem;
+  }
+}
+
+/* utilitas dark: ikut tema aplikasi (atribut data-theme), bukan hanya pengaturan perangkat */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
 @theme inline {
   --color-background: var(--background);
@@ -14,17 +28,19 @@
 }
 
 /* Dark mode: warna dasar di sini, pemetaan utilitas Tailwind di dark-theme.css */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0d1219;
-    --foreground: #e6eaf2;
-  }
+:root[data-theme='dark'] {
+  --background: #0d1219;
+  --foreground: #e6eaf2;
 }
 
 html {
   color-scheme: light dark;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
 }
 
 body {

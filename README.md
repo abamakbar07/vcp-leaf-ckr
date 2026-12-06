@@ -21,7 +21,6 @@ Built with **Next.js 16 (App Router, Turbopack)**, **React 19**, **Tailwind CSS 
 | Scanner & Picking | `/scanner` | Administrator, Admin, Checker, FD | Barcode picking against orders, bypass/manual picks, staging monitoring with photo evidence, dispatch sessions, picking/scan logs |
 | Inbound | `/inbound` | Administrator, Admin, Checker, FD | Inbound documents by container + DN + trip (manual entry by ops, bulk Excel upload by Admin), SN recording by scan, WMS receiving |
 | Inventory | `/inventory` | Administrator, Admin, Checker, FD | Inventory balances, snapshots, IB search by SKU/material type, printable stock cards |
-| Loading | `/loading` | Administrator, Admin, Checker, FD | Loading validation per order/RIT |
 | Loading Dock | `/dock` | Administrator, Admin, Checker, FD, Security (Planning & Rekap: Administrator, Admin) | Timeslot loading dock: truck arrivals per chamber/dock, gate and loading/unloading photo evidence, planning import and matching, daily recap (WhatsApp text, photo ZIP, Excel) |
 | Driver registration | `/dock/register` | **Public** (QR at the security post) | Drivers register their arrival (vendor, loading/unloading, type, plate, name, phone) and get a queue number |
 | Surat Jalan | `/tools/surat-jalan` | Administrator, Admin, Checker, FD | Generates delivery notes, printed as A4 portrait |
@@ -31,7 +30,13 @@ Built with **Next.js 16 (App Router, Turbopack)**, **React 19**, **Tailwind CSS 
 | Profile | `/profile` | All signed-in users | Change your own PIN |
 | Hioki Tools | `/tools/hioki` | **Public** (no login needed) | Upload and collect temperature/humidity logger files |
 
-The landing page (`/`) links to each module. Dark mode is supported ([app/dark-theme.css](app/dark-theme.css)).
+The landing page (`/`) links to each module.
+
+**Navigation.** Every page shares one navigation bar, rendered once by the root layout ([components/AppShell.tsx](components/AppShell.tsx), [components/AppNav.tsx](components/AppNav.tsx)). Menu items and the role each one needs live in [lib/navigation.ts](lib/navigation.ts); access rules still come from [lib/auth/rbac.ts](lib/auth/rbac.ts). On wide screens (≥1024px) the bar sticks to the top and has a **Tools** menu and a user menu (Profile & PIN, theme, Logout). Below that it is a ☰ button that opens a drawer. `/scanner` gets a slim RF bar with only a menu button, so the scan screen stays clean. The public pages `/r/<token>` and `/dock/register` have no app navigation.
+
+**Dark mode.** Users choose System, Light or Dark from the user menu or drawer; the choice is saved per device. System follows the phone/PC setting. Colors are remapped in [app/dark-theme.css](app/dark-theme.css), and printouts (Surat Jalan, stock cards) stay white.
+
+The older `/loading` page still works but is no longer linked; loading is done in the **3. LOADING** tab of `/scanner`.
 
 ---
 
@@ -131,7 +136,7 @@ Accounts flagged as **Super User** can only be modified by another Super User.
 
 The app is the single source of truth: the team updates monitoring/loading (with photos) in the app, and WhatsApp only carries a link.
 
-- **Generate Report** (scanner Monitoring tab, scanner Loading tab, dashboard PO row and RIT table, `/loading`) creates a link, or reuses the active one, and copies a ready-to-send WhatsApp message. **Share ke WhatsApp** opens `wa.me` with the same text. Any signed-in role can generate.
+- **Generate Report** (scanner Monitoring tab, scanner Loading tab, dashboard PO row and RIT table) creates a link, or reuses the active one, and copies a ready-to-send WhatsApp message. **Share ke WhatsApp** opens `wa.me` with the same text. Any signed-in role can generate.
 - Two levels: per **PO + RIT** (one `vcp-op-orders` row) and per **truck** (one dispatch session, all its POs).
 - The button is enabled only when there is at least 1 evidence photo (`MIN_EVIDENCE_PHOTOS`).
 - Links use a random 256-bit token (`/r/<token>`), never expire, and are read live from the database, so photos added later appear without regenerating. Admins revoke links in **Admin → Link Report Evidence Publik**.

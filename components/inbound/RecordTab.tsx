@@ -222,7 +222,7 @@ export default function RecordTab({ asn, reloadKey, skuMap, typeMap, checker, no
         </div>
       )}
 
-      <div className={`${closed ? 'hidden' : ''} sticky top-0 z-50 bg-neutral-900 border-2 border-neutral-700 focus-within:border-amber-500 rounded-lg p-3 mb-3 shadow-lg`}>
+      <div className={`${closed ? 'hidden' : ''} sticky top-[var(--app-header-h)] z-30 bg-neutral-900 border-2 border-neutral-700 focus-within:border-amber-500 rounded-lg p-3 mb-3 shadow-lg`}>
         <div className="flex justify-between items-center mb-1.5">
           <label className="text-xs font-bold text-amber-200">Scan SN aktual (31 karakter)</label>
           <button type="button" onClick={() => { setKeyboardOn(v => !v); setTimeout(() => { inputRef.current?.blur(); inputRef.current?.focus(); }, 0); }}

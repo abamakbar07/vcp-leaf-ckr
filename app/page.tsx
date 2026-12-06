@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import { getCurrentUser } from '@/lib/auth/session';
 import { canAccessModule } from '@/lib/auth/rbac';
+import { PageContainer } from '@/components/ui/Page';
 
 async function LandingContent({
   searchParams,
@@ -14,12 +15,11 @@ async function LandingContent({
     {
       key: 'operational',
       title: 'Operational Tools',
-      description: 'Barcode Picking & Scanner, Inbound ASN/Receiving, Inventory Control, and Loading.',
+      description: 'Barcode Picking, Monitoring & Loading (Scanner), Inbound Container/DN Receiving, Inventory Control, and Surat Jalan.',
       links: [
         { label: 'Scanner & Picking', href: '/scanner' },
         { label: 'Inbound', href: '/inbound' },
         { label: 'Inventory', href: '/inventory' },
-        { label: 'Loading', href: '/loading' },
         { label: 'Surat Jalan', href: '/tools/surat-jalan' },
       ],
       authorized: user ? canAccessModule(user.role, 'operational') : false,
@@ -70,7 +70,7 @@ async function LandingContent({
         </div>
       )}
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8">
         <div className="flex flex-col justify-between gap-6 md:flex-row md:items-center">
           <div>
             <span className="inline-block rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
@@ -87,7 +87,7 @@ async function LandingContent({
 
           <div className="flex flex-wrap items-center gap-3">
             {user ? (
-              <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-right">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 md:text-right">
                 <p className="text-xs text-slate-500">Authenticated Operator</p>
                 <p className="text-sm font-bold text-slate-900">
                   {user.full_name}{' '}
@@ -114,11 +114,11 @@ async function LandingContent({
         </div>
       </section>
 
-      <section className="mt-8 grid gap-6 sm:grid-cols-2">
+      <section className="mt-6 grid gap-4 sm:mt-8 sm:grid-cols-2 sm:gap-6">
         {modules.map((mod) => (
           <div
             key={mod.key}
-            className={`flex flex-col justify-between rounded-2xl border p-6 transition ${
+            className={`flex flex-col justify-between rounded-2xl border p-5 transition sm:p-6 ${
               mod.authorized
                 ? 'border-slate-200 bg-white shadow-sm'
                 : 'border-slate-200/70 bg-slate-50/70 opacity-75'
@@ -181,7 +181,7 @@ export default function LandingPage({
   searchParams: Promise<{ error?: string }>;
 }) {
   return (
-    <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
+    <PageContainer width="wide" className="sm:pt-8">
       <Suspense
         fallback={
           <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 shadow-sm">
@@ -191,6 +191,6 @@ export default function LandingPage({
       >
         <LandingContent searchParams={searchParams} />
       </Suspense>
-    </main>
+    </PageContainer>
   );
 }

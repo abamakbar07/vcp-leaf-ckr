@@ -17,7 +17,9 @@ import StockCardPrintModal, {
   StockCardItem,
 } from '@/components/inventory/StockCardPrintModal';
 import { writeWorkbook } from '@/lib/excel';
-import { AppNav } from '@/components/AppNav';
+import { PageContainer, PageHeader } from '@/components/ui/Page';
+import { SegmentedTabs } from '@/components/ui/Tabs';
+import { FIELD, FIELD_LABEL } from '@/components/ui/styles';
 import IbSearchPanel from '@/components/inventory/IbSearchPanel';
 import { loadSkuMaps } from '@/lib/sku';
 import { useToast } from '@/components/ui/Toast';
@@ -611,19 +613,18 @@ export default function InventoryPage() {
 
   const stale = ibStaleness(meta?.as_of_date ?? null, today);
 
-  const inp =
-    'w-full min-h-10 border border-gray-300 rounded-md p-2 bg-white font-semibold text-sm';
+  const inp = FIELD;
 
-  const lbl = 'block text-xs font-bold text-gray-500 mb-1';
+  const lbl = FIELD_LABEL;
 
   // ==========================================================
   // RENDER
   // ==========================================================
 
   return (
-    <div className="max-w-6xl mx-auto p-4 bg-gray-50 min-h-screen text-sm">
-      <AppNav />
+    <PageContainer>
       {toast}
+      <PageHeader title="Inventory" description="Stok Inventory Balance (IB) per SKU, umur fumigasi terhadap tanggal pengiriman & kartu stock." />
 
       <Suspense
         fallback={
@@ -689,18 +690,13 @@ export default function InventoryPage() {
             />
           </div>
 
-          <div className="flex rounded-lg overflow-hidden border border-gray-300 bg-white">
-            {([['summary', 'Ringkasan SKU'], ['search', 'Cari Detail']] as const).map(([k, label]) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setTab(k)}
-                className={`px-4 min-h-10 text-xs font-bold ${tab === k ? 'bg-gray-900 text-white' : 'bg-white text-gray-600'}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <SegmentedTabs
+            fullWidth={false}
+            ariaLabel="Tampilan inventory"
+            items={[{ key: 'summary', label: 'Ringkasan SKU' }, { key: 'search', label: 'Cari Detail' }]}
+            value={tab}
+            onChange={setTab}
+          />
         </div>
 
         {tab === 'search' && (
@@ -780,11 +776,12 @@ export default function InventoryPage() {
             </select>
           </div>
 
-          <div className="flex items-end gap-2">
+          {/* Aksi: baris sendiri di bawah filter (sebelumnya berdesakan di 1 kolom pada HP) */}
+          <div className="col-span-2 md:col-span-5 flex flex-wrap items-end gap-2 md:justify-end">
             <button
               onClick={() => void load()}
               disabled={loading}
-              className="flex-1 min-h-10 rounded-md bg-amber-600 text-white font-bold text-xs disabled:opacity-60"
+              className="flex-1 md:flex-none min-h-10 px-4 whitespace-nowrap rounded-md bg-amber-600 text-white font-bold text-xs disabled:opacity-60"
             >
               {loading ? '⏳' : '🔄 Refresh'}
             </button>
@@ -792,7 +789,7 @@ export default function InventoryPage() {
             <button
               onClick={exportSummary}
               disabled={filtered.length === 0}
-              className="flex-1 min-h-10 rounded-md bg-green-700 text-white font-bold text-xs disabled:opacity-50"
+              className="flex-1 md:flex-none min-h-10 px-4 whitespace-nowrap rounded-md bg-green-700 text-white font-bold text-xs disabled:opacity-50"
             >
               📥 Excel
             </button>
@@ -801,7 +798,7 @@ export default function InventoryPage() {
               type="button"
               onClick={() => void handlePrintStockCard()}
               disabled={loadingStockCard}
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-amber-700 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-amber-800 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex min-h-10 grow basis-full sm:basis-auto md:grow-0 whitespace-nowrap items-center justify-center gap-2 rounded-lg bg-amber-700 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-amber-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {loadingStockCard ? '⏳ Loading...' : '🖨 Print Kartu Stock'}
             </button>
@@ -1114,6 +1111,6 @@ export default function InventoryPage() {
           items={stockCardItems}
         />
       </Suspense>
-    </div>
+    </PageContainer>
   );
 }

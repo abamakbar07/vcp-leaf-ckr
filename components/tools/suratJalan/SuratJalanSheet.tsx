@@ -9,6 +9,7 @@ export interface SjHeader {
   toName: string;      // "Kepada Yth" baris 1 (nama penerima)
   toAddress: string;   // baris tambahan (opsional)
   poRef: string;       // PO yang dicetak (default nomor PO, bisa diberi prefix/suffix manual)
+  eta: string;         // jam kedatangan order (arrival_time), HH:mm
   soNo: string;
   vehicle: string;
   sealNo: string;
@@ -47,6 +48,7 @@ export default function SuratJalanSheet({ header: h, options: o, lines }: Props)
         {h.toName && <div>{h.toName}</div>}
         {h.toAddress && <div style={{ whiteSpace: 'pre-wrap' }}>{h.toAddress}</div>}
         <div>PO : {h.poRef}</div>
+        {h.eta && <div>ETA : {h.eta}</div>}
       </div>
 
       <div className="sj-title">
