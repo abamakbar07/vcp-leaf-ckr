@@ -80,7 +80,7 @@ export default function AdminPage() {
         <div id="import-order" className={sectionCls}><OrderImportSection skuMap={skuMap} onSaved={loadMaster} notify={notify} /></div>
         <div id="export-scan" className={sectionCls}><ExportSection orders={orders} notify={notify} /></div>
         <div id="share-links" className={sectionCls}><ShareLinksSection notify={notify} /></div>
-        <div id="master-orders" className={sectionCls}><MasterOrdersSection orders={orders} sinceDays={sinceDays} onSinceDaysChange={setSinceDays} loading={loading} onReload={loadMaster} notify={notify} /></div>
+        <div id="master-orders" className={sectionCls}><MasterOrdersSection orders={orders} skuMap={skuMap} sinceDays={sinceDays} onSinceDaysChange={setSinceDays} loading={loading} onReload={loadMaster} notify={notify} /></div>
       </Suspense>
     </PageContainer>
   );

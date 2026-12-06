@@ -8,9 +8,11 @@ import { supabase } from '@/lib/supabaseClient';
 import { whOf } from '@/lib/db';
 import { fetchItemStats } from '@/lib/orders';
 import type { ToastType } from '@/components/ui/Toast';
+import OrderEditModal from './OrderEditModal';
 
 interface Props {
   orders: any[];
+  skuMap: Map<string, number>; // lot_code -> std net kg (validasi edit material)
   sinceDays: number | null; // rentang yang dimuat (null = semua)
   onSinceDaysChange: (d: number | null) => void;
   loading: boolean;
@@ -40,8 +42,9 @@ async function deleteGroup(poList: string[], rit: string) {
   }
 }
 
-export default function MasterOrdersSection({ orders, sinceDays, onSinceDaysChange, loading, onReload, notify }: Props) {
+export default function MasterOrdersSection({ orders, skuMap, sinceDays, onSinceDaysChange, loading, onReload, notify }: Props) {
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<any | null>(null);
   const [stats, setStats] = useState<Map<string, { lots: number; ct: number }>>(new Map());
   const [statsLoading, setStatsLoading] = useState(false);
 
@@ -62,7 +65,12 @@ export default function MasterOrdersSection({ orders, sinceDays, onSinceDaysChan
     }),
     col.display({
       id: 'aksi', header: 'Aksi', meta: { align: 'center' }, enableHiding: false,
-      cell: ({ row: { original: o } }) => <button onClick={() => deleteOne(o)} disabled={busy} className="px-3 min-h-9 rounded-md bg-red-600 text-white text-xs font-bold disabled:opacity-60">Hapus 1 PO</button>,
+      cell: ({ row: { original: o } }) => (
+        <div className="flex justify-center gap-1.5">
+          <button onClick={() => setEditing(o)} disabled={busy} className="px-3 min-h-9 rounded-md bg-blue-600 text-white text-xs font-bold disabled:opacity-60">✏️ Edit</button>
+          <button onClick={() => deleteOne(o)} disabled={busy} className="px-3 min-h-9 rounded-md bg-red-600 text-white text-xs font-bold disabled:opacity-60">Hapus 1 PO</button>
+        </div>
+      ),
     }),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [stats, statsLoading, busy]);
@@ -160,6 +168,16 @@ export default function MasterOrdersSection({ orders, sinceDays, onSinceDaysChan
         emptyText="Tidak ada data sesuai filter."
         defaultShowFilters
       />
+
+      {editing && (
+        <OrderEditModal
+          order={editing}
+          skuMap={skuMap}
+          notify={notify}
+          onClose={() => setEditing(null)}
+          onSaved={() => { setEditing(null); resetStatsAndReload(); }}
+        />
+      )}
     </section>
   );
 }
