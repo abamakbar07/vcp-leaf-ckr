@@ -134,8 +134,8 @@ export default function StockCardPrintModal({
     mutationCount === 7
       ? {
           no: '7mm',
-          lot: '13mm',
-          stock: '15mm',
+          lot: '16mm',
+          stock: '14mm',
           tgl: '7.5mm',
           inQty: '6mm',
           outQty: '6mm',
@@ -144,8 +144,8 @@ export default function StockCardPrintModal({
         }
       : {
           no: '7mm',
-          lot: '13mm',
-          stock: '15mm',
+          lot: '16mm',
+          stock: '14mm',
           tgl: '8.5mm',
           inQty: '7mm',
           outQty: '7mm',
