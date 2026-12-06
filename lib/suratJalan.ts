@@ -62,6 +62,12 @@ export function sjTotals(lines: SjLine[]) {
   };
 }
 
+// "15:00:00" -> "15:00" (24 jam); nilai lain dikembalikan apa adanya
+export function fmtHm(time: string): string {
+  const m = /^(\d{1,2}):(\d{2})/.exec(time || '');
+  return m ? `${m[1].padStart(2, '0')}:${m[2]}` : time;
+}
+
 // 2026-11-20 -> "20 November 2026"
 const MONTHS_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 export function fmtLongDateId(iso: string): string {

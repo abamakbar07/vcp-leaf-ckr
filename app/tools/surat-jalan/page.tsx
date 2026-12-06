@@ -8,7 +8,7 @@ import SuratJalanSheet, { type SjHeader, type SjOptions } from '@/components/too
 import { fmtQty, loadSkuMaps } from '@/lib/sku';
 import { todayLocal } from '@/lib/orders';
 import {
-  fetchSjDispatch, fetchSjLines, fetchSjOrders, sjTotals, sortSjLines,
+  fetchSjDispatch, fetchSjLines, fetchSjOrders, fmtHm, sjTotals, sortSjLines,
   type SjLine, type SjOrder, type SjSort,
 } from '@/lib/suratJalan';
 
@@ -23,7 +23,7 @@ const read = <T,>(key: string): Partial<T> => {
 const write = (key: string, value: unknown) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage penuh / diblokir */ } };
 
 const EMPTY_HEADER: SjHeader = {
-  city: 'Cikarang', date: '', toName: '', toAddress: '', poRef: '', soNo: '', vehicle: '', sealNo: '', note: '',
+  city: 'Cikarang', date: '', toName: '', toAddress: '', poRef: '', eta: '', soNo: '', vehicle: '', sealNo: '', note: '',
   driverName: '', receiverName: '', senderName: '',
 };
 
@@ -88,6 +88,7 @@ export default function SuratJalanPage() {
         ...EMPTY_HEADER, ...defaults,
         date: todayLocal(), poRef: o.po,
         ...saved,
+        eta: o.rit === '-' ? '' : fmtHm(o.rit), // selalu dari data order (arrival_time)
         vehicle: saved.vehicle || dispatch?.vehicle || '', // kendaraan dari sesi dispatch kalau belum diisi manual
       });
       if (lines.length === 0) notify('⚠️ PO / RIT ini belum punya data scan.', 'warning');
