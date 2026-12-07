@@ -82,7 +82,7 @@ export default function DockRegisterPage() {
                 <div className="text-xl font-extrabold text-indigo-900">{done.chamber}{done.dock_no ? ` · Dock ${done.dock_no}` : ''}</div>
               </div>
             )}
-            <p className="mt-4 text-sm font-semibold">Tunjukkan nomor antrian ini ke <u>pos security</u> beserta Surat Jalan, SIM, dan KIR.</p>
+            <p className="mt-4 text-sm font-semibold">Tunjukkan nomor antrian ini ke <u>pos security</u> beserta Surat Jalan, SIM, dan KIR. Security akan memberi QR / link untuk mengirim foto evidence dari HP Anda.</p>
             <button type="button" onClick={reset} className="mt-5 w-full min-h-11 rounded-md border border-gray-300 bg-white text-sm font-bold">
               Registrasi armada lain
             </button>

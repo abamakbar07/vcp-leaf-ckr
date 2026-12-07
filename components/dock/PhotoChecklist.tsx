@@ -67,6 +67,7 @@ export default function PhotoChecklist({ arrivalId, categories, photos, missing 
                       <img src={p.url} alt={c.label} loading="lazy" onClick={() => setPreview(p.url)}
                         className="w-16 h-16 object-cover rounded border border-gray-200 cursor-zoom-in" />
                       <span className="absolute bottom-0 left-0 right-0 bg-black/60 text-white text-[9px] text-center">{timeWib(p.taken_at)}</span>
+                      {p.source === 'DRIVER' && <span className="absolute top-0 left-0 px-1 rounded-br bg-indigo-700 text-white text-[8px] font-bold">DRIVER</span>}
                       {!disabled && (
                         <button type="button" onClick={() => remove(p)} aria-label="Hapus foto"
                           className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-red-600 text-white text-[10px] font-bold">×</button>

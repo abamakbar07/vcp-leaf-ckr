@@ -1,6 +1,6 @@
 'use client';
 // Detail 1 kedatangan: arahan chamber/dock, link ke plan, data kontainer/seal/DN, foto gate, status, foto proses, report WA.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CHAMBERS, DIRECTION_SHORT, DOCK_ACTIONS, GATE_PHOTOS, MATERIAL_LABEL, PROCESS_PHOTOS, planDiffLabel,
   type DockAction,
@@ -8,6 +8,7 @@ import {
 import { fmtDate, fmtDateTime, fmtEta } from '@/config/reportShare';
 import type { ArrivalDetail, PlanItem, PlanSuggestion } from '@/lib/dock/types';
 import GenerateReportButton from '@/components/reports/GenerateReportButton';
+import DriverLinkCard from './DriverLinkCard';
 import PhotoChecklist from './PhotoChecklist';
 import { BTN, INPUT, PlanDiffBadge, StatusBadge, api, type Notify } from './ui';
 
@@ -47,6 +48,29 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load(); }, [load]);
+
+  // Muat ulang foto (mis. yang dikirim driver lewat link) tanpa menimpa isian form yang belum disimpan
+  const aRef = useRef<ArrivalDetail | null>(null);
+  const formRef = useRef<FormState | null>(null);
+  useEffect(() => { aRef.current = a; formRef.current = form; }, [a, form]);
+  const refresh = useCallback(async () => {
+    try {
+      const { arrival } = await api<{ arrival: ArrivalDetail }>(`/api/dock/arrivals/${arrivalId}`);
+      const prev = aRef.current, f = formRef.current;
+      const wasDirty = !!(prev && f && JSON.stringify(f) !== JSON.stringify(formOf(prev)));
+      setA(arrival);
+      if (!wasDirty) setForm(formOf(arrival));
+      if (prev && arrival.photos.length !== prev.photos.length) onChanged();
+    } catch { /* abaikan, coba lagi di putaran berikut */ }
+  }, [arrivalId, onChanged]);
+
+  // Selama link driver aktif, cek foto baru tiap 20 detik
+  const driverLinkActive = !!a?.driver_token && a.status !== 'DEPARTED' && a.status !== 'CANCELLED';
+  useEffect(() => {
+    if (!driverLinkActive) return;
+    const t = setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 20000);
+    return () => clearInterval(t);
+  }, [driverLinkActive, refresh]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -177,11 +201,18 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
         )}
       </Card>
 
+      {/* Link + QR untuk driver / kerani */}
+      <Card title="Foto oleh driver / kerani" accent="border-indigo-300">
+        <DriverLinkCard arrivalId={a.id} hasLink={!!a.driver_token} closed={closed} driverName={a.driver_name} driverPhone={a.driver_phone}
+          vehicleNo={a.vehicle_no} queueNo={a.queue_no} notify={notify} onRefresh={refresh} />
+      </Card>
+
       {/* Foto gate */}
-      <Card title={`Evidence gate (security) · wajib kurang ${gateMissing.length}`}>
+      <Card title={`Evidence gate · wajib kurang ${gateMissing.length}`}>
         <PhotoChecklist arrivalId={a.id} categories={GATE_PHOTOS.filter(c => !c.containerOnly || !!form.container_no || a.photos.some(p => p.category === c.key))}
           photos={a.photos} missing={gateMissing} disabled={a.status === 'CANCELLED'} notify={notify} onChange={apply} />
         {!a.container_no && <p className="text-[11px] text-gray-500 mt-1">Foto no. kontainer & seal muncul setelah No. Kontainer diisi (armada tanpa kontainer tidak wajib).</p>}
+        {a.photos.some(p => p.source === 'DRIVER') && <p className="text-[11px] text-indigo-700 font-semibold mt-1">Foto bertanda DRIVER dikirim lewat link. Periksa dulu; hapus & minta ulang kalau tidak jelas, baru Gate OK.</p>}
       </Card>
 
       {/* Status */}

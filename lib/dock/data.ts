@@ -3,19 +3,22 @@
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import {
   DOCK_ACTIONS, DOCK_MATCH_WINDOW_DAYS, OPEN_STATUSES, addDays, dayDiff, missingGatePhotos, wibDate,
-  type Chamber, type Direction, type DockAction, type Material,
+  DOCK_PHOTO_FOLDER, DRIVER_LINK_CLOSED, type Chamber, type Direction, type DockAction, type Material, type PhotoSource,
 } from '@/config/dockTimeslot';
 import { autoMatch, suggestPlans } from './match';
 import type { PlanInput, RegistrationInput } from './validate';
+import { randomBytes } from 'node:crypto';
 import type {
-  ArrivalDetail, ArrivalItem, DockArrival, DockPhoto, DockPlan, PlanItem, PlanMatchStatus,
+  ArrivalDetail, ArrivalItem, DockArrival, DriverArrivalView, DockPhoto, DockPlan, PlanItem, PlanMatchStatus,
 } from './types';
 
 export const T_PLANS = 'vcp-op-dock_plans';
 export const T_ARRIVALS = 'vcp-op-dock_arrivals';
 export const T_PHOTOS = 'vcp-op-dock_photos';
+const PHOTO_COLS = 'id, arrival_id, category, url, taken_at, uploaded_by_name, source';
 
 const W = DOCK_MATCH_WINDOW_DAYS;
+const EVIDENCE_BUCKET = 'staging-evidence';
 const OPEN_LIST = `(${OPEN_STATUSES.join(',')})`;
 
 const db = () => supabaseAdmin;
@@ -186,7 +189,7 @@ export async function getArrivalRow(id: number): Promise<DockArrival | null> {
 
 export async function listPhotos(arrivalId: number): Promise<DockPhoto[]> {
   const { data, error } = await db().from(T_PHOTOS)
-    .select('id, arrival_id, category, url, taken_at, uploaded_by_name')
+    .select(PHOTO_COLS)
     .eq('arrival_id', arrivalId).order('taken_at').order('id');
   fail(error);
   return (data || []) as DockPhoto[];
@@ -271,10 +274,12 @@ export async function updateArrival(id: number, patch: ArrivalPatch, action: Doc
   return row;
 }
 
-export async function addPhoto(arrivalId: number, category: string, url: string, user: { id: string; name: string }): Promise<DockPhoto> {
+export async function addPhoto(
+  arrivalId: number, category: string, url: string, user: { id: string | null; name: string }, source: PhotoSource = 'STAFF',
+): Promise<DockPhoto> {
   const { data, error } = await db().from(T_PHOTOS)
-    .insert({ arrival_id: arrivalId, category, url, uploaded_by: user.id, uploaded_by_name: user.name, taken_at: takenAtFromUrl(url) })
-    .select('id, arrival_id, category, url, taken_at, uploaded_by_name').single();
+    .insert({ arrival_id: arrivalId, category, url, uploaded_by: user.id, uploaded_by_name: user.name, taken_at: takenAtFromUrl(url), source })
+    .select(PHOTO_COLS).single();
   fail(error);
   await db().from(T_ARRIVALS).update({ updated_at: new Date().toISOString() }).eq('id', arrivalId);
   return data as DockPhoto;
@@ -288,7 +293,61 @@ function takenAtFromUrl(url: string): string {
 
 export async function deletePhoto(arrivalId: number, photoId: number): Promise<DockPhoto | null> {
   const { data, error } = await db().from(T_PHOTOS).delete().eq('id', photoId).eq('arrival_id', arrivalId)
-    .select('id, arrival_id, category, url, taken_at, uploaded_by_name').maybeSingle();
+    .select(PHOTO_COLS).maybeSingle();
+  fail(error);
+  return (data as DockPhoto) || null;
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Link evidence driver / kerani (publik, token acak per kedatangan)
+// ---------------------------------------------------------------------------------------------------
+const DRIVER_TOKEN_RE = /^[A-Za-z0-9_-]{32}$/;
+
+/** Pakai token yang ada, atau buat baru (regenerate = token lama langsung tidak berlaku) */
+export async function ensureDriverToken(id: number, regenerate = false): Promise<DockArrival> {
+  const current = await getArrivalRow(id);
+  if (!current) throw new DockError('Data kedatangan tidak ditemukan.', 404);
+  if (current.driver_token && !regenerate) return current;
+  if (DRIVER_LINK_CLOSED.includes(current.status)) throw new DockError('Kedatangan sudah selesai / batal, link tidak bisa dibuat.', 409);
+  const now = new Date().toISOString();
+  const { data, error } = await db().from(T_ARRIVALS)
+    .update({ driver_token: randomBytes(24).toString('base64url'), driver_token_created_at: now, updated_at: now })
+    .eq('id', id).select('*').single();
+  fail(error);
+  return data as DockArrival;
+}
+
+export async function arrivalByDriverToken(token: string): Promise<DockArrival | null> {
+  if (!DRIVER_TOKEN_RE.test(token)) return null;
+  const { data, error } = await db().from(T_ARRIVALS).select('*').eq('driver_token', token).maybeSingle();
+  fail(error);
+  return (data as DockArrival) || null;
+}
+
+export async function driverView(a: DockArrival): Promise<DriverArrivalView> {
+  const photos = await listPhotos(a.id);
+  return {
+    queue_no: a.queue_no, arrival_date: a.arrival_date, vendor_name: a.vendor_name, direction: a.direction,
+    material: a.material, vehicle_no: a.vehicle_no, driver_name: a.driver_name, container_no: a.container_no,
+    chamber: a.chamber, dock_no: a.dock_no, status: a.status, open: !DRIVER_LINK_CLOSED.includes(a.status),
+    photos: photos.map(({ id, category, url, taken_at, source }) => ({ id, category, url, taken_at, source })),
+  };
+}
+
+/** Upload foto dari link driver: simpan ke storage pakai service role (driver tidak login) */
+export async function uploadDriverPhoto(arrivalId: number, category: string, body: ArrayBuffer): Promise<string> {
+  const safeCat = category.replace(/[^A-Z0-9_]/gi, '_');
+  const path = `${DOCK_PHOTO_FOLDER(arrivalId)}/${safeCat}_${Date.now()}.jpg`;
+  const { error } = await db().storage.from(EVIDENCE_BUCKET).upload(path, body, { contentType: 'image/jpeg' });
+  fail(error);
+  return db().storage.from(EVIDENCE_BUCKET).getPublicUrl(path).data.publicUrl;
+}
+
+/** Hapus foto yang diupload driver sendiri (foto staff tidak bisa dihapus dari link publik) */
+export async function deleteDriverPhoto(arrivalId: number, photoId: number): Promise<DockPhoto | null> {
+  const { data, error } = await db().from(T_PHOTOS).delete()
+    .eq('id', photoId).eq('arrival_id', arrivalId).eq('source', 'DRIVER')
+    .select(PHOTO_COLS).maybeSingle();
   fail(error);
   return (data as DockPhoto) || null;
 }
@@ -381,7 +440,7 @@ export async function loadDayRecap(date: string): Promise<{ arrivals: RecapArriv
   const photos = new Map<number, DockPhoto[]>();
   for (const c of chunks(rows.map(r => r.id), 200)) {
     const list = await all<DockPhoto>((f, t) => db().from(T_PHOTOS)
-      .select('id, arrival_id, category, url, taken_at, uploaded_by_name').in('arrival_id', c).order('taken_at').order('id').range(f, t));
+      .select(PHOTO_COLS).in('arrival_id', c).order('taken_at').order('id').range(f, t));
     list.forEach(p => photos.set(p.arrival_id, [...(photos.get(p.arrival_id) || []), p]));
   }
 

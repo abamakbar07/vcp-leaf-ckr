@@ -1,5 +1,5 @@
 // lib/dock/types.ts - tipe data Timeslot Loading Dock (dipakai client & server)
-import type { Chamber, Direction, DockStatus, Material } from '@/config/dockTimeslot';
+import type { Chamber, Direction, DockStatus, Material, PhotoSource } from '@/config/dockTimeslot';
 
 export interface DockPlan {
   id: number;
@@ -44,6 +44,8 @@ export interface DockArrival {
   process_done_at: string | null;
   departed_at: string | null;
   cancelled_at: string | null;
+  driver_token?: string | null;
+  driver_token_created_at?: string | null;
   updated_at: string;
 }
 
@@ -54,6 +56,7 @@ export interface DockPhoto {
   url: string;
   taken_at: string;
   uploaded_by_name: string | null;
+  source: PhotoSource;
 }
 
 export interface PlanSuggestion {
@@ -84,4 +87,22 @@ export interface PlanItem extends DockPlan {
   matchStatus: PlanMatchStatus;
   arrival: Pick<DockArrival, 'id' | 'queue_no' | 'arrival_date' | 'vehicle_no' | 'status'> | null;
   arrivalDayDiff: number | null;
+}
+
+/** Data yang boleh dilihat driver lewat link evidence publik (tanpa no. HP / token) */
+export interface DriverArrivalView {
+  queue_no: string;
+  arrival_date: string;
+  vendor_name: string;
+  direction: Direction;
+  material: Material;
+  vehicle_no: string;
+  driver_name: string;
+  container_no: string | null;
+  chamber: Chamber | null;
+  dock_no: string | null;
+  status: DockStatus;
+  /** false = link sudah tidak menerima foto (armada keluar / batal) */
+  open: boolean;
+  photos: Pick<DockPhoto, 'id' | 'category' | 'url' | 'taken_at' | 'source'>[];
 }
