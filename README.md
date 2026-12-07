@@ -51,9 +51,9 @@ The older `/loading` page still works but is no longer linked; loading is done i
 4. **⬇ Download Excel** (per category, per date, or everything shown) writes `Order_Import_*.xlsx`:
    - sheet **Import Order**: exactly the columns of the Admin Panel import template (`wh_id, po_number, lot_code, qty_usage_ct, arrival_date, arrival_time, blend_code`). `arrival_date` is the ship date and `arrival_time` the ETA. `wh_id` comes from the **WH ID untuk Import** field (default `WH01`)
    - sheet **Detail**: the same rows plus DN, netto, material, gudang and the source email time, for checking before upload
-   - sheet **Peringatan** (only when needed): combined-PO cells that cannot be split evenly, missing ETA / lot, the same PO + ETA on two ship dates (the database key is PO + RIT, so one would overwrite the other), and versions not yet checked
+   - sheet **Peringatan** (only when needed): missing ETA / lot, the same PO + ETA on two ship dates (the database key is PO + RIT, so one would overwrite the other), and versions not yet checked
 
-A cell holding several PO numbers (`101438141, 101438142, 101438143`) is split into one row per PO with the qty divided evenly when it divides exactly; the Detail sheet marks those rows. Check them before uploading.
+A cell holding several PO numbers (`101438141, 101438142, 101438143`) is exported as-is: `po_number` and qty stay exactly as in the email.
 
 Everything is read in the browser and kept in that browser's IndexedDB (parsed rows only, not the `.msg` files or PDFs). Nothing is sent to Supabase; the Excel is uploaded through the normal Admin Panel import. Code: [lib/tools/orderEmail.ts](lib/tools/orderEmail.ts), [components/tools/orderEmail/](components/tools/orderEmail/).
 

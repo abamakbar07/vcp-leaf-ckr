@@ -295,8 +295,7 @@ export interface ImportOrderRow {
 export interface DetailRow {
   Kategori: string;
   'Tanggal Kirim': string;
-  'PO (di email)': string;
-  'PO (import)': string;
+  PO: string;
   Lot: string;
   'Qty (CT)': number | string;
   'Netto (kg)': number | string;
@@ -316,12 +315,6 @@ export interface ExportResult {
   warnings: string[];
 }
 
-/** "101438141, 101438142, 101438143" -> 3 nomor PO. PO biasa -> [po]. */
-export function splitPo(po: string): string[] {
-  const m = po.match(/\d{6,}/g);
-  return m && m.length > 1 ? m : [po];
-}
-
 const fmtSentShort = (iso: string) => {
   const d = new Date(iso);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -329,8 +322,7 @@ const fmtSentShort = (iso: string) => {
 
 /**
  * Susun baris Import Order dari versi TERBARU tiap grup.
- * - PO gabungan di satu sel (mis. "A, B, C") dipecah per PO dengan qty dibagi rata kalau habis dibagi; kalau tidak habis,
- *   baris dibiarkan apa adanya dan diberi peringatan (jangan diupload sebelum dibereskan).
+ * - PO gabungan di satu sel (mis. "A, B, C") dibiarkan apa adanya (po_number dan qty persis seperti di email).
  * - Baris tanpa ETA diberi peringatan (Import Order akan memakai 06:00).
  * - PO + ETA yang sama di tanggal kirim berbeda akan saling menimpa di database (kunci order = PO + RIT): diberi peringatan.
  */
@@ -340,43 +332,32 @@ export function buildImportRows(groups: OrderGroup[], whId: string): ExportResul
   const warnings: string[] = [];
   const dateOfKey = new Map<string, string>();
   const collided = new Set<string>();
-  const splitNotes = new Set<string>();
 
   groups.forEach(g => {
     g.latest.rows.forEach(r => {
-      const pos = splitPo(r.po);
-      const qty = r.qty ?? 0;
-      const evenSplit = pos.length > 1 && Number.isInteger(qty / pos.length);
-      const targets = pos.length > 1 && !evenSplit ? [r.po] : pos;
-      const perPoQty = targets.length > 1 ? qty / targets.length : qty;
       const notes: string[] = [];
-      if (pos.length > 1) {
-        if (evenSplit) { notes.push(`PO gabungan dipecah ${pos.length} PO, qty dibagi rata`); splitNotes.add(`${g.category} ${g.sendDate}: ${r.po}`); }
-        else { notes.push('PO GABUNGAN tidak habis dibagi, cek manual'); warnings.push(`${g.category} ${g.sendDate} PO "${r.po}" lot ${r.lot}: qty ${qty} tidak habis dibagi ${pos.length} PO. Baris ini perlu dipecah manual.`); }
-      }
       if (!r.eta) { notes.push('ETA kosong'); warnings.push(`${g.category} ${g.sendDate} PO ${r.po} lot ${r.lot}: ETA kosong (Import Order akan memakai 06:00).`); }
       if (!r.lot) { notes.push('LOT kosong'); warnings.push(`${g.category} ${g.sendDate} PO ${r.po}: LOT kosong, baris dilewati di Import Order.`); }
 
-      targets.forEach(po => {
-        const key = `${po}|${r.eta ?? '06:00'}`;
-        const seenDate = dateOfKey.get(key);
-        if (seenDate && seenDate !== g.sendDate && !collided.has(key)) {
-          collided.add(key);
-          warnings.push(`PO ${po} dengan ETA ${r.eta ?? '06:00'} ada di dua tanggal kirim (${seenDate} dan ${g.sendDate}). Di database kunci order = PO + RIT, jadi salah satu akan menimpa yang lain.`);
-        }
-        if (!seenDate) dateOfKey.set(key, g.sendDate);
+      const po = r.po;
+      const key = `${po}|${r.eta ?? '06:00'}`;
+      const seenDate = dateOfKey.get(key);
+      if (seenDate && seenDate !== g.sendDate && !collided.has(key)) {
+        collided.add(key);
+        warnings.push(`PO ${po} dengan ETA ${r.eta ?? '06:00'} ada di dua tanggal kirim (${seenDate} dan ${g.sendDate}). Di database kunci order = PO + RIT, jadi salah satu akan menimpa yang lain.`);
+      }
+      if (!seenDate) dateOfKey.set(key, g.sendDate);
 
-        if (r.lot) {
-          importRows.push({
-            wh_id: whId, po_number: po, lot_code: r.lot, qty_usage_ct: perPoQty,
-            arrival_date: g.sendDate, arrival_time: r.eta ?? '', blend_code: r.blend ?? '-',
-          });
-        }
-        detailRows.push({
-          Kategori: g.category, 'Tanggal Kirim': g.sendDate, 'PO (di email)': r.po, 'PO (import)': po, Lot: r.lot ?? '',
-          'Qty (CT)': perPoQty, 'Netto (kg)': r.netto ?? '', Material: r.mat ?? '', Gudang: r.gudang ?? '',
-          'NO DN': r.dn ?? '', Blend: r.blend ?? '', ETA: r.eta ?? '', 'Versi email': fmtSentShort(g.latest.sent), Catatan: notes.join('; '),
+      if (r.lot) {
+        importRows.push({
+          wh_id: whId, po_number: po, lot_code: r.lot, qty_usage_ct: r.qty ?? 0,
+          arrival_date: g.sendDate, arrival_time: r.eta ?? '', blend_code: r.blend ?? '-',
         });
+      }
+      detailRows.push({
+        Kategori: g.category, 'Tanggal Kirim': g.sendDate, PO: po, Lot: r.lot ?? '',
+        'Qty (CT)': r.qty ?? '', 'Netto (kg)': r.netto ?? '', Material: r.mat ?? '', Gudang: r.gudang ?? '',
+        'NO DN': r.dn ?? '', Blend: r.blend ?? '', ETA: r.eta ?? '', 'Versi email': fmtSentShort(g.latest.sent), Catatan: notes.join('; '),
       });
     });
     if (g.pending.length) warnings.push(`${g.category} ${g.sendDate}: masih ada versi yang belum ditandai "sudah dicek" (${g.pending.length}). Pastikan ini memang versi yang mau diupload.`);
