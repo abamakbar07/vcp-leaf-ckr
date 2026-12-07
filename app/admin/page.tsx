@@ -66,7 +66,13 @@ export default function AdminPage() {
     finally { setLoading(false); }
   }, [notify, sinceDays]);
 
-  useEffect(() => { setChecker(localStorage.getItem('hms_checker_name') || ''); loadSku(); }, [loadSku]);
+  useEffect(() => {
+    // Nama checker dari user yang login (field PIC manual di scanner sudah dihapus)
+    fetch('/api/auth/session', { cache: 'no-store' })
+      .then(r => r.json()).then(d => setChecker(d.user?.full_name || d.user?.user_id || ''))
+      .catch(() => setChecker(''));
+    loadSku();
+  }, [loadSku]);
   useEffect(() => { loadMaster(); }, [loadMaster]);
 
   return (
