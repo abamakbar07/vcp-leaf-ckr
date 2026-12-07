@@ -28,6 +28,7 @@ Built with **Next.js 16 (App Router, Turbopack)**, **React 19**, **Tailwind CSS 
 | Evidence report | `/r/<token>` | **Public** (anyone with the link) | Read-only evidence page per PO+RIT, per truck, or per loading-dock arrival, shared to WhatsApp via **Generate Report** |
 | Admin Panel | `/admin` | Administrator, Admin | User and PIN management, SKU master, order and inventory imports, exports |
 | Profile | `/profile` | All signed-in users | Change your own PIN |
+| Order Email | `/tools/order-email` | Administrator, Admin | Reads customer order emails (`.msg`), keeps the latest version per ship date, flags revisions, and downloads an Excel in the **Import Order** format for Admin Panel |
 | Hioki Tools | `/tools/hioki` | **Public** (no login needed) | Upload and collect temperature/humidity logger files |
 
 The landing page (`/`) links to each module.
@@ -37,6 +38,24 @@ The landing page (`/`) links to each module.
 **Dark mode.** Users choose System, Light or Dark from the user menu or drawer; the choice is saved per device. System follows the phone/PC setting. Colors are remapped in [app/dark-theme.css](app/dark-theme.css), and printouts (Surat Jalan, stock cards) stay white.
 
 The older `/loading` page still works but is no longer linked; loading is done in the **3. LOADING** tab of `/scanner`.
+
+---
+
+## Order Email (admin tool)
+
+`/tools/order-email` (menu **Tools → Order Email**, Administrator and Admin only) replaces saving each order email's attachments into dated folders by hand.
+
+1. Save the customer's order emails (`.msg`, dragged out of Outlook) into one folder, then click **Scan folder inbox** (pick the folder once; later scans skip files already read). **+ Pilih file .msg** and drag & drop also work.
+2. The tool reads the Leaf Excel attachments (sheets whose cell A1 is `HMS` or `PMID`; Clove & CSF sheets are ignored for now) and the DN PDF file names. Each email's Excel is a cumulative snapshot, so versions are merged **per ship date and category**; the newest email wins.
+3. Each new version is compared with the previous one: lines added or removed, qty / ETA / blend changes, DN replaced, and DN / netto filled in later. Anything not yet marked **Tandai sudah dicek** stays in the **Perlu dicek** list, so a revision email cannot be skipped silently.
+4. **⬇ Download Excel** (per category, per date, or everything shown) writes `Order_Import_*.xlsx`:
+   - sheet **Import Order**: exactly the columns of the Admin Panel import template (`wh_id, po_number, lot_code, qty_usage_ct, arrival_date, arrival_time, blend_code`). `arrival_date` is the ship date and `arrival_time` the ETA. `wh_id` comes from the **WH ID untuk Import** field (default `WH01`)
+   - sheet **Detail**: the same rows plus DN, netto, material, gudang and the source email time, for checking before upload
+   - sheet **Peringatan** (only when needed): combined-PO cells that cannot be split evenly, missing ETA / lot, the same PO + ETA on two ship dates (the database key is PO + RIT, so one would overwrite the other), and versions not yet checked
+
+A cell holding several PO numbers (`101438141, 101438142, 101438143`) is split into one row per PO with the qty divided evenly when it divides exactly; the Detail sheet marks those rows. Check them before uploading.
+
+Everything is read in the browser and kept in that browser's IndexedDB (parsed rows only, not the `.msg` files or PDFs). Nothing is sent to Supabase; the Excel is uploaded through the normal Admin Panel import. Code: [lib/tools/orderEmail.ts](lib/tools/orderEmail.ts), [components/tools/orderEmail/](components/tools/orderEmail/).
 
 ---
 

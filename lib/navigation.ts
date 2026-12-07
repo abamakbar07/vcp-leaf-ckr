@@ -2,7 +2,7 @@
 // Hak akses tetap dari lib/auth/rbac.ts (canAccessModule); file ini hanya menentukan tampilan menu.
 import type { LucideIcon } from 'lucide-react';
 import {
-  Boxes, FileText, House, LayoutDashboard, PackageOpen, ScanBarcode, Settings, Thermometer, Truck,
+  Boxes, FileText, House, LayoutDashboard, Mail, PackageOpen, ScanBarcode, Settings, Thermometer, Truck,
 } from 'lucide-react';
 import { canAccessModule, type AppModule, type AuthenticatedUser } from '@/lib/auth/rbac';
 
@@ -28,6 +28,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: '/dock', label: 'Loading Dock', icon: Truck, group: 'operations', module: 'dock' },
   { href: '/admin', label: 'Admin Panel', icon: Settings, group: 'admin', module: 'admin' },
   { href: '/tools/surat-jalan', label: 'Surat Jalan', icon: FileText, group: 'tools', module: 'operational' },
+  { href: '/tools/order-email', label: 'Order Email', icon: Mail, group: 'tools', module: 'admin' },
   { href: '/tools/hioki', label: 'Hioki Tools', icon: Thermometer, group: 'tools', module: null },
 ];
 
