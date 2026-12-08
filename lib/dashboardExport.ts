@@ -4,11 +4,14 @@ import { supabase } from './supabaseClient';
 import { fetchByPo, fetchPaged } from './db';
 import { writeWorkbook } from './excel';
 import { STAGE_LABEL } from './stageLabels';
+import { DEFAULT_STD_NET, qtyCt } from './sku';
 import type { DashboardData, PoRow } from './dashboardData';
 
 const t = (iso?: string | null) => (iso ? new Date(iso).toLocaleString('id-ID') : '-');
 
-export async function exportDashboardExcel(data: DashboardData, rows: PoRow[], ritFilter: string) {
+export async function exportDashboardExcel(data: DashboardData, rows: PoRow[], ritFilter: string, sku: Map<string, number> = new Map()) {
+  // Qty (CT) per box = net scan / net standar SKU Master (sama dengan perhitungan dashboard)
+  const qty = (lot: string, netKg: any) => qtyCt(Number(netKg) || 0, sku.get(lot) || DEFAULT_STD_NET);
   const poList = Array.from(new Set(rows.map(r => r.po)));
   const inScope = (po: string, rit: string) => rows.some(r => r.po === po && (r.rit === rit || (r.rit === '-' && !rit)));
 
@@ -58,7 +61,7 @@ export async function exportDashboardExcel(data: DashboardData, rows: PoRow[], r
 
   const boxLogs = logs.filter(l => inScope(l.po_number, l.arrival_time)).map(l => ({
     'PO Number': l.po_number, 'RIT': l.arrival_time, 'Serial Number': l.serial_number, 'LOT Code': l.lot_code,
-    'PMRUN': l.pmi_run_no, 'CASE ID': l.case_number, 'Net Wt (Kg)': l.net_weight_kg, 'Bypass': l.is_bypassed ? 'YES' : 'NO',
+    'PMRUN': l.pmi_run_no, 'CASE ID': l.case_number, 'Net Wt (Kg)': l.net_weight_kg, 'Qty (CT)': qty(l.lot_code, l.net_weight_kg), 'Bypass': l.is_bypassed ? 'YES' : 'NO',
     'Scanned At': t(l.scanned_at), 'Scanned By': l.scanned_by || '-',
     'Status Loading': l.is_loaded ? 'LOADED' : 'PENDING', 'Loaded At': t(l.loaded_at), 'Loaded By': l.loaded_by || '-',
     'Tgl Fumigasi': l.fumigation_date || '-', 'Umur Fumigasi (hr)': l.aging_days ?? '-', 'Status Fumigasi': l.fum_status || '-',
@@ -79,7 +82,7 @@ export async function exportDashboardExcel(data: DashboardData, rows: PoRow[], r
 
   const pickRows = picks.map((p: any) => ({
     'WH': p.wh_id, 'Tanggal Order': p.order_date, 'LOT': p.lot_code, 'PMRUN': p.pmi_run_no, 'CASE ID': p.case_number,
-    'Serial Number': p.serial_number, 'Net Wt (Kg)': p.net_weight_kg, 'Scanned At': t(p.scanned_at), 'Scanned By': p.scanned_by,
+    'Serial Number': p.serial_number, 'Net Wt (Kg)': p.net_weight_kg, 'Qty (CT)': qty(p.lot_code, p.net_weight_kg), 'Scanned At': t(p.scanned_at), 'Scanned By': p.scanned_by,
     'Tgl Fumigasi': p.fumigation_date || '-', 'Umur Fumigasi (hr)': p.aging_days ?? '-', 'Status Fumigasi': p.fum_status || '-',
   }));
 

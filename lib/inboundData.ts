@@ -130,3 +130,14 @@ export function inboundErrorResponse(e: any, fallback: string) {
   if (e instanceof InboundError) return Response.json({ error: e.message, ...(e.extra || {}) }, { status: e.status });
   return Response.json({ error: e?.message || fallback }, { status: 500 });
 }
+
+/** Dokumen bertanggal `date` + dokumen 7 hari sebelumnya yang masih OPEN (untuk dashboard) */
+export async function listDocsForDate(date: string): Promise<(AsnSummary & { carry_over: boolean })[]> {
+  const [y, m, d] = date.split('-').map(Number);
+  const since = new Date(Date.UTC(y, m - 1, d - 7)).toISOString().slice(0, 10);
+  const { data, error } = await db().from(V_SUMMARY).select('*')
+    .or(`asn_date.eq.${date},and(asn_date.gte.${since},asn_date.lt.${date},status.eq.OPEN)`)
+    .order('asn_date').order('asn_id').limit(1000);
+  fail(error);
+  return (await withHeaders(data || [])).map(r => ({ ...r, carry_over: r.asn_date !== date }));
+}

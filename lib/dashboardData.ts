@@ -267,6 +267,34 @@ export async function fetchDashboard(date: string, wh: string, sku: Map<string, 
   return { fetchedAt: new Date(), date, wh, rows, rits, lots, picking, ib, tableErrors };
 }
 
+// ---- ringkasan outbound: progres dihitung per RIT (bukan per PO) ----
+export interface OutboundSummary {
+  po: number; rit: number;
+  target: number; scanned: number; loaded: number;
+  /** RIT yang semua PO-nya sudah dicentang grouping / QC */
+  ritGrouping: number; ritQc: number;
+  /** RIT yang scan monitoring / loaded sudah memenuhi target */
+  ritScanned: number; ritLoaded: number;
+  /** RIT dengan foto dispatch lengkap 4/4 */
+  ritPhotoFull: number;
+}
+
+const ritMet = (v: number, target: number) => target > 0 && v >= target - 0.05;
+
+export function summarizeOutbound(rows: PoRow[], rits: RitRow[]): OutboundSummary {
+  return {
+    po: rows.length, rit: rits.length,
+    target: r2(rows.reduce((s, r) => s + r.target, 0)),
+    scanned: r2(rows.reduce((s, r) => s + r.scanned, 0)),
+    loaded: r2(rows.reduce((s, r) => s + r.loaded, 0)),
+    ritGrouping: rits.filter(r => r.poCount > 0 && r.groupingDone === r.poCount).length,
+    ritQc: rits.filter(r => r.poCount > 0 && r.qcDone === r.poCount).length,
+    ritScanned: rits.filter(r => ritMet(r.scanned, r.target)).length,
+    ritLoaded: rits.filter(r => ritMet(r.loaded, r.target)).length,
+    ritPhotoFull: rits.filter(r => r.dispatch && r.dispatch.photos === 4).length,
+  };
+}
+
 // ---- peringatan "perlu perhatian" ----
 export interface Alert { level: 'error' | 'warning'; text: string }
 
