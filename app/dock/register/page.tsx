@@ -6,7 +6,7 @@ import {
 } from '@/config/dockTimeslot';
 import { fmtDate } from '@/config/reportShare';
 
-interface Done { queue_no: string; arrival_date: string; vehicle_no: string; chamber: string | null; dock_no: string | null; existing?: boolean }
+interface Done { queue_no: string; arrival_date: string; vehicle_no: string; chamber: string | null; dock_no: string | null; existing?: boolean; evidence_path?: string | null }
 interface Form {
   vendor_name: string; direction: Direction | ''; material: Material | '';
   vehicle_no: string; driver_name: string; driver_phone: string; container_no: string; website: string;
@@ -48,7 +48,7 @@ export default function DockRegisterPage() {
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || `Gagal (${res.status})`);
-      const d: Done = { queue_no: j.queue_no, arrival_date: j.arrival_date, vehicle_no: j.vehicle_no, chamber: j.chamber, dock_no: j.dock_no, existing: j.existing };
+      const d: Done = { queue_no: j.queue_no, arrival_date: j.arrival_date, vehicle_no: j.vehicle_no, chamber: j.chamber, dock_no: j.dock_no, existing: j.existing, evidence_path: j.evidence_path };
       setDone(d);
       localStorage.setItem(LAST_KEY, JSON.stringify(d));
       const { vendor_name, direction, material, vehicle_no, driver_name, driver_phone } = form;
@@ -82,7 +82,17 @@ export default function DockRegisterPage() {
                 <div className="text-xl font-extrabold text-indigo-900">{done.chamber}{done.dock_no ? ` · Dock ${done.dock_no}` : ''}</div>
               </div>
             )}
-            <p className="mt-4 text-sm font-semibold">Tunjukkan nomor antrian ini ke <u>pos security</u> beserta Surat Jalan, SIM, dan KIR. Security akan memberi QR / link untuk mengirim foto evidence dari HP Anda.</p>
+            {done.evidence_path ? (
+              <>
+                <a href={done.evidence_path} className="mt-5 flex w-full min-h-14 items-center justify-center rounded-xl bg-amber-500 text-lg font-extrabold text-gray-900">
+                  📷 Lengkapi Foto Evidence
+                </a>
+                <p className="mt-2 text-xs text-gray-600">Foto Surat Jalan, SIM, KIR, dan kendaraan langsung dari HP ini. Security akan memeriksa fotonya.</p>
+                <p className="mt-4 text-sm font-semibold">Lalu tunjukkan nomor antrian ini ke <u>pos security</u>.</p>
+              </>
+            ) : (
+              <p className="mt-4 text-sm font-semibold">Tunjukkan nomor antrian ini ke <u>pos security</u> beserta Surat Jalan, SIM, dan KIR. Security akan memberi QR / link untuk mengirim foto evidence dari HP Anda.</p>
+            )}
             <button type="button" onClick={reset} className="mt-5 w-full min-h-11 rounded-md border border-gray-300 bg-white text-sm font-bold">
               Registrasi armada lain
             </button>
