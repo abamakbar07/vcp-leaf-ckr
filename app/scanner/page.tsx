@@ -93,7 +93,10 @@ export default function ScannerApp() {
 
   // --- EFFECT AWAL: nama checker, SKU master, orders ---
   useEffect(() => {
-    setCheckerName(localStorage.getItem('hms_checker_name') || '');
+    // Nama PIC/checker otomatis dari user yang login (tidak diketik manual lagi)
+    fetch('/api/auth/session', { cache: 'no-store' })
+      .then(r => r.json()).then(d => setCheckerName(d.user?.full_name || d.user?.user_id || ''))
+      .catch(() => setCheckerName(''));
     loadFumigationLimit().then(n => { fumLimitRef.current = n; setFumLimit(n); });
     ibRef.current.loadMeta().then(m => setIbMeta(m));
     const lastTab = localStorage.getItem('scanner_last_tab');
@@ -124,11 +127,6 @@ export default function ScannerApp() {
     setActiveTab(t);
     localStorage.setItem('scanner_last_tab', t);
     if (t === 'monitoring') setTimeout(() => inputRef.current?.focus(), 0);
-  };
-
-  const onCheckerChange = (v: string) => {
-    setCheckerName(v);
-    localStorage.setItem('hms_checker_name', v.trim());
   };
 
   // --- LOAD DETAIL PO (parameter eksplisit supaya tidak bergantung state yang belum ter-update) ---
@@ -483,13 +481,8 @@ _Reported via VCP-OP RF Scanner App_`;
               )}
             </div>
 
-            <div className="mb-4 pb-4 border-b border-gray-100">
-              <label className={lblCls}>👤 NAMA CHECKER (PIC):</label>
-              <input
-                type="text" value={checkerName} onChange={e => onCheckerChange(e.target.value)}
-                placeholder="Ketik nama Anda..."
-                className="w-full border-2 border-blue-400 rounded-md p-2 font-bold focus:outline-none focus:border-blue-600"
-              />
+            <div className="mb-3 text-xs text-gray-500">
+              👤 Checker (PIC): <strong className="text-gray-800">{checkerName || '—'}</strong>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
