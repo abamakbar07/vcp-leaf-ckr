@@ -5,6 +5,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchByPo, fetchPaged, whOf } from '@/lib/db';
 import { deriveStage, type Stage } from '@/lib/stage';
 import { DEFAULT_STD_NET } from '@/lib/sku';
+import { PRELOAD_TABLE, monitorProgress } from '@/lib/preloadMonitoring';
 
 export const ORDER_COLUMNS = 'po_number, arrival_time, arrival_date, wh_id, blend_code, dispatch_id';
 
@@ -13,7 +14,7 @@ export interface OrderRef {
   wh_id: string | null; blend_code: string | null; dispatch_id: number | null;
 }
 
-export type PhotoStage = 'MONITORING' | 'TRAP_BEFORE' | 'TRAP_AFTER';
+export type PhotoStage = 'MONITORING' | 'PRELOAD' | 'TRAP_BEFORE' | 'TRAP_AFTER';
 
 export interface EvidencePhoto {
   url: string;
@@ -37,7 +38,15 @@ export interface ShipmentRow {
   firstLoadedAt: string | null; lastLoadedAt: string | null;
   stage: Stage;
   monitoringPhotos: EvidencePhoto[];
+  /** Monitoring kain mori sebelum loading (null = belum diisi) */
+  preload: PreloadInfo | null;
+  preloadPhotos: EvidencePhoto[];
   statusUpdatedAt: string | null;
+}
+
+export interface PreloadInfo {
+  beetle: number; kainMori: string; serricoQty: number | null;
+  serricoDone: boolean; moriDone: boolean; complete: boolean; at: string | null;
 }
 
 const r2 = (n: number) => +n.toFixed(2);
@@ -113,11 +122,12 @@ export async function loadShipments(db: SupabaseClient, orders: OrderRef[]): Pro
   const pairs = new Set(orders.map(o => pairKey(o.po_number, o.arrival_time)));
   const inPairs = (r: any) => pairs.has(pairKey(r.po_number, r.arrival_time));
 
-  const [items, logs, statuses, monitors] = await Promise.all([
+  const [items, logs, statuses, monitors, preloads] = await Promise.all([
     fetchByPo<any>('vcp-op-order_items', 'po_number, arrival_time, lot_code, qty_usage_ct', poList, ['po_number', 'lot_code'], undefined, db),
     fetchByPo<any>('vcp-op-scan_logs', 'po_number, arrival_time, lot_code, net_weight_kg, is_loaded, scanned_at, loaded_at', poList, ['id'], undefined, db),
     fetchByPo<any>('vcp-op-po_status', '*', poList, ['po_number'], undefined, db),
     fetchByPo<any>('vcp-op-staging_monitoring_logs', '*', poList, ['po_number', 'arrival_time'], undefined, db),
+    fetchPreloads(db, poList),
   ]);
 
   const lots = Array.from(new Set([...items, ...logs].filter(inPairs).map(r => r.lot_code).filter(Boolean)));
@@ -162,6 +172,9 @@ export async function loadShipments(db: SupabaseClient, orders: OrderRef[]): Pro
     photos.set(k, list);
   });
 
+  const preloadOf = new Map<string, any>();
+  preloads.filter(inPairs).forEach(m => preloadOf.set(pairKey(m.po_number, m.arrival_time), m));
+
   return orders.map(o => {
     const k = pairKey(o.po_number, o.arrival_time);
     const a = agg.get(k);
@@ -171,6 +184,7 @@ export async function loadShipments(db: SupabaseClient, orders: OrderRef[]): Pro
     const loaded = r2(a?.loaded || 0);
     const groupingDone = !!s?.grouping_done;
     const qcDone = !!s?.qc_done;
+    const pl = preloadOf.get(k);
     return {
       key: k, po: o.po_number, arrivalTime: o.arrival_time, date: o.arrival_date, wh: whOf(o), blend: o.blend_code || '',
       dispatchId: o.dispatch_id ? Number(o.dispatch_id) : null,
@@ -181,12 +195,48 @@ export async function loadShipments(db: SupabaseClient, orders: OrderRef[]): Pro
       firstLoadedAt: a?.firstLoad || null, lastLoadedAt: a?.lastLoad || null,
       stage: deriveStage({ target: t, scanned, loaded, qcDone, groupingDone }),
       monitoringPhotos: sortPhotos(photos.get(k) || []),
+      preload: pl ? preloadInfoOf(pl) : null,
+      preloadPhotos: pl ? preloadPhotosOf(pl) : [],
       statusUpdatedAt: s?.updated_at || null,
     };
   });
 }
 
-const STAGE_RANK: Record<PhotoStage, number> = { MONITORING: 0, TRAP_BEFORE: 1, TRAP_AFTER: 2 };
+const PRELOAD_PHOTO_COLS: [string, string][] = [
+  ['photo_serrico_out_url', 'Pre-Loading Serrico (Luar)'],
+  ['photo_serrico_in_url', 'Pre-Loading Serrico (Dalam)'],
+  ['photo_mori_url', 'Pre-Loading Kain Mori'],
+];
+
+const isoOrNull = (v: any) => (v ? new Date(v).toISOString() : null);
+
+function preloadInfoOf(m: any): PreloadInfo {
+  const p = monitorProgress(m);
+  return {
+    beetle: Number(m.beetle_found) || 0, kainMori: m.nomor_kain_mori || '',
+    serricoQty: m.serrico_trap_qty ?? null,
+    serricoDone: p.serrico, moriDone: p.mori, complete: p.complete,
+    at: isoOrNull(m.updated_at) || isoOrNull(m.created_at),
+  };
+}
+
+function preloadPhotosOf(m: any): EvidencePhoto[] {
+  const fallback = isoOrNull(m.updated_at) || isoOrNull(m.created_at);
+  return sortPhotos(PRELOAD_PHOTO_COLS.filter(([col]) => !!m[col])
+    .map(([col, label]) => ({ url: m[col], label, stage: 'PRELOAD' as const, takenAt: photoTimeFromUrl(m[col]) || fallback })));
+}
+
+/** Data monitoring pre-loading. Tabel belum ada (migration 20261208 belum dijalankan) -> anggap kosong supaya report tetap jalan. */
+async function fetchPreloads(db: SupabaseClient, poList: string[]): Promise<any[]> {
+  try {
+    return await fetchByPo<any>(PRELOAD_TABLE, '*', poList, ['po_number', 'arrival_time'], undefined, db);
+  } catch (e: any) {
+    if (e?.code === '42P01' || e?.code === 'PGRST205') return [];
+    throw e;
+  }
+}
+
+const STAGE_RANK: Record<PhotoStage, number> = { MONITORING: 0, PRELOAD: 1, TRAP_BEFORE: 2, TRAP_AFTER: 3 };
 export const sortPhotos = (list: EvidencePhoto[]) =>
   [...list].sort((a, b) => STAGE_RANK[a.stage] - STAGE_RANK[b.stage] || String(a.takenAt || '').localeCompare(String(b.takenAt || '')));
 

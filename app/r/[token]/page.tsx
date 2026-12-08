@@ -11,7 +11,7 @@ import {
 import { STAGE_BADGE_CLS } from '@/lib/stage';
 import { baseUrl, recordView, resolveToken } from '@/lib/reports/shareLinks';
 import { loadDispatchReport, loadOrderReport, type EvidenceReport, type Progress } from '@/lib/reports/evidenceData';
-import type { EvidencePhoto } from '@/lib/reports/shipmentData';
+import type { EvidencePhoto, PreloadInfo } from '@/lib/reports/shipmentData';
 import { loadDockReport, type DockReport } from '@/lib/reports/dockReport';
 import PhotoGallery, { type GalleryGroup } from '@/components/reports/PhotoGallery';
 import DockReportView from '@/components/reports/DockReportView';
@@ -93,6 +93,7 @@ async function ReportContent({ token }: { token: string }) {
       <Section title="Progres">
         <ProgressBlock p={r.progress} />
         {r.kind === 'dispatch' && <PoList r={r} />}
+        {r.kind === 'order' && <div className="mt-3 pt-3 border-t border-gray-100"><PreloadLine p={r.preload} /></div>}
       </Section>
       <Section title="Timeline">
         <ol className="relative border-l-2 border-gray-200 ml-2">
@@ -181,11 +182,23 @@ function PoList({ r }: { r: Extract<EvidenceReport, { kind: 'dispatch' }> }) {
           <div className="min-w-0">
             <div className="font-bold">PO {o.po}</div>
             <div className="text-[11px] text-gray-500 tabular-nums">{o.blend || '-'} · muat {o.progress.loaded}/{o.progress.target} CT · 📷 {o.photos.length}</div>
+            <PreloadLine p={o.preload} />
           </div>
           <span className={`flex-none px-2 py-0.5 rounded text-[11px] font-extrabold ${STAGE_BADGE_CLS[o.stage]}`}>{o.stageLabel}</span>
         </li>
       ))}
     </ul>
+  );
+}
+
+function PreloadLine({ p }: { p: PreloadInfo | null }) {
+  if (!p) return <div className="text-[11px] text-gray-400">Pre-loading: belum dicek</div>;
+  return (
+    <div className="text-[11px] text-gray-600">
+      Pre-loading: {p.complete ? '✅ lengkap' : 'sebagian'}
+      {p.kainMori ? <> · kain mori {p.kainMori}</> : null}
+      {' · '}beetle <strong className={p.beetle > 0 ? 'text-red-600' : 'text-green-700'}>{p.beetle}</strong>
+    </div>
   );
 }
 
@@ -198,8 +211,9 @@ function galleryGroups(r: EvidenceReport): GalleryGroup[] {
   const by = (s: EvidencePhoto['stage']) => r.photos.filter(p => p.stage === s).map(toItem);
   return [
     { title: '1. Evidence staging (monitoring)', photos: by('MONITORING') },
-    { title: '2. Trap armada, sebelum muat', photos: by('TRAP_BEFORE') },
-    { title: '3. Trap armada, setelah muat', photos: by('TRAP_AFTER') },
+    { title: '2. Monitoring kain mori sebelum muat (per PO)', photos: by('PRELOAD') },
+    { title: '3. Trap armada, sebelum muat', photos: by('TRAP_BEFORE') },
+    { title: '4. Trap armada, setelah muat', photos: by('TRAP_AFTER') },
   ];
 }
 
