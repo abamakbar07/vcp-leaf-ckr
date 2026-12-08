@@ -4,10 +4,11 @@ import { DOCK_STATUS_BADGE_CLS, GATE_PHOTOS, PROCESS_PHOTOS, planDiffCls } from 
 import type { DockReport, DockReportPhoto } from '@/lib/reports/dockReport';
 import PhotoGallery, { type GalleryGroup } from '@/components/reports/PhotoGallery';
 import AutoRefresh from '@/components/reports/AutoRefresh';
+import CollapsingHeader, { ScrollTopButton, SectionNav } from '@/components/reports/CollapsingHeader';
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ id, title, children }: { id?: string; title: string; children: React.ReactNode }) {
   return (
-    <section className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-3">
+    <section id={id} className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-3 scroll-mt-28">
       <h2 className="font-bold text-sm mb-3">{title}</h2>
       {children}
     </section>
@@ -42,6 +43,21 @@ export default function DockReportView({ r }: { r: DockReport }) {
 
   return (
     <>
+      <CollapsingHeader compact={(
+        <>
+          <div className="flex items-center justify-between gap-2">
+            <ScrollTopButton className="flex-1">
+              <span className="block text-[10px] font-bold uppercase tracking-wide text-gray-500 leading-none">Evidence {r.activity === 'BONGKAR' ? 'Bongkar' : 'Muat'} · Dock</span>
+              <span className="block font-extrabold text-sm leading-tight truncate">{r.vehicle}</span>
+            </ScrollTopButton>
+            <span className={`flex-none px-2 py-0.5 rounded-md text-[11px] font-extrabold ${DOCK_STATUS_BADGE_CLS[r.status]}`}>{r.stageLabel}</span>
+          </div>
+          <div className="text-[11px] text-gray-600 truncate tabular-nums mt-0.5">
+            {[place, `📷 ${r.photoCount}`, r.lastUpdated ? `upd ${fmtDateTime(r.lastUpdated)}` : ''].filter(Boolean).join(' · ')}
+          </div>
+          <SectionNav items={[['timeline', 'Timeline'], ['foto', `Foto (${r.photoCount})`]]} />
+        </>
+      )} full={(
       <header className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-3">
         <div className="flex items-start justify-between gap-3 mb-3">
           <div>
@@ -72,8 +88,9 @@ export default function DockReportView({ r }: { r: DockReport }) {
           <AutoRefresh seconds={PUBLIC_REFRESH_SECONDS} />
         </div>
       </header>
+      )} />
 
-      <Section title={`Timeline · foto gate wajib ${r.gateDone}/${r.gateRequired}`}>
+      <Section id="timeline" title={`Timeline · foto gate wajib ${r.gateDone}/${r.gateRequired}`}>
         <ol className="relative border-l-2 border-gray-200 ml-2">
           {r.timeline.map(t => (
             <li key={t.key} className="ml-4 pb-3 last:pb-0">
@@ -88,7 +105,7 @@ export default function DockReportView({ r }: { r: DockReport }) {
         </ol>
       </Section>
 
-      <Section title={`Foto Evidence (${r.photoCount})`}>
+      <Section id="foto" title={`Foto Evidence (${r.photoCount})`}>
         <PhotoGallery groups={groups(r)} />
       </Section>
 

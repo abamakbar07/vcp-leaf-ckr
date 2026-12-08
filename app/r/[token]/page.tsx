@@ -16,6 +16,7 @@ import { loadDockReport, type DockReport } from '@/lib/reports/dockReport';
 import PhotoGallery, { type GalleryGroup } from '@/components/reports/PhotoGallery';
 import DockReportView from '@/components/reports/DockReportView';
 import AutoRefresh from '@/components/reports/AutoRefresh';
+import CollapsingHeader, { ScrollTopButton, SectionNav } from '@/components/reports/CollapsingHeader';
 
 const BOT_UA = /bot|crawler|spider|preview|WhatsApp|facebookexternalhit|TelegramBot|Slackbot|Discordbot/i;
 
@@ -89,13 +90,13 @@ async function ReportContent({ token }: { token: string }) {
 
   return (
     <>
-      <Header r={r} />
-      <Section title="Progres">
+      <CollapsingHeader full={<Header r={r} />} compact={<CompactHeader r={r} />} />
+      <Section id="progres" title="Progres">
         <ProgressBlock p={r.progress} />
         {r.kind === 'dispatch' && <PoList r={r} />}
         {r.kind === 'order' && <div className="mt-3 pt-3 border-t border-gray-100"><PreloadLine p={r.preload} /></div>}
       </Section>
-      <Section title="Timeline">
+      <Section id="timeline" title="Timeline">
         <ol className="relative border-l-2 border-gray-200 ml-2">
           {r.timeline.map(t => (
             <li key={t.key} className="ml-4 pb-3 last:pb-0">
@@ -109,7 +110,7 @@ async function ReportContent({ token }: { token: string }) {
           ))}
         </ol>
       </Section>
-      <Section title={`Foto Evidence (${r.photoCount})`}>
+      <Section id="foto" title={`Foto Evidence (${r.photoCount})`}>
         <PhotoGallery groups={galleryGroups(r)} />
       </Section>
       <footer className="text-center text-[11px] text-gray-400 py-4">
@@ -145,9 +146,33 @@ function Header({ r }: { r: EvidenceReport }) {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function CompactHeader({ r }: { r: EvidenceReport }) {
+  const title = r.kind === 'order' ? `PO ${r.po}` : r.vehicle || r.ritLabel || 'Armada';
+  const info = [
+    `ETA ${fmtEta(r.eta)}`,
+    r.kind === 'order' ? r.vehicle : r.kind === 'dispatch' ? `${r.orders.length} PO` : '',
+    r.container,
+    `📷 ${r.photoCount}`,
+    r.lastUpdated ? `upd ${fmtDateTime(r.lastUpdated)}` : '',
+  ].filter(Boolean).join(' · ');
   return (
-    <section className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-3">
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <ScrollTopButton className="flex-1">
+          <span className="block text-[10px] font-bold uppercase tracking-wide text-gray-500 leading-none">{r.kind === 'order' ? 'Evidence Pengiriman' : 'Evidence Armada'}</span>
+          <span className="block font-extrabold text-sm leading-tight truncate">{title}</span>
+        </ScrollTopButton>
+        <span className={`flex-none px-2 py-0.5 rounded-md text-[11px] font-extrabold ${STAGE_BADGE_CLS[r.stage]}`}>{r.stageLabel}</span>
+      </div>
+      <div className="text-[11px] text-gray-600 truncate tabular-nums mt-0.5">{info}</div>
+      <SectionNav items={[['progres', 'Progres'], ['timeline', 'Timeline'], ['foto', `Foto (${r.photoCount})`]]} />
+    </>
+  );
+}
+
+function Section({ id, title, children }: { id?: string; title: string; children: React.ReactNode }) {
+  return (
+    <section id={id} className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-3 scroll-mt-28">
       <h2 className="font-bold text-sm mb-3">{title}</h2>
       {children}
     </section>
