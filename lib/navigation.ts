@@ -58,7 +58,7 @@ export function isNavActive(pathname: string, href: string): boolean {
  */
 export type ShellMode = 'full' | 'compact' | 'none';
 
-const NO_SHELL_PREFIXES = ['/r/', '/dock/register'];
+const NO_SHELL_PREFIXES = ['/r/', '/dock/register', '/dock/e/'];
 const COMPACT_SHELL: Record<string, string> = { '/scanner': 'RF Scanner' };
 
 export function shellModeFor(pathname: string): ShellMode {

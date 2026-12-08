@@ -50,29 +50,33 @@ export const DOCK_ACTIONS = {
 } as const satisfies Record<string, { to: DockStatus; from: readonly DockStatus[]; label: string }>;
 export type DockAction = keyof typeof DOCK_ACTIONS;
 
-export interface PhotoCategory { key: string; label: string; required?: boolean; containerOnly?: boolean }
+export interface PhotoCategory {
+  key: string; label: string; required?: boolean; containerOnly?: boolean;
+  /** petunjuk singkat untuk driver di halaman link evidence */
+  hint?: string;
+}
 
 /** Evidence gate oleh Security. containerOnly = hanya wajib kalau armada membawa kontainer (no. kontainer diisi). */
 export const GATE_PHOTOS: PhotoCategory[] = [
-  { key: 'SURAT_JALAN', label: 'Surat Jalan', required: true },
-  { key: 'SIM', label: 'SIM Driver', required: true },
-  { key: 'KIR', label: 'KIR Kendaraan', required: true },
-  { key: 'VEHICLE_FRONT', label: 'Kendaraan (depan)', required: true },
-  { key: 'VEHICLE_SIDE', label: 'Kendaraan (samping)', required: true },
-  { key: 'WHEEL_CHOCK', label: 'Ban sudah terganjal', required: true },
-  { key: 'KEY_REMOVED', label: 'Kunci kontak tercabut', required: true },
-  { key: 'CONTAINER_NO', label: 'Nomor kontainer', required: true, containerOnly: true },
-  { key: 'SEAL_NO', label: 'Nomor seal', required: true, containerOnly: true },
+  { key: 'SURAT_JALAN', label: 'Surat Jalan', required: true, hint: 'Foto lembar surat jalan, pastikan nomor & tulisan terbaca.' },
+  { key: 'SIM', label: 'SIM Driver', required: true, hint: 'Foto SIM driver, nama & foto wajah terlihat jelas.' },
+  { key: 'KIR', label: 'KIR Kendaraan', required: true, hint: 'Foto kartu / buku KIR kendaraan.' },
+  { key: 'VEHICLE_FRONT', label: 'Kendaraan (depan)', required: true, hint: 'Foto kendaraan dari depan, plat nomor terlihat.' },
+  { key: 'VEHICLE_SIDE', label: 'Kendaraan (samping)', required: true, hint: 'Foto kendaraan dari samping, seluruh badan masuk.' },
+  { key: 'WHEEL_CHOCK', label: 'Ban sudah terganjal', required: true, hint: 'Foto ban yang sudah dipasang ganjal.' },
+  { key: 'KEY_REMOVED', label: 'Kunci kontak tercabut', required: true, hint: 'Foto kunci kontak di tangan / sudah dicabut.' },
+  { key: 'CONTAINER_NO', label: 'Nomor kontainer', required: true, containerOnly: true, hint: 'Foto nomor kontainer di pintu kontainer.' },
+  { key: 'SEAL_NO', label: 'Nomor seal', required: true, containerOnly: true, hint: 'Foto seal kontainer, nomor seal terbaca.' },
 ];
 
 /** Foto proses bongkar/muat (Security / Checker) */
 export const PROCESS_PHOTOS: PhotoCategory[] = [
-  { key: 'CONTAINER_BEFORE', label: 'Kontainer sebelum bongkar/muat' },
-  { key: 'LOAD_QUARTER', label: 'Muatan 1/4' },
-  { key: 'LOAD_HALF', label: 'Muatan 1/2' },
-  { key: 'LOAD_FULL', label: 'Muatan full' },
-  { key: 'CONTAINER_AFTER', label: 'Kontainer sesudah bongkar/muat' },
-  { key: 'OTHER', label: 'Lainnya' },
+  { key: 'CONTAINER_BEFORE', label: 'Kontainer sebelum bongkar/muat', hint: 'Kondisi kontainer / bak sebelum mulai.' },
+  { key: 'LOAD_QUARTER', label: 'Muatan 1/4', hint: 'Muatan sekitar seperempat.' },
+  { key: 'LOAD_HALF', label: 'Muatan 1/2', hint: 'Muatan sekitar setengah.' },
+  { key: 'LOAD_FULL', label: 'Muatan full', hint: 'Muatan penuh / selesai.' },
+  { key: 'CONTAINER_AFTER', label: 'Kontainer sesudah bongkar/muat', hint: 'Kondisi kontainer / bak setelah selesai.' },
+  { key: 'OTHER', label: 'Lainnya', hint: 'Foto lain yang perlu dilaporkan.' },
 ];
 
 export const ALL_PHOTO_CATEGORIES = [...GATE_PHOTOS, ...PROCESS_PHOTOS];
@@ -94,6 +98,15 @@ export const DOCK_MATCH_WINDOW_DAYS = 2;
 
 /** Batas registrasi publik per IP (best-effort, in-memory) */
 export const REGISTER_RATE_LIMIT = { max: 5, windowMs: 10 * 60 * 1000 };
+
+/** Link evidence driver: halaman publik /dock/e/<token>. Upload ditolak setelah status ini. */
+export const DRIVER_LINK_PATH = '/dock/e/';
+export const DRIVER_LINK_CLOSED: DockStatus[] = ['DEPARTED', 'CANCELLED'];
+/** Batas upload foto lewat link driver per token (best-effort, in-memory) */
+export const DRIVER_UPLOAD_RATE_LIMIT = { max: 60, windowMs: 10 * 60 * 1000 };
+export const DRIVER_UPLOAD_MAX_BYTES = 4 * 1024 * 1024;
+
+export type PhotoSource = 'STAFF' | 'DRIVER';
 
 export const DOCK_PHOTO_FOLDER = (arrivalId: number) => `dock/${arrivalId}`;
 
