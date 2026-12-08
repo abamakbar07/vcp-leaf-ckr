@@ -6,6 +6,7 @@ import { fetchByPo, fetchPaged, whOf } from '@/lib/db';
 import { deriveStage, type Stage } from '@/lib/stage';
 import { DEFAULT_STD_NET } from '@/lib/sku';
 import { PRELOAD_TABLE, monitorProgress } from '@/lib/preloadMonitoring';
+import { DISPATCH_PHOTO_TABLE, dispatchPhotoLabel } from '@/lib/dispatchPhotos';
 
 export const ORDER_COLUMNS = 'po_number, arrival_time, arrival_date, wh_id, blend_code, dispatch_id';
 
@@ -14,7 +15,7 @@ export interface OrderRef {
   wh_id: string | null; blend_code: string | null; dispatch_id: number | null;
 }
 
-export type PhotoStage = 'MONITORING' | 'PRELOAD' | 'TRAP_BEFORE' | 'TRAP_AFTER';
+export type PhotoStage = 'MONITORING' | 'PRELOAD' | 'TRAP_BEFORE' | 'CONTAINER_BEFORE' | 'TRAP_AFTER' | 'CONTAINER_AFTER' | 'DOCUMENT';
 
 export interface EvidencePhoto {
   url: string;
@@ -25,7 +26,7 @@ export interface EvidencePhoto {
 }
 
 export interface DispatchInfo {
-  id: number; ritNumber: string; vehicle: string; etaTime: string | null;
+  id: number; ritNumber: string; vehicle: string; container: string; etaTime: string | null;
   createdAt: string | null; photos: EvidencePhoto[];
 }
 
@@ -90,7 +91,7 @@ export function dispatchInfoOf(s: any): DispatchInfo {
     .filter(([col]) => !!s[col])
     .map(([col, label, stage]) => ({ url: s[col], label, stage, takenAt: photoTimeFromUrl(s[col]) }));
   return {
-    id: Number(s.id), ritNumber: s.rit_number || '', vehicle: s.vehicle_number || '', etaTime: s.eta_time || null,
+    id: Number(s.id), ritNumber: s.rit_number || '', vehicle: s.vehicle_number || '', container: s.container_number || '', etaTime: s.eta_time || null,
     createdAt: s.created_at ? new Date(s.created_at).toISOString() : null, photos,
   };
 }
@@ -112,7 +113,33 @@ export async function loadDispatchSessions(db: SupabaseClient, ids: number[]): P
     if (error) throw error;
     (data || []).forEach((s: any) => out.set(Number(s.id), dispatchInfoOf(s)));
   }
+  for (const p of await fetchDispatchExtras(db, Array.from(out.keys()))) {
+    const d = out.get(Number(p.dispatch_id));
+    if (!d) continue;
+    const stage: PhotoStage = p.category === 'CONTAINER_BEFORE' ? 'CONTAINER_BEFORE' : p.category === 'CONTAINER_AFTER' ? 'CONTAINER_AFTER' : 'DOCUMENT';
+    d.photos.push({
+      url: p.url, stage,
+      label: p.note ? `${dispatchPhotoLabel(p.category)} · ${p.note}` : dispatchPhotoLabel(p.category),
+      takenAt: photoTimeFromUrl(p.url) || (p.created_at ? new Date(p.created_at).toISOString() : null),
+    });
+  }
+  out.forEach(d => { d.photos = sortPhotos(d.photos); });
   return out;
+}
+
+/** Foto tambahan armada. Tabel belum ada (migration 20261208_dispatch_photos_container belum jalan) -> kosong. */
+async function fetchDispatchExtras(db: SupabaseClient, ids: number[]): Promise<any[]> {
+  const rows: any[] = [];
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await db.from(DISPATCH_PHOTO_TABLE).select('dispatch_id, category, note, url, created_at')
+      .in('dispatch_id', ids.slice(i, i + 200)).order('created_at');
+    if (error) {
+      if (error.code === '42P01' || error.code === 'PGRST205') return [];
+      throw error;
+    }
+    rows.push(...(data || []));
+  }
+  return rows;
 }
 
 /** Hitung ringkasan semua order yang diberikan (1 baris per PO+RIT, urutan sama dengan input). */
@@ -236,7 +263,9 @@ async function fetchPreloads(db: SupabaseClient, poList: string[]): Promise<any[
   }
 }
 
-const STAGE_RANK: Record<PhotoStage, number> = { MONITORING: 0, PRELOAD: 1, TRAP_BEFORE: 2, TRAP_AFTER: 3 };
+const STAGE_RANK: Record<PhotoStage, number> = {
+  MONITORING: 0, PRELOAD: 1, TRAP_BEFORE: 2, CONTAINER_BEFORE: 3, TRAP_AFTER: 4, CONTAINER_AFTER: 5, DOCUMENT: 6,
+};
 export const sortPhotos = (list: EvidencePhoto[]) =>
   [...list].sort((a, b) => STAGE_RANK[a.stage] - STAGE_RANK[b.stage] || String(a.takenAt || '').localeCompare(String(b.takenAt || '')));
 

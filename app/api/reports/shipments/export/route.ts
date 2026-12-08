@@ -23,6 +23,7 @@ const COLUMNS: Partial<ExcelJS.Column>[] = [
   { header: 'ETA / RIT', key: 'eta', width: 9 },
   { header: 'RIT Armada', key: 'ritLabel', width: 12 },
   { header: 'No. Polisi', key: 'vehicle', width: 14 },
+  { header: 'No. Container', key: 'container', width: 15 },
   { header: 'Status', key: 'status', width: 15 },
   { header: 'Grouping', key: 'groupingAt', width: 17 },
   { header: 'QC', key: 'qcAt', width: 17 },
@@ -124,7 +125,7 @@ export async function GET(request: Request) {
         const dTok = r.dispatchId ? tokens.dispatches.get(String(r.dispatchId)) : undefined;
         const row = ws.addRow({
           date: ymdDate(r.date), po: r.po, wh: r.wh, blend: r.blend, eta: fmtEta(r.arrivalTime),
-          ritLabel: d?.ritNumber || '', vehicle: d?.vehicle || '', status: STAGE_LABEL[r.stage],
+          ritLabel: d?.ritNumber || '', vehicle: d?.vehicle || '', container: d?.container || '', status: STAGE_LABEL[r.stage],
           groupingAt: wibDate(r.groupingAt), qcAt: wibDate(r.qcAt),
           firstScanAt: wibDate(r.firstScanAt), lastScanAt: wibDate(r.lastScanAt),
           firstLoadedAt: wibDate(r.firstLoadedAt), lastLoadedAt: wibDate(r.lastLoadedAt),

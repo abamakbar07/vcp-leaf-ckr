@@ -1,8 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Monitoring kain mori sebelum loading (per PO + RIT). Tabel hanya bisa diakses service role.
-// GET  /api/scanner/preload-monitoring?rit=<arrival_time>&po=<po>[&po=<po>...]  -> { rows }
-// POST /api/scanner/preload-monitoring  { po, rit, wh_id, total_box, serrico_trap_qty, beetle_found, nomor_kain_mori?, photos?: { kolom: url } }
+// GET  /api/scanner/preload-monitoring?rit=<arrival_time>&po=<po>[&po=<po>...]  -> { rows, stagingMori: { [po]: nomor } }
+// POST /api/scanner/preload-monitoring  { po, rit, wh_id, total_box, serrico_trap_qty, beetle_found, photos?: { kolom: url } }
 //      Simpan bertahap: baris PO+RIT yang sama di-update, foto lama tetap kalau tidak diganti. PIC = user login.
+//      Nomor kain mori TIDAK diinput di sini: selalu diambil dari monitoring staging (awal) PO+RIT yang sama.
 import { NextResponse } from 'next/server';
 import { requireApiAuth } from '@/lib/auth/session';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
@@ -12,6 +13,14 @@ import { PRELOAD_PHOTO_FOLDER, PRELOAD_TABLE } from '@/lib/preloadMonitoring';
 const BUCKET = 'staging-evidence';
 const PHOTO_COLS = ['photo_serrico_out_url', 'photo_serrico_in_url', 'photo_mori_url'] as const;
 const MAX_PO = 100;
+const STAGING_TABLE = 'vcp-op-staging_monitoring_logs';
+
+/** Nomor kain mori dari monitoring staging (nilai terisi terakhir kalau ada beberapa baris lama) */
+async function stagingKainMori(po: string, rit: string): Promise<string> {
+  const { data, error } = await supabaseAdmin.from(STAGING_TABLE).select('nomor_kain_mori').eq('po_number', po).eq('arrival_time', rit);
+  if (error) throw error;
+  return ((data || []) as any[]).map(r => String(r.nomor_kain_mori || '').trim()).filter(Boolean).pop() || '';
+}
 
 /** URL harus file publik bucket evidence di folder pre-loading PO ini (cegah URL sembarang masuk report publik) */
 function validUrl(url: string, po: string): boolean {
@@ -34,9 +43,15 @@ export async function GET(request: Request) {
   if (!rit || pos.length === 0) return NextResponse.json({ error: 'Parameter rit dan po wajib diisi.' }, { status: 400 });
   if (pos.length > MAX_PO) return NextResponse.json({ error: `Maksimal ${MAX_PO} PO per permintaan.` }, { status: 400 });
 
-  const { data, error } = await supabaseAdmin.from(PRELOAD_TABLE).select('*').eq('arrival_time', rit).in('po_number', pos);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ rows: data || [] });
+  const [pre, stg] = await Promise.all([
+    supabaseAdmin.from(PRELOAD_TABLE).select('*').eq('arrival_time', rit).in('po_number', pos),
+    supabaseAdmin.from(STAGING_TABLE).select('po_number, nomor_kain_mori').eq('arrival_time', rit).in('po_number', pos),
+  ]);
+  if (pre.error) return NextResponse.json({ error: pre.error.message }, { status: 500 });
+  if (stg.error) return NextResponse.json({ error: stg.error.message }, { status: 500 });
+  const stagingMori: Record<string, string> = {};
+  (stg.data || []).forEach((r: any) => { if (r.nomor_kain_mori) stagingMori[r.po_number] = r.nomor_kain_mori; });
+  return NextResponse.json({ rows: pre.data || [], stagingMori });
 }
 
 export async function POST(request: Request) {
@@ -53,7 +68,6 @@ export async function POST(request: Request) {
   const beetle = body?.beetle_found === undefined || body?.beetle_found === '' ? 0 : Number(body.beetle_found);
   if (!Number.isInteger(beetle) || beetle < 0) return NextResponse.json({ error: 'Temuan beetle harus berupa angka bulat ≥ 0.' }, { status: 400 });
   const totalBox = Number(body?.total_box);
-  const kainMori = String(body?.nomor_kain_mori ?? '').trim().slice(0, 100);
 
   const photos: Record<string, string> = {};
   for (const col of PHOTO_COLS) {
@@ -62,7 +76,6 @@ export async function POST(request: Request) {
     if (typeof url !== 'string' || !validUrl(url, po)) return NextResponse.json({ error: 'URL foto tidak valid.' }, { status: 400 });
     photos[col] = url;
   }
-  if (photos.photo_mori_url && !kainMori) return NextResponse.json({ error: 'Isi Nomor Kain Mori sebelum simpan foto kain mori.' }, { status: 400 });
 
   // PO + RIT harus ada di master order
   const { data: order, error: oErr } = await supabaseAdmin.from('vcp-op-orders').select('wh_id')
@@ -74,6 +87,12 @@ export async function POST(request: Request) {
     .eq('po_number', po).eq('arrival_time', rit).maybeSingle();
   if (eErr) return NextResponse.json({ error: eErr.message }, { status: 500 });
 
+  let kainMori = '';
+  try { kainMori = await stagingKainMori(po, rit); } catch (e: any) { return NextResponse.json({ error: e.message }, { status: 500 }); }
+  if (photos.photo_mori_url && !kainMori) {
+    return NextResponse.json({ error: 'Nomor kain mori belum ada di monitoring staging PO ini. Isi dulu di tab Monitoring.' }, { status: 400 });
+  }
+
   const pic = auth.user.full_name || auth.user.user_id;
   const row: Record<string, any> = {
     po_number: po, arrival_time: rit,
@@ -81,7 +100,7 @@ export async function POST(request: Request) {
     total_box: Number.isInteger(totalBox) && totalBox >= 0 ? totalBox : (existing as any)?.total_box ?? null,
     serrico_trap_qty: qty,
     beetle_found: beetle,
-    nomor_kain_mori: kainMori || (existing as any)?.nomor_kain_mori || null,
+    nomor_kain_mori: kainMori || null,
     inspected_by: mergeNames((existing as any)?.inspected_by, pic),
     updated_at: new Date().toISOString(),
     ...photos,

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { uploadPhoto } from '@/lib/storage';
+import { fetchDefaultKainMori } from '@/lib/kainMori';
 import Modal from './Modal';
 import { MonitorPhotoField, StepBadge } from './MonitorFields';
 import { Notify } from './types';
@@ -35,6 +36,7 @@ export default function MonitoringModal({ po, rit, whId, totalTargetCT, checkerN
   const [kainMori, setKainMori] = useState('');
   const [photos, setPhotos] = useState<Record<PhotoKey, File | null>>({ photo_serrico_out_url: null, photo_serrico_in_url: null, photo_mori_url: null });
   const [busy, setBusy] = useState(false);
+  const [defaultMori, setDefaultMori] = useState<string | null>(null);
 
   // Saran default: 1 serrico trap per 20 CT (dibulatkan ke atas); user bisa ubah manual
   const defaultSerricoQty = Math.ceil(totalTargetCT / 20);
@@ -61,6 +63,14 @@ export default function MonitoringModal({ po, rit, whId, totalTargetCT, checkerN
         }
         setLoading(false);
       });
+    // Nomor kain mori default KM-<WH>-<urutan PO hari itu>; dipakai kalau belum ada nomor tersimpan
+    fetchDefaultKainMori(po, rit)
+      .then(km => {
+        if (!alive || !km) return;
+        setDefaultMori(km);
+        setKainMori(cur => cur || km);
+      })
+      .catch(() => undefined);
     return () => { alive = false; };
   }, [po, rit, notify]);
 
@@ -159,8 +169,12 @@ export default function MonitoringModal({ po, rit, whId, totalTargetCT, checkerN
             </div>
             <div className="mb-3">
               <label className="block text-xs font-bold text-gray-500 mb-1">Nomor Kain Mori:</label>
-              <input type="text" value={kainMori} onChange={e => setKainMori(e.target.value)} placeholder="Contoh: KM-0812"
-                className="w-full min-h-12 border-2 border-gray-300 rounded-lg px-3 font-semibold" />
+              <input type="text" value={kainMori} onChange={e => setKainMori(e.target.value.toUpperCase())} placeholder={defaultMori || 'Contoh: KM-HMS-04'}
+                className="w-full min-h-12 border-2 border-gray-300 rounded-lg px-3 font-semibold uppercase" />
+              <span className="block text-[10px] text-gray-400 mt-0.5">
+                {defaultMori ? <>Default: <strong>{defaultMori}</strong> (KM-WH-urutan PO hari ini). </> : null}
+                Nomor ini dipakai lagi di monitoring sebelum loading.
+              </span>
             </div>
             {photoField('photo_mori_url', '📷 Foto Material + Kain Mori')}
           </div>

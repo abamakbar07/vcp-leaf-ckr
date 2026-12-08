@@ -19,6 +19,7 @@ interface Props {
   whId: string;
   totalBox: number;          // jumlah box staging PO ini (dari scan picking)
   existing: PreloadRow | null;
+  stagingMori: string | null; // nomor kain mori dari monitoring staging (awal); tidak diinput ulang di sini
   checkerName: string;
   notify: Notify;
   onClose: () => void;
@@ -31,11 +32,11 @@ const PREFIX: Record<MonitorPhotoKey, string> = { photo_serrico_out_url: 'serric
 //  1. Cek serrico trap PO (foto luar/dalam) + jumlah temuan beetle
 //  2. Kain mori penutup (nomor + foto)
 // Disimpan lewat API (tabel vcp-op-preload_monitoring_logs), PIC otomatis dari user login.
-export default function PreloadMonitoringModal({ po, rit, whId, totalBox, existing, checkerName, notify, onClose, onSaved }: Props) {
+export default function PreloadMonitoringModal({ po, rit, whId, totalBox, existing, stagingMori, checkerName, notify, onClose, onSaved }: Props) {
   const defaultSerricoQty = Math.ceil(totalBox / 20);
   const [serricoInput, setSerricoInput] = useState(String(existing?.serrico_trap_qty ?? defaultSerricoQty));
   const [beetleInput, setBeetleInput] = useState(String(existing?.beetle_found ?? 0));
-  const [kainMori, setKainMori] = useState(existing?.nomor_kain_mori || '');
+  const kainMori = stagingMori || existing?.nomor_kain_mori || '';
   const [photos, setPhotos] = useState<Record<MonitorPhotoKey, File | null>>({ photo_serrico_out_url: null, photo_serrico_in_url: null, photo_mori_url: null });
   const [busy, setBusy] = useState(false);
 
@@ -48,14 +49,14 @@ export default function PreloadMonitoringModal({ po, rit, whId, totalBox, existi
   const submit = async () => {
     const newPhotos = MONITOR_PHOTO_KEYS.filter(k => photos[k]);
     const changed = !existing || newPhotos.length > 0
-      || kainMori.trim() !== (existing.nomor_kain_mori || '')
+      || (!!stagingMori && stagingMori !== (existing.nomor_kain_mori || ''))
       || serricoInput.trim() !== String(existing.serrico_trap_qty ?? '')
       || beetleInput.trim() !== String(existing.beetle_found ?? 0);
     if (!changed) return notify('⚠️ Belum ada foto / data baru untuk disimpan.', 'warning');
     const qty = Number(serricoInput);
     if (serricoInput.trim() === '' || !Number.isInteger(qty) || qty < 0) return notify('❌ Serrico Qty harus berupa angka bulat ≥ 0!', 'error');
     if (beetleInput.trim() === '' || !Number.isInteger(beetle) || beetle < 0) return notify('❌ Temuan beetle harus berupa angka bulat ≥ 0!', 'error');
-    if (photos.photo_mori_url && !kainMori.trim()) return notify('❌ Isi Nomor Kain Mori sebelum simpan foto kain mori!', 'error');
+    if (photos.photo_mori_url && !stagingMori) return notify('❌ Nomor kain mori belum ada di monitoring staging PO ini. Isi dulu di tab Monitoring.', 'error');
 
     setBusy(true);
     try {
@@ -68,7 +69,7 @@ export default function PreloadMonitoringModal({ po, rit, whId, totalBox, existi
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           po, rit, wh_id: whId, total_box: totalBox, serrico_trap_qty: qty, beetle_found: beetle,
-          nomor_kain_mori: kainMori.trim(), photos: urls,
+          photos: urls,
         }),
       });
       const j = await res.json().catch(() => ({}));
@@ -132,8 +133,11 @@ export default function PreloadMonitoringModal({ po, rit, whId, totalBox, existi
           <StepBadge done={moriDone} />
         </div>
         <div className="mb-3">
-          <label className="block text-xs font-bold text-gray-500 mb-1">Nomor Kain Mori:</label>
-          <input type="text" value={kainMori} onChange={e => setKainMori(e.target.value)} placeholder="Contoh: KM-0812" className={inputCls} />
+          <label className="block text-xs font-bold text-gray-500 mb-1">Nomor Kain Mori (dari monitoring staging):</label>
+          <div className={`w-full min-h-12 flex items-center rounded-lg px-3 font-semibold border-2 ${
+            kainMori ? 'border-gray-200 bg-gray-100' : 'border-red-300 bg-red-50 text-red-700 text-xs'}`}>
+            {kainMori || 'Belum ada. Isi nomor kain mori di tab Monitoring (monitoring staging) dulu.'}
+          </div>
         </div>
         {field('photo_mori_url', '📷 Foto Material + Kain Mori')}
       </div>
