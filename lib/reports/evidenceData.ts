@@ -13,7 +13,7 @@ export interface TimelineItem { key: string; label: string; done: boolean; at: s
 export interface Progress { target: number; scanned: number; loaded: number; boxes: number; loadedBoxes: number }
 
 interface ReportBase {
-  date: string; eta: string; wh: string; ritLabel: string; vehicle: string;
+  date: string; eta: string; wh: string; ritLabel: string; vehicle: string; container: string;
   stage: Stage; stageLabel: string; timeline: TimelineItem[]; photos: EvidencePhoto[]; photoCount: number;
   lastUpdated: string | null; eligible: boolean;
 }
@@ -51,6 +51,10 @@ function buildTimeline(rows: ShipmentRow[], dispatch: DispatchInfo | null): Time
   const monPhotos = rows.flatMap(r => r.monitoringPhotos);
   const before = dispatch?.photos.filter(x => x.stage === 'TRAP_BEFORE') || [];
   const after = dispatch?.photos.filter(x => x.stage === 'TRAP_AFTER') || [];
+  const contBefore = dispatch?.photos.filter(x => x.stage === 'CONTAINER_BEFORE').length || 0;
+  const contAfter = dispatch?.photos.filter(x => x.stage === 'CONTAINER_AFTER').length || 0;
+  const docs = dispatch?.photos.filter(x => x.stage === 'DOCUMENT') || [];
+  const plus = (n: number) => (n > 0 ? ` + ${n} foto container` : '');
   const allLoaded = n > 0 && all(r => r.stage === 'LOADED');
   const preDone = count(r => !!r.preload?.complete);
   const beetle = rows.reduce((s, r) => s + (r.preload?.beetle || 0), 0);
@@ -70,10 +74,11 @@ function buildTimeline(rows: ShipmentRow[], dispatch: DispatchInfo | null): Time
       detail: [n > 1 ? `${preDone}/${n} PO lengkap` : preChecked && !preDone ? 'Sebagian' : undefined,
         preChecked ? `temuan beetle ${beetle}` : 'Belum dicek'].filter(Boolean).join(' · '),
     },
-    { key: 'trap_before', label: 'Foto trap armada (sebelum muat)', done: before.length > 0, at: earliest(before.map(x => x.takenAt)), detail: dispatch ? `${before.length}/2 foto` : 'Armada belum dicatat' },
+    { key: 'trap_before', label: 'Foto trap armada (sebelum muat)', done: before.length > 0, at: earliest(before.map(x => x.takenAt)), detail: dispatch ? `${before.length}/2 foto${plus(contBefore)}` : 'Armada belum dicatat' },
     { key: 'load_start', label: 'Mulai muat ke truk', done: p.loadedBoxes > 0, at: earliest(rows.map(r => r.firstLoadedAt)), detail: `${p.loadedBoxes} / ${p.boxes} box` },
     { key: 'load_done', label: 'Selesai muat', done: allLoaded, at: allLoaded ? latest(rows.map(r => r.lastLoadedAt)) : null, detail: `${p.loaded} / ${p.target} CT` },
-    { key: 'trap_after', label: 'Foto trap armada (setelah muat)', done: after.length > 0, at: latest(after.map(x => x.takenAt)), detail: dispatch ? `${after.length}/2 foto` : undefined },
+    { key: 'trap_after', label: 'Foto trap armada (setelah muat)', done: after.length > 0, at: latest(after.map(x => x.takenAt)), detail: dispatch ? `${after.length}/2 foto${plus(contAfter)}` : undefined },
+    ...(docs.length > 0 ? [{ key: 'documents', label: 'Surat jalan & evidence lain', done: true, at: latest(docs.map(x => x.takenAt)), detail: `${docs.length} foto` }] : []),
   ];
 }
 
@@ -100,7 +105,7 @@ export async function loadOrderReport(po: string, arrivalTime: string): Promise<
 
   return {
     kind: 'order', po: row.po, blend: row.blend, preload: row.preload, date: row.date, eta: row.arrivalTime, wh: row.wh,
-    ritLabel: dispatch?.ritNumber || '', vehicle: dispatch?.vehicle || '', dispatchId: row.dispatchId,
+    ritLabel: dispatch?.ritNumber || '', vehicle: dispatch?.vehicle || '', container: dispatch?.container || '', dispatchId: row.dispatchId,
     stage: row.stage, stageLabel: STAGE_LABEL[row.stage], progress: progressOf([row]),
     timeline: buildTimeline([row], dispatch), photos, photoCount: photos.length,
     lastUpdated: lastUpdatedOf([row], dispatch, photos),
@@ -121,7 +126,7 @@ export async function loadDispatchReport(dispatchId: number): Promise<DispatchRe
   return {
     kind: 'dispatch', dispatchId,
     date: rows[0]?.date || '', eta: dispatch.etaTime || rows[0]?.arrivalTime || '', wh: rows[0]?.wh || '',
-    ritLabel: dispatch.ritNumber, vehicle: dispatch.vehicle,
+    ritLabel: dispatch.ritNumber, vehicle: dispatch.vehicle, container: dispatch.container,
     stage, stageLabel: STAGE_LABEL[stage], progress: progressOf(rows),
     orders: rows.map(r => ({ po: r.po, blend: r.blend, stage: r.stage, stageLabel: STAGE_LABEL[r.stage], progress: progressOf([r]), photos: sortPhotos([...r.monitoringPhotos, ...r.preloadPhotos]), preload: r.preload })),
     timeline: buildTimeline(rows, dispatch), photos, photoCount: photos.length,

@@ -34,6 +34,7 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
   const [dispatchTick, setDispatchTick] = useState(0); // naik setelah modal dispatch ditutup -> cek ulang status report
   const [poList, setPoList] = useState<string[]>([]);
   const [preload, setPreload] = useState<Record<string, PreloadRow>>({});
+  const [stagingMori, setStagingMori] = useState<Record<string, string>>({});
   const [preloadError, setPreloadError] = useState<string | null>(null);
   const [preloadPo, setPreloadPo] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -55,6 +56,7 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
       const map: Record<string, PreloadRow> = {};
       (j.rows || []).forEach((row: PreloadRow) => { map[row.po_number] = row; });
       setPreload(map);
+      setStagingMori(j.stagingMori || {});
     } catch (err: any) { setPreloadError(err.message); }
   }, []);
 
@@ -79,7 +81,7 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
     } catch (err: any) { notify(`❌ Error loading data: ${err.message}`, 'error'); }
   }, [allOrders, notify, loadPreload]);
 
-  const resetPreload = () => { setPoList([]); setPreload({}); setPreloadError(null); };
+  const resetPreload = () => { setPoList([]); setPreload({}); setStagingMori({}); setPreloadError(null); };
   const onWh = (v: string) => { setWh(v); setWeek(''); setDate(''); setRit(''); setLogs([]); setPanelOpen(false); resetPreload(); };
   const onWeek = (v: string) => { setWeek(v); setDate(''); setRit(''); setLogs([]); setPanelOpen(false); resetPreload(); };
   const onDate = (v: string) => { setDate(v); setRit(''); setLogs([]); setPanelOpen(false); resetPreload(); };
@@ -198,7 +200,7 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
                       <span className="min-w-0">
                         <span className="block font-bold text-sm">PO {po}</span>
                         <span className="block text-[11px] text-gray-500">
-                          {boxesOf(po)} box · serrico {st.serrico ? '✅' : '⬜'} · kain mori {st.mori ? '✅' : '⬜'}
+                          {boxesOf(po)} box · serrico {st.serrico ? '✅' : '⬜'} · kain mori {stagingMori[po] || '-'} {st.mori ? '✅' : '⬜'}
                           {row ? <> · beetle <strong className={beetle > 0 ? 'text-red-600' : ''}>{beetle}</strong></> : null}
                         </span>
                       </span>
@@ -255,6 +257,7 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
         <PreloadMonitoringModal
           po={preloadPo} rit={rit} whId={wh} totalBox={boxesOf(preloadPo)}
           existing={preload[preloadPo] || null}
+          stagingMori={stagingMori[preloadPo] || null}
           checkerName={checkerName} notify={notify}
           onClose={() => setPreloadPo(null)}
           onSaved={row => {

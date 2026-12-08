@@ -121,8 +121,8 @@ async function ReportContent({ token }: { token: string }) {
 
 function Header({ r }: { r: EvidenceReport }) {
   const rows: [string, string][] = r.kind === 'order'
-    ? [['No. PO', r.po], ['Tanggal', fmtDate(r.date)], ['ETA', fmtEta(r.eta)], ['Rit', r.ritLabel || fmtEta(r.eta)], ['Armada', r.vehicle || '-'], ['Tujuan', [r.wh, r.blend].filter(Boolean).join(' · ') || '-']]
-    : [['Armada', r.vehicle || '-'], ['Rit', r.ritLabel || fmtEta(r.eta)], ['Tanggal', fmtDate(r.date)], ['ETA', fmtEta(r.eta)], ['Gudang', r.wh || '-'], ['Jumlah PO', String(r.orders.length)]];
+    ? [['No. PO', r.po], ['Tanggal', fmtDate(r.date)], ['ETA', fmtEta(r.eta)], ['Rit', r.ritLabel || fmtEta(r.eta)], ['Armada', r.vehicle || '-'], ...(r.container ? [['Container', r.container] as [string, string]] : []), ['Tujuan', [r.wh, r.blend].filter(Boolean).join(' · ') || '-']]
+    : [['Armada', r.vehicle || '-'], ...(r.container ? [['Container', r.container] as [string, string]] : []), ['Rit', r.ritLabel || fmtEta(r.eta)], ['Tanggal', fmtDate(r.date)], ['ETA', fmtEta(r.eta)], ['Gudang', r.wh || '-'], ['Jumlah PO', String(r.orders.length)]];
   return (
     <header className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-3">
       <div className="flex items-start justify-between gap-3 mb-3">
@@ -212,8 +212,9 @@ function galleryGroups(r: EvidenceReport): GalleryGroup[] {
   return [
     { title: '1. Evidence staging (monitoring)', photos: by('MONITORING') },
     { title: '2. Monitoring kain mori sebelum muat (per PO)', photos: by('PRELOAD') },
-    { title: '3. Trap armada, sebelum muat', photos: by('TRAP_BEFORE') },
-    { title: '4. Trap armada, setelah muat', photos: by('TRAP_AFTER') },
+    { title: '3. Armada sebelum muat (trap & kondisi container)', photos: [...by('TRAP_BEFORE'), ...by('CONTAINER_BEFORE')] },
+    { title: '4. Armada setelah muat (trap & kondisi container)', photos: [...by('TRAP_AFTER'), ...by('CONTAINER_AFTER')] },
+    { title: '5. Surat jalan & evidence lainnya', photos: by('DOCUMENT') },
   ];
 }
 
