@@ -37,6 +37,10 @@ const COLUMNS: Partial<ExcelJS.Column>[] = [
   { header: 'Box Scan', key: 'boxes', width: 9 },
   { header: 'Box Muat', key: 'loadedBoxes', width: 9 },
   { header: 'Foto Monitoring', key: 'monPhotos', width: 10 },
+  { header: 'Pre-Loading', key: 'preloadStatus', width: 12 },
+  { header: 'Kain Mori Pre-Loading', key: 'preloadMori', width: 14 },
+  { header: 'Temuan Beetle', key: 'beetle', width: 9 },
+  { header: 'Foto Pre-Loading', key: 'preloadPhotos', width: 10 },
   { header: 'Foto Armada', key: 'trapPhotos', width: 10 },
   { header: 'Total Foto', key: 'totalPhotos', width: 10 },
   { header: 'Link Report PO', key: 'linkOrder', width: 18 },
@@ -105,10 +109,10 @@ export async function GET(request: Request) {
       const dispOf = (r: (typeof rows)[number]) => (r.dispatchId ? dispatchCache.get(r.dispatchId) || null : null);
 
       // Link hanya untuk baris yang sudah punya evidence (sama dengan syarat tombol Generate Report)
-      const eligibleOrders = picked.filter(r => r.monitoringPhotos.length + (dispOf(r)?.photos.length || 0) >= MIN_EVIDENCE_PHOTOS);
+      const eligibleOrders = picked.filter(r => r.monitoringPhotos.length + r.preloadPhotos.length + (dispOf(r)?.photos.length || 0) >= MIN_EVIDENCE_PHOTOS);
       const eligibleDispatch = Array.from(new Set(picked.filter(r => {
         const d = dispOf(r);
-        return d && (d.photos.length > 0 || r.monitoringPhotos.length > 0);
+        return d && (d.photos.length > 0 || r.monitoringPhotos.length > 0 || r.preloadPhotos.length > 0);
       }).map(r => r.dispatchId as number)));
       const tokens = await ensureLinksBulk(
         eligibleOrders.map(r => ({ po: r.po, arrivalTime: r.arrivalTime })), eligibleDispatch, auth.user.id,
@@ -127,7 +131,10 @@ export async function GET(request: Request) {
           dispatchAt: wibDate(d?.createdAt || null),
           target: r.target, scanned: r.scanned, loaded: r.loaded, boxes: r.boxes, loadedBoxes: r.loadedBoxes,
           monPhotos: r.monitoringPhotos.length, trapPhotos: d?.photos.length || 0,
-          totalPhotos: r.monitoringPhotos.length + (d?.photos.length || 0),
+          preloadStatus: r.preload ? (r.preload.complete ? 'Lengkap' : 'Sebagian') : 'Belum',
+          preloadMori: r.preload?.kainMori || '', beetle: r.preload ? r.preload.beetle : '',
+          preloadPhotos: r.preloadPhotos.length,
+          totalPhotos: r.monitoringPhotos.length + r.preloadPhotos.length + (d?.photos.length || 0),
           linkOrder: link(oTok ? reportUrl(oTok, request.url) : null, 'Belum ada evidence'),
           linkDispatch: link(dTok ? reportUrl(dTok, request.url) : null, d ? 'Belum ada evidence' : 'Armada belum dicatat'),
         });

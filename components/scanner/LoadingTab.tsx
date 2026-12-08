@@ -4,6 +4,8 @@ import { useCallback, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { parseHMSBarcode, getISOWeek } from '@/lib/utils';
 import DispatchModal from './DispatchModal';
+import PreloadMonitoringModal, { type PreloadRow } from './PreloadMonitoringModal';
+import { monitorProgress } from '@/lib/preloadMonitoring';
 import GenerateReportButton from '@/components/reports/GenerateReportButton';
 import { Notify, Order } from './types';
 
@@ -16,7 +18,7 @@ interface Props {
   onDone: () => void; // dipanggil setelah dispatch selesai (kembali ke tab Picking)
 }
 
-interface LoadLog { id: number; serial_number: string; is_loaded: boolean; net_weight_kg: number }
+interface LoadLog { id: number; po_number: string; serial_number: string; is_loaded: boolean; net_weight_kg: number }
 
 const whOf = (o: Order) => o.wh_id || 'WH01';
 const ritOf = (o: Order) => o.arrival_time || '-';
@@ -30,6 +32,10 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
   const [panelOpen, setPanelOpen] = useState(false);
   const [showDispatch, setShowDispatch] = useState(false);
   const [dispatchTick, setDispatchTick] = useState(0); // naik setelah modal dispatch ditutup -> cek ulang status report
+  const [poList, setPoList] = useState<string[]>([]);
+  const [preload, setPreload] = useState<Record<string, PreloadRow>>({});
+  const [preloadError, setPreloadError] = useState<string | null>(null);
+  const [preloadPo, setPreloadPo] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const busyRef = useRef(false);
 
@@ -38,6 +44,20 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
   const dates = Array.from(new Set(byWh.filter(o => getISOWeek(o.arrival_date) === week).map(o => o.arrival_date)));
   const rits = Array.from(new Set(byWh.filter(o => o.arrival_date === date).map(ritOf)));
 
+  // Monitoring kain mori sebelum loading (per PO dalam RIT ini) - lewat API karena tabelnya server-only
+  const loadPreload = useCallback(async (r: string, pos: string[]) => {
+    if (pos.length === 0) return;
+    try {
+      const q = new URLSearchParams([['rit', r], ...Array.from(new Set(pos)).map(p => ['po', p])]);
+      const res = await fetch(`/api/scanner/preload-monitoring?${q}`, { cache: 'no-store' });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
+      const map: Record<string, PreloadRow> = {};
+      (j.rows || []).forEach((row: PreloadRow) => { map[row.po_number] = row; });
+      setPreload(map);
+    } catch (err: any) { setPreloadError(err.message); }
+  }, []);
+
   const fetchLogs = useCallback(async (w: string, d: string, r: string) => {
     notify('⏳ Memuat data staging RIT...', 'warning', true);
     setPanelOpen(true);
@@ -45,22 +65,27 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
       const poList = allOrders
         .filter(o => whOf(o) === w && o.arrival_date === d && ritOf(o) === r)
         .map(o => o.po_number);
+      setPoList(Array.from(new Set(poList)).sort());
+      setPreload({});
+      setPreloadError(null);
+      loadPreload(r, poList);
       const { data, error } = await supabase.from('vcp-op-scan_logs')
-        .select('id, serial_number, is_loaded, net_weight_kg')
+        .select('id, po_number, serial_number, is_loaded, net_weight_kg')
         .eq('arrival_time', r)
         .in('po_number', poList);
       if (error) throw error;
       setLogs(data || []);
       setTimeout(() => inputRef.current?.focus(), 0);
     } catch (err: any) { notify(`❌ Error loading data: ${err.message}`, 'error'); }
-  }, [allOrders, notify]);
+  }, [allOrders, notify, loadPreload]);
 
-  const onWh = (v: string) => { setWh(v); setWeek(''); setDate(''); setRit(''); setLogs([]); setPanelOpen(false); };
-  const onWeek = (v: string) => { setWeek(v); setDate(''); setRit(''); setLogs([]); setPanelOpen(false); };
-  const onDate = (v: string) => { setDate(v); setRit(''); setLogs([]); setPanelOpen(false); };
+  const resetPreload = () => { setPoList([]); setPreload({}); setPreloadError(null); };
+  const onWh = (v: string) => { setWh(v); setWeek(''); setDate(''); setRit(''); setLogs([]); setPanelOpen(false); resetPreload(); };
+  const onWeek = (v: string) => { setWeek(v); setDate(''); setRit(''); setLogs([]); setPanelOpen(false); resetPreload(); };
+  const onDate = (v: string) => { setDate(v); setRit(''); setLogs([]); setPanelOpen(false); resetPreload(); };
   const onRit = (v: string) => {
     setRit(v);
-    if (!v) { setPanelOpen(false); setLogs([]); return; }
+    if (!v) { setPanelOpen(false); setLogs([]); resetPreload(); return; }
     fetchLogs(wh, date, v);
   };
 
@@ -68,6 +93,9 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
   const loaded = logs.filter(b => b.is_loaded).length;
   const pct = total > 0 ? Math.round((loaded / total) * 100) : 0;
   const canDispatch = total > 0 && loaded >= total;
+  const boxesOf = (po: string) => logs.filter(b => b.po_number === po).length;
+  const preloadDone = poList.filter(po => monitorProgress(preload[po]).complete).length;
+  const beetleTotal = poList.reduce((n, po) => n + (Number(preload[po]?.beetle_found) || 0), 0);
 
   const handleScan = async (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return;
@@ -90,7 +118,9 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
         .eq('id', box.id);
       if (error) throw error;
       setLogs(prev => prev.map(b => (b.id === box.id ? { ...b, is_loaded: true } : b)));
-      notify('✅ VALID! Box Masuk Truk.', 'success');
+      if (!preloadError && !monitorProgress(preload[box.po_number]).complete) {
+        notify(`✅ VALID! Box Masuk Truk. ⚠️ Monitoring sebelum loading PO ${box.po_number} belum lengkap.`, 'warning');
+      } else notify('✅ VALID! Box Masuk Truk.', 'success');
     } catch (err: any) {
       notify(`❌ Gagal update status: ${err.message}`, 'error');
     } finally { busyRef.current = false; }
@@ -145,6 +175,44 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
             </div>
           </div>
 
+          {/* MONITORING KAIN MORI SEBELUM LOADING (per PO) */}
+          <div className="border border-gray-200 rounded-lg p-3 mb-3">
+            <div className="flex items-center justify-between mb-1">
+              <span className="font-bold text-sm text-gray-800">🧺 Monitoring Sebelum Loading (per PO)</span>
+              <span className={`text-[11px] font-extrabold px-2 py-0.5 rounded-md ${
+                poList.length > 0 && preloadDone === poList.length ? 'bg-green-100 text-green-900' : 'bg-orange-100 text-orange-900'}`}>
+                {preloadDone}/{poList.length} PO
+              </span>
+            </div>
+            <p className="text-[11px] text-gray-500 mb-2">Cek serrico, temuan beetle &amp; kain mori tiap PO sebelum box dimuat. Foto masuk report evidence PO &amp; armada.</p>
+            {preloadError && <p className="text-xs text-red-600 mb-2">⚠️ Gagal memuat data monitoring: {preloadError}</p>}
+            {beetleTotal > 0 && <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-md p-2 mb-2">🐞 Ada {beetleTotal} temuan beetle di RIT ini.</p>}
+            <ul className="divide-y divide-gray-100">
+              {poList.map(po => {
+                const row = preload[po];
+                const st = monitorProgress(row);
+                const beetle = Number(row?.beetle_found) || 0;
+                return (
+                  <li key={po}>
+                    <button onClick={() => setPreloadPo(po)} className="w-full min-h-12 flex items-center justify-between gap-2 py-2 text-left">
+                      <span className="min-w-0">
+                        <span className="block font-bold text-sm">PO {po}</span>
+                        <span className="block text-[11px] text-gray-500">
+                          {boxesOf(po)} box · serrico {st.serrico ? '✅' : '⬜'} · kain mori {st.mori ? '✅' : '⬜'}
+                          {row ? <> · beetle <strong className={beetle > 0 ? 'text-red-600' : ''}>{beetle}</strong></> : null}
+                        </span>
+                      </span>
+                      <span className={`flex-none text-[10px] font-extrabold px-2 py-1 rounded-md ${
+                        st.complete ? 'bg-green-100 text-green-900' : row ? 'bg-orange-100 text-orange-900' : 'bg-gray-200 text-gray-600'}`}>
+                        {st.complete ? 'LENGKAP' : row ? `SEBAGIAN ${st.photos}/3` : 'ISI'}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+
           <div className="bg-orange-50 border-2 border-orange-500 rounded-lg p-3 mb-3 sticky top-0 z-40">
             <label className="block text-xs font-bold text-orange-600 mb-1">SCAN BOX MASUK TRUK (VALIDASI):</label>
             <input
@@ -181,6 +249,21 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
             />
           </div>
         </div>
+      )}
+
+      {preloadPo && (
+        <PreloadMonitoringModal
+          po={preloadPo} rit={rit} whId={wh} totalBox={boxesOf(preloadPo)}
+          existing={preload[preloadPo] || null}
+          checkerName={checkerName} notify={notify}
+          onClose={() => setPreloadPo(null)}
+          onSaved={row => {
+            setPreload(p => ({ ...p, [row.po_number]: row }));
+            setPreloadPo(null);
+            setDispatchTick(t => t + 1);
+            setTimeout(() => inputRef.current?.focus(), 0);
+          }}
+        />
       )}
 
       {showDispatch && (

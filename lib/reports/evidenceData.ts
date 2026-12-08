@@ -6,7 +6,7 @@ import { STAGE_LABEL, STAGE_ORDER, type Stage } from '@/lib/stage';
 import { MIN_EVIDENCE_PHOTOS } from '@/config/reportShare';
 import {
   ORDER_COLUMNS, fetchOrdersOfDispatch, latestIso, loadDispatchSessions, loadShipments, sortPhotos,
-  type DispatchInfo, type EvidencePhoto, type OrderRef, type ShipmentRow,
+  type DispatchInfo, type EvidencePhoto, type OrderRef, type PreloadInfo, type ShipmentRow,
 } from './shipmentData';
 
 export interface TimelineItem { key: string; label: string; done: boolean; at: string | null; detail?: string }
@@ -20,11 +20,12 @@ interface ReportBase {
 
 export interface OrderReport extends ReportBase {
   kind: 'order'; po: string; blend: string; progress: Progress; dispatchId: number | null;
+  preload: PreloadInfo | null;
 }
 
 export interface DispatchReport extends ReportBase {
   kind: 'dispatch'; dispatchId: number; progress: Progress;
-  orders: { po: string; blend: string; stage: Stage; stageLabel: string; progress: Progress; photos: EvidencePhoto[] }[];
+  orders: { po: string; blend: string; stage: Stage; stageLabel: string; progress: Progress; photos: EvidencePhoto[]; preload: PreloadInfo | null }[];
 }
 
 export type EvidenceReport = OrderReport | DispatchReport;
@@ -51,6 +52,9 @@ function buildTimeline(rows: ShipmentRow[], dispatch: DispatchInfo | null): Time
   const before = dispatch?.photos.filter(x => x.stage === 'TRAP_BEFORE') || [];
   const after = dispatch?.photos.filter(x => x.stage === 'TRAP_AFTER') || [];
   const allLoaded = n > 0 && all(r => r.stage === 'LOADED');
+  const preDone = count(r => !!r.preload?.complete);
+  const beetle = rows.reduce((s, r) => s + (r.preload?.beetle || 0), 0);
+  const preChecked = rows.some(r => r.preload);
 
   return [
     { key: 'grouping', label: 'Grouping', done: n > 0 && all(r => r.groupingDone), at: latest(rows.map(r => r.groupingAt)), detail: multi(count(r => r.groupingDone)) },
@@ -60,6 +64,12 @@ function buildTimeline(rows: ShipmentRow[], dispatch: DispatchInfo | null): Time
       at: earliest(rows.map(r => r.firstScanAt)), detail: `${p.boxes} box · ${p.scanned} / ${p.target} CT`,
     },
     { key: 'evidence', label: 'Foto evidence staging', done: monPhotos.length > 0, at: earliest(monPhotos.map(x => x.takenAt)), detail: `${monPhotos.length} foto` },
+    {
+      key: 'preload', label: 'Monitoring kain mori sebelum muat', done: n > 0 && preDone === n,
+      at: latest(rows.map(r => r.preload?.at || null)),
+      detail: [n > 1 ? `${preDone}/${n} PO lengkap` : preChecked && !preDone ? 'Sebagian' : undefined,
+        preChecked ? `temuan beetle ${beetle}` : 'Belum dicek'].filter(Boolean).join(' · '),
+    },
     { key: 'trap_before', label: 'Foto trap armada (sebelum muat)', done: before.length > 0, at: earliest(before.map(x => x.takenAt)), detail: dispatch ? `${before.length}/2 foto` : 'Armada belum dicatat' },
     { key: 'load_start', label: 'Mulai muat ke truk', done: p.loadedBoxes > 0, at: earliest(rows.map(r => r.firstLoadedAt)), detail: `${p.loadedBoxes} / ${p.boxes} box` },
     { key: 'load_done', label: 'Selesai muat', done: allLoaded, at: allLoaded ? latest(rows.map(r => r.lastLoadedAt)) : null, detail: `${p.loaded} / ${p.target} CT` },
@@ -69,7 +79,7 @@ function buildTimeline(rows: ShipmentRow[], dispatch: DispatchInfo | null): Time
 
 function lastUpdatedOf(rows: ShipmentRow[], dispatch: DispatchInfo | null, photos: EvidencePhoto[]): string | null {
   return latestIso([
-    ...rows.flatMap(r => [r.groupingAt, r.qcAt, r.lastScanAt, r.lastLoadedAt, r.statusUpdatedAt]),
+    ...rows.flatMap(r => [r.groupingAt, r.qcAt, r.lastScanAt, r.lastLoadedAt, r.statusUpdatedAt, r.preload?.at || null]),
     dispatch?.createdAt, ...photos.map(p => p.takenAt),
   ]);
 }
@@ -86,10 +96,10 @@ export async function loadOrderReport(po: string, arrivalTime: string): Promise<
 
   const [row] = await loadShipments(supabaseAdmin, [o]);
   const dispatch = row.dispatchId ? (await loadDispatchSessions(supabaseAdmin, [row.dispatchId])).get(row.dispatchId) || null : null;
-  const photos = sortPhotos([...row.monitoringPhotos, ...(dispatch?.photos || [])]);
+  const photos = sortPhotos([...row.monitoringPhotos, ...row.preloadPhotos, ...(dispatch?.photos || [])]);
 
   return {
-    kind: 'order', po: row.po, blend: row.blend, date: row.date, eta: row.arrivalTime, wh: row.wh,
+    kind: 'order', po: row.po, blend: row.blend, preload: row.preload, date: row.date, eta: row.arrivalTime, wh: row.wh,
     ritLabel: dispatch?.ritNumber || '', vehicle: dispatch?.vehicle || '', dispatchId: row.dispatchId,
     stage: row.stage, stageLabel: STAGE_LABEL[row.stage], progress: progressOf([row]),
     timeline: buildTimeline([row], dispatch), photos, photoCount: photos.length,
@@ -103,7 +113,9 @@ export async function loadDispatchReport(dispatchId: number): Promise<DispatchRe
   if (!dispatch) return null;
   const orders = await fetchOrdersOfDispatch(supabaseAdmin, dispatchId);
   const rows = await loadShipments(supabaseAdmin, orders);
-  const photos = sortPhotos([...rows.flatMap(r => r.monitoringPhotos.map(p => ({ ...p, po: r.po }))), ...dispatch.photos]);
+  const photos = sortPhotos([
+    ...rows.flatMap(r => [...r.monitoringPhotos, ...r.preloadPhotos].map(p => ({ ...p, po: r.po }))), ...dispatch.photos,
+  ]);
   const stage = minStage(rows);
 
   return {
@@ -111,7 +123,7 @@ export async function loadDispatchReport(dispatchId: number): Promise<DispatchRe
     date: rows[0]?.date || '', eta: dispatch.etaTime || rows[0]?.arrivalTime || '', wh: rows[0]?.wh || '',
     ritLabel: dispatch.ritNumber, vehicle: dispatch.vehicle,
     stage, stageLabel: STAGE_LABEL[stage], progress: progressOf(rows),
-    orders: rows.map(r => ({ po: r.po, blend: r.blend, stage: r.stage, stageLabel: STAGE_LABEL[r.stage], progress: progressOf([r]), photos: r.monitoringPhotos })),
+    orders: rows.map(r => ({ po: r.po, blend: r.blend, stage: r.stage, stageLabel: STAGE_LABEL[r.stage], progress: progressOf([r]), photos: sortPhotos([...r.monitoringPhotos, ...r.preloadPhotos]), preload: r.preload })),
     timeline: buildTimeline(rows, dispatch), photos, photoCount: photos.length,
     lastUpdated: lastUpdatedOf(rows, dispatch, photos),
     eligible: photos.length >= MIN_EVIDENCE_PHOTOS,
