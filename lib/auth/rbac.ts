@@ -52,7 +52,7 @@ export function canAccessPath(role: UserRole, pathname: string): boolean {
   if (pathname === '/' || pathname.startsWith('/tools/hioki')) return true;
   if (pathname.startsWith('/profile')) return true;
   if (pathname.startsWith('/dashboard')) return canAccessModule(role, 'dashboard');
-  if (pathname.startsWith('/admin')) return canAccessModule(role, 'admin');
+  if (pathname.startsWith('/admin') || pathname.startsWith('/tools/order-email')) return canAccessModule(role, 'admin');
   if (pathname.startsWith('/dock/register')) return true;
   if (pathname.startsWith('/dock')) return canAccessModule(role, 'dock');
   if (
