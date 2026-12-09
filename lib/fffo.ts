@@ -55,3 +55,34 @@ export function checkFffo(fumDate: string | null, ref: FffoRef | null, hasIb: bo
   }
   return { status: 'OK', refDate: ref.date, gapDays: gap, message: 'Sesuai FFFO' };
 }
+
+/** Hasil FFFO di level LOT setelah picking (tidak tergantung urutan scan). */
+export interface FffoLotResult {
+  status: FffoStatus;
+  newestPicked: string | null;  // tanggal fumigasi termuda di antara box yang diambil
+  olderLeftBoxes: number;       // box valid di IB yang lebih tua dari itu tapi tidak diambil
+  olderLeftDate: string | null; // tanggal fumigasi tertua yang tertinggal
+  gapDays: number | null;       // selisih hari box termuda yang diambil vs stok tertua yang tertinggal
+}
+
+/**
+ * LOT dianggap sesuai FFFO bila setelah picking tidak ada stok valid tersisa di IB (di luar SN yang sudah di-picking)
+ * yang tanggal fumigasinya lebih tua dari box termuda yang diambil. Urutan scan tidak berpengaruh.
+ */
+export function evaluateLotFffo(pickedFumDates: (string | null)[], rows: IbRow[], deliveryDate: string, limit: number,
+  exclude: Set<string>, hasIb: boolean): FffoLotResult {
+  const known = pickedFumDates.filter((d): d is string => !!d);
+  if (!hasIb || known.length === 0) return { status: 'UNKNOWN', newestPicked: null, olderLeftBoxes: 0, olderLeftDate: null, gapDays: null };
+  const newest = known.reduce((a, b) => (b > a ? b : a));
+  let left = 0; let oldest: string | null = null;
+  for (const r of rows) {
+    if (r.qty_availed <= 0 || !r.fumigation_date_eff) continue;
+    if (r.serial_no && exclude.has(r.serial_no)) continue;
+    if (daysBetween(r.fumigation_date_eff, deliveryDate) > limit) continue;
+    if (r.fumigation_date_eff >= newest) continue;
+    left += 1;
+    if (!oldest || r.fumigation_date_eff < oldest) oldest = r.fumigation_date_eff;
+  }
+  if (left === 0) return { status: 'OK', newestPicked: newest, olderLeftBoxes: 0, olderLeftDate: null, gapDays: null };
+  return { status: 'NOT_FFFO', newestPicked: newest, olderLeftBoxes: left, olderLeftDate: oldest, gapDays: daysBetween(oldest!, newest) };
+}

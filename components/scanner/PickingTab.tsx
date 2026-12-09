@@ -54,6 +54,7 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
   const [ibMeta, setIbMeta] = useState<SnapshotMeta | null>(null);
   const [ibTick, setIbTick] = useState(0);
   const [fumLimit, setFumLimit] = useState(DEFAULT_FUM_LIMIT);
+  const [fffoWarn, setFffoWarn] = useState<{ sn: string; lot: string; message: string } | null>(null); // popup peringatan FFFO (tidak memblokir scan)
   const [pending, setPending] = useState<{ title: string; message: string; onConfirm: () => Promise<void> } | null>(null);
 
   const ibRef = useRef(new IbCache());
@@ -154,7 +155,7 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
   const resetData = () => { applyTargets(new Map()); applyPicked(new Map(), new Map()); applyOk(new Map()); applyManual(new Map()); setDrafts({}); setLoaded(false); };
   const onWh = (v: string) => { setWh(v); setWeek(''); setDate(''); resetData(); };
   const onWeek = (v: string) => { setWeek(v); setDate(''); resetData(); };
-  const onDate = (v: string) => { setDate(v); resetData(); if (v) loadData(wh, v); setTimeout(() => inputRef.current?.focus(), 0); };
+  const onDate = (v: string) => { setDate(v); setFffoWarn(null); resetData(); if (v) loadData(wh, v); setTimeout(() => inputRef.current?.focus(), 0); };
 
   // --- tabel per LOT (picked = hasil scan + isian manual) ---
   const rows = useMemo(() => {
@@ -226,9 +227,9 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
     setPickedKg(kg);
     if (fum?.status === 'OK') { const ok = new Map(okKgRef.current); ok.set(parsed.lotCode, (ok.get(parsed.lotCode) || 0) + parsed.netWeight); applyOk(ok); }
 
+    if (fffo?.status === 'NOT_FFFO') setFffoWarn({ sn: parsed.serialNumber, lot: parsed.lotCode, message: fffo.message });
     if (sqlMissing) notify(`⚠️ [${parsed.lotCode}] tersimpan, tapi kolom fumigasi belum ada di database (jalankan SQL inventory).`, 'warning');
     else if (fum?.status === 'EXPIRED') notify(`⚠️ [${parsed.lotCode}] tersimpan: fumigasi > ${fumLimitRef.current} hari (${fum.ageDays} hr)`, 'warning');
-    else if (fffo?.status === 'NOT_FFFO') notify(`⚠️ [${parsed.lotCode}] tersimpan: TIDAK FFFO (ada fumigasi ${fmtDate(fffo.refDate)}, ${fffo.gapDays} hr lebih lama)`, 'warning');
     else if (fum?.status === 'UNKNOWN' || fum?.status === 'NOT_IN_IB') notify(`⚠️ [${parsed.lotCode}] tersimpan, ${fum.message}`, 'warning');
     else if (target === undefined) notify(`⚠️ LOT [${parsed.lotCode}] DI LUAR ORDER tanggal ini (tersimpan).`, 'warning');
     else if (projected > target + 0.05) notify(`⚠️ OVER! LOT [${parsed.lotCode}] melebihi target (tersimpan).`, 'warning');
@@ -250,13 +251,13 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
       const exclude = new Set(pickedSnRef.current); exclude.add(parsed.serialNumber);
       fffo = checkFffo(fum.fumDate, oldestAvailable(ibRef.current.rowsOfLot(parsed.lotCode), d, fumLimitRef.current, exclude), true);
     }
-    if (fum?.status === 'EXPIRED' || fffo?.status === 'NOT_FFFO') {
+    // Fumigasi lewat batas: konfirmasi dulu. Tidak FFFO: tetap tersimpan, hanya muncul peringatan (tidak memblokir).
+    if (fum?.status === 'EXPIRED') {
       const f = fum, ff = fffo;
-      const expired = f?.status === 'EXPIRED';
-      notify(expired ? '⚠️ Fumigasi melebihi batas!' : '⚠️ Box tidak sesuai FFFO!', 'warning');
-      const parts = [expired ? f!.message : '', ff?.status === 'NOT_FFFO' ? `FFFO: ${ff.message}` : ''].filter(Boolean);
+      notify('⚠️ Fumigasi melebihi batas!', 'warning');
+      const parts = [f.message, ff?.status === 'NOT_FFFO' ? `FFFO: ${ff.message}` : ''].filter(Boolean);
       setPending({
-        title: expired ? `⚠️ FUMIGASI > ${fumLimitRef.current} HARI` : '⚠️ TIDAK FFFO (First Fumigation First Out)',
+        title: `⚠️ FUMIGASI > ${fumLimitRef.current} HARI`,
         message: `SN [${parsed.serialNumber}]\n${parts.join('\n\n')}\n\nTetap catat sebagai picked?`,
         onConfirm: () => saveScan(parsed, w, d, f, ff),
       });
@@ -478,6 +479,20 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
           </table>
         </div>
       </div>
+
+      {fffoWarn && (
+        <div role="alert" className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-2rem)] max-w-md bg-indigo-50 border-2 border-indigo-500 rounded-lg shadow-xl p-3">
+          <div className="flex items-start gap-2">
+            <div className="flex-1 text-xs text-indigo-950">
+              <div className="font-extrabold text-sm mb-0.5">⚠️ TIDAK FFFO · LOT {fffoWarn.lot}</div>
+              <div className="font-mono text-[11px] text-indigo-800 mb-1 break-all">SN {fffoWarn.sn} (tetap tersimpan)</div>
+              <div>{fffoWarn.message}</div>
+            </div>
+            <button type="button" onClick={() => { setFffoWarn(null); setTimeout(() => inputRef.current?.focus(), 0); }}
+              className="min-h-10 min-w-10 rounded-md border border-indigo-300 bg-white font-bold text-indigo-900" aria-label="Tutup peringatan">✕</button>
+          </div>
+        </div>
+      )}
 
       {pending && (
         <BypassModal title={pending.title} message={pending.message} confirmLabel="TETAP SIMPAN (ENTER)"
