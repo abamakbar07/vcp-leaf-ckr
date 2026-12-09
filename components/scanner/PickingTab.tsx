@@ -6,6 +6,7 @@ import { parseHMSBarcode, getISOWeek } from '@/lib/utils';
 import PickingLogsModal from './PickingLogsModal';
 import BypassModal from './BypassModal';
 import { DEFAULT_FUM_LIMIT, IbCache, checkFumigation, fmtDate, ibStaleness, loadFumigationLimit, type FumCheck, type SnapshotMeta } from '@/lib/inventory';
+import { checkFffo, oldestAvailable, type FffoCheck } from '@/lib/fffo';
 import { Notify, Order } from './types';
 
 interface Props {
@@ -56,6 +57,7 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
   const [pending, setPending] = useState<{ title: string; message: string; onConfirm: () => Promise<void> } | null>(null);
 
   const ibRef = useRef(new IbCache());
+  const pickedSnRef = useRef<Set<string>>(new Set()); // SN yang sudah di-picking (tidak dihitung sebagai stok tersedia untuk FFFO)
   const fumLimitRef = useRef(DEFAULT_FUM_LIMIT);
   const okKgRef = useRef(okKg);
   const manualRef = useRef(manual);
@@ -102,8 +104,8 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
       const selectPicks = (cols: string) => fetchPaged<any>((from, to) =>
         supabase.from('vcp-op-picking_logs').select(cols).eq('wh_id', w).eq('order_date', d).order('id').range(from, to));
       let logs: any[];
-      try { logs = await selectPicks('lot_code, net_weight_kg, fum_status'); }
-      catch (e: any) { if (/fum_status/.test(e?.message || '')) logs = await selectPicks('lot_code, net_weight_kg'); else throw e; }
+      try { logs = await selectPicks('lot_code, serial_number, net_weight_kg, fum_status'); }
+      catch (e: any) { if (/fum_status/.test(e?.message || '')) logs = await selectPicks('lot_code, serial_number, net_weight_kg'); else throw e; }
 
       const kg = new Map<string, number>();
       const bx = new Map<string, number>();
@@ -121,7 +123,20 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
 
       // Inventory Balance untuk LOT di order ini + LOT yang sudah ter-scan
       try {
-        await ibRef.current.ensureLots(Array.from(new Set([...t.keys(), ...kg.keys()])));
+        const lots = Array.from(new Set([...t.keys(), ...kg.keys()]));
+        await ibRef.current.ensureLots(lots);
+        // FFFO: SN yang sudah di-picking setelah IB di-upload masih tercatat "tersedia" di IB, jadi dikeluarkan dari acuan
+        const sn = new Set<string>(logs.map(l => l.serial_number).filter(Boolean));
+        const since = ibRef.current.meta?.finalized_at || ibRef.current.meta?.created_at;
+        if (since) {
+          for (let i = 0; i < lots.length; i += 40) {
+            const chunk = lots.slice(i, i + 40);
+            const rows = await fetchPaged<any>((from, to) => supabase.from('vcp-op-picking_logs').select('serial_number')
+              .in('lot_code', chunk).gte('scanned_at', since).order('id').range(from, to));
+            rows.forEach(r => { if (r.serial_number) sn.add(r.serial_number); });
+          }
+        }
+        pickedSnRef.current = sn;
         setIbTick(x => x + 1);
       } catch (e) { console.error('Load IB:', e); }
 
@@ -173,7 +188,7 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
   const pct = totalTarget > 0 ? Math.round((fulfilled / totalTarget) * 100) : 0;
 
   // --- simpan 1 scan picking ---
-  const saveScan = useCallback(async (parsed: any, w: string, d: string, fum: FumCheck | null) => {
+  const saveScan = useCallback(async (parsed: any, w: string, d: string, fum: FumCheck | null, fffo: FffoCheck | null) => {
     const base = {
       wh_id: w, order_date: d, serial_number: parsed.serialNumber, lot_code: parsed.lotCode,
       pmi_run_no: parsed.pmiRunNo, case_number: parsed.caseNo,
@@ -181,8 +196,13 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
       moisture: parsed.moisture, grade_code: parsed.gradeCode,
       scanned_by: checkerName.trim() || 'anon',
     };
+    const withFum = { ...base, fumigation_date: fum?.fumDate ?? null, aging_days: fum?.ageDays ?? null, fum_status: fum?.status ?? null };
     let { error } = await supabase.from('vcp-op-picking_logs')
-      .insert([{ ...base, fumigation_date: fum?.fumDate ?? null, aging_days: fum?.ageDays ?? null, fum_status: fum?.status ?? null }]);
+      .insert([{ ...withFum, fffo_status: fffo?.status ?? null, fffo_ref_date: fffo?.refDate ?? null, fffo_gap_days: fffo?.gapDays ?? null }]);
+    if (error && /fffo_/.test(error.message)) { // SQL FFFO belum dijalankan: simpan tanpa kolom FFFO
+      console.warn('Kolom FFFO belum ada (jalankan migration 20261209_picking_fffo.sql)');
+      ({ error } = await supabase.from('vcp-op-picking_logs').insert([withFum]));
+    }
     let sqlMissing = false;
     if (error && /fum_status|fumigation_date|aging_days/.test(error.message)) { // SQL fumigasi belum dijalankan: operasional tetap jalan
       sqlMissing = true;
@@ -193,6 +213,7 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
       return notify(`❌ DB Error: ${error.message}`, 'error');
     }
 
+    pickedSnRef.current.add(parsed.serialNumber);
     const std = skuRef.current.get(parsed.lotCode) || 200;
     const curKg = pickedRef.current.get(parsed.lotCode) || 0;
     const target = targetsRef.current.get(parsed.lotCode);
@@ -207,6 +228,7 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
 
     if (sqlMissing) notify(`⚠️ [${parsed.lotCode}] tersimpan, tapi kolom fumigasi belum ada di database (jalankan SQL inventory).`, 'warning');
     else if (fum?.status === 'EXPIRED') notify(`⚠️ [${parsed.lotCode}] tersimpan: fumigasi > ${fumLimitRef.current} hari (${fum.ageDays} hr)`, 'warning');
+    else if (fffo?.status === 'NOT_FFFO') notify(`⚠️ [${parsed.lotCode}] tersimpan: TIDAK FFFO (ada fumigasi ${fmtDate(fffo.refDate)}, ${fffo.gapDays} hr lebih lama)`, 'warning');
     else if (fum?.status === 'UNKNOWN' || fum?.status === 'NOT_IN_IB') notify(`⚠️ [${parsed.lotCode}] tersimpan, ${fum.message}`, 'warning');
     else if (target === undefined) notify(`⚠️ LOT [${parsed.lotCode}] DI LUAR ORDER tanggal ini (tersimpan).`, 'warning');
     else if (projected > target + 0.05) notify(`⚠️ OVER! LOT [${parsed.lotCode}] melebihi target (tersimpan).`, 'warning');
@@ -220,21 +242,27 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
 
     // Umur fumigasi sampai tanggal order/pengiriman (d)
     let fum: FumCheck | null = null;
+    let fffo: FffoCheck | null = null;
     if (ibRef.current.meta) {
       try { await ibRef.current.ensureLots([parsed.lotCode]); } catch (e) { console.error('ensure IB:', e); }
       fum = checkFumigation(ibRef.current.lookup(parsed.serialNumber), d, fumLimitRef.current);
+      // FFFO: bandingkan dengan tanggal fumigasi tertua yang masih tersedia & valid untuk LOT ini
+      const exclude = new Set(pickedSnRef.current); exclude.add(parsed.serialNumber);
+      fffo = checkFffo(fum.fumDate, oldestAvailable(ibRef.current.rowsOfLot(parsed.lotCode), d, fumLimitRef.current, exclude), true);
     }
-    if (fum?.status === 'EXPIRED') {
-      const f = fum;
-      notify('⚠️ Fumigasi melebihi batas!', 'warning');
+    if (fum?.status === 'EXPIRED' || fffo?.status === 'NOT_FFFO') {
+      const f = fum, ff = fffo;
+      const expired = f?.status === 'EXPIRED';
+      notify(expired ? '⚠️ Fumigasi melebihi batas!' : '⚠️ Box tidak sesuai FFFO!', 'warning');
+      const parts = [expired ? f!.message : '', ff?.status === 'NOT_FFFO' ? `FFFO: ${ff.message}` : ''].filter(Boolean);
       setPending({
-        title: `⚠️ FUMIGASI > ${fumLimitRef.current} HARI`,
-        message: `SN [${parsed.serialNumber}]\n${f.message}\n\nTetap catat sebagai picked?`,
-        onConfirm: () => saveScan(parsed, w, d, f),
+        title: expired ? `⚠️ FUMIGASI > ${fumLimitRef.current} HARI` : '⚠️ TIDAK FFFO (First Fumigation First Out)',
+        message: `SN [${parsed.serialNumber}]\n${parts.join('\n\n')}\n\nTetap catat sebagai picked?`,
+        onConfirm: () => saveScan(parsed, w, d, f, ff),
       });
       return;
     }
-    await saveScan(parsed, w, d, fum);
+    await saveScan(parsed, w, d, fum, fffo);
   }, [notify, saveScan]);
 
   // --- picking MANUAL (tanpa scan): isi qty CT per LOT ---
@@ -417,12 +445,15 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
               {rows.map(r => {
                 const sisa = +(r.target - r.picked).toFixed(2);
                 const st = ibMeta && date ? ibRef.current.stock(r.lot, date, fumLimit) : null;
+                const fffoRef = ibMeta && date && r.inOrder && r.status !== 'DONE' && r.status !== 'OVER'
+                  ? oldestAvailable(ibRef.current.rowsOfLot(r.lot), date, fumLimit, pickedSnRef.current) : null;
                 const need = r.inOrder ? Math.max(0, r.target - r.scanCt) : 0;
                 const draft = drafts[r.lot];
                 const commit = () => { if (draft !== undefined) { const n = parseFloat(draft); if (!isNaN(n)) commitManual(r.lot, n); else setDrafts(p => { const x = { ...p }; delete x[r.lot]; return x; }); } };
                 return (
                   <tr key={r.lot} className="border-b align-top">
-                    <td className="p-2"><div className="font-bold">{r.lot}</div>{r.type && <div className="text-[10px] font-semibold text-gray-500 uppercase">{r.type}</div>}</td>
+                    <td className="p-2"><div className="font-bold">{r.lot}</div>{r.type && <div className="text-[10px] font-semibold text-gray-500 uppercase">{r.type}</div>}
+                      {fffoRef && <div className="text-[10px] font-semibold text-indigo-700" title="FFFO: ambil dulu box dengan tanggal fumigasi tertua yang masih valid">FFFO: fum {fmtDate(fffoRef.date)}{fffoRef.locations.length > 0 ? ` · ${fffoRef.locations.join(', ')}` : ''}</div>}</td>
                     <td className="p-2">{r.inOrder ? `${r.target} CT` : '-'}</td>
                     <td className="p-2 text-blue-600 font-bold">{r.picked} CT <span className="text-gray-400 font-normal">({r.boxes} bx{r.manualCt > 0 ? ` + ${r.manualCt} man` : ''})</span></td>
                     <td className={`p-2 font-semibold ${r.inOrder && sisa < -0.05 ? 'text-red-600' : ''}`}>{r.inOrder ? `${sisa} CT` : '-'}</td>
