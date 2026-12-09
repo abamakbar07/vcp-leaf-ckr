@@ -37,7 +37,7 @@ const titleOf = (r: EvidenceReport | DockReport) =>
     ? `Evidence ${r.activity === 'BONGKAR' ? 'Bongkar' : 'Muat'} ${r.vehicle} · ${[r.chamber, r.dock && `Dock ${r.dock}`].filter(Boolean).join(' ') || r.queueNo}`
     : r.kind === 'order'
     ? `Evidence PO ${r.po} · ETA ${fmtEta(r.eta)}`
-    : `Evidence Armada ${r.vehicle || r.ritLabel || ''} · ETA ${fmtEta(r.eta)}`.replace(/\s+/g, ' ');
+    : `Evidence Armada ${[r.wh, fmtDate(r.date), `ETA ${fmtEta(r.eta)}`].filter(Boolean).join(' · ')}`;
 
 export async function generateMetadata({ params }: PageProps<'/r/[token]'>): Promise<Metadata> {
   const { token } = await params;
@@ -123,16 +123,31 @@ async function ReportContent({ token }: { token: string }) {
 function Header({ r }: { r: EvidenceReport }) {
   const rows: [string, string][] = r.kind === 'order'
     ? [['No. PO', r.po], ['Tanggal', fmtDate(r.date)], ['ETA', fmtEta(r.eta)], ['Rit', r.ritLabel || fmtEta(r.eta)], ['Armada', r.vehicle || '-'], ...(r.container ? [['Container', r.container] as [string, string]] : []), ['Tujuan', [r.wh, r.blend].filter(Boolean).join(' · ') || '-']]
-    : [['Armada', r.vehicle || '-'], ...(r.container ? [['Container', r.container] as [string, string]] : []), ['Rit', r.ritLabel || fmtEta(r.eta)], ['Tanggal', fmtDate(r.date)], ['ETA', fmtEta(r.eta)], ['Gudang', r.wh || '-'], ['Jumlah PO', String(r.orders.length)]];
+    : [['Armada', r.vehicle || '-'], ...(r.container ? [['Container', r.container] as [string, string]] : []), ['Rit', r.ritLabel || fmtEta(r.eta)], ['Jumlah PO', String(r.orders.length)]];
+  // Report armada: WHID, tanggal & ETA jadi sorotan utama (bukan nomor mobil)
+  const highlight: [string, string][] = [['WHID', r.wh || '-'], ['Tanggal', fmtDate(r.date)], ['ETA', fmtEta(r.eta)]];
   return (
     <header className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-3">
       <div className="flex items-start justify-between gap-3 mb-3">
         <div>
           <div className="text-[11px] font-bold uppercase tracking-wide text-gray-500">{r.kind === 'order' ? 'Report Evidence Pengiriman' : 'Report Evidence Armada'}</div>
-          <h1 className="text-lg font-extrabold leading-tight">{r.kind === 'order' ? `PO ${r.po}` : r.vehicle || r.ritLabel || 'Armada'}</h1>
+          {r.kind === 'order' && <h1 className="text-lg font-extrabold leading-tight">PO {r.po}</h1>}
         </div>
         <span className={`flex-none px-2.5 py-1 rounded-md text-xs font-extrabold ${STAGE_BADGE_CLS[r.stage]}`}>{r.stageLabel}</span>
       </div>
+      {r.kind !== 'order' && (
+        <>
+          <h1 className="sr-only">{`${r.wh || ''} ${fmtDate(r.date)} ETA ${fmtEta(r.eta)}`}</h1>
+          <div className="grid grid-cols-3 gap-2 mb-3">
+            {highlight.map(([k, v]) => (
+              <div key={k} className="rounded-lg bg-gray-900 text-white px-2.5 py-2 min-w-0">
+                <div className="text-[10px] font-bold uppercase tracking-wide text-gray-300">{k}</div>
+                <div className="text-lg sm:text-xl font-extrabold leading-tight tabular-nums break-words">{v}</div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
       <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
         {rows.map(([k, v]) => (
           <div key={k}><dt className="text-[11px] text-gray-500">{k}</dt><dd className="font-bold break-words">{v}</dd></div>
@@ -147,10 +162,10 @@ function Header({ r }: { r: EvidenceReport }) {
 }
 
 function CompactHeader({ r }: { r: EvidenceReport }) {
-  const title = r.kind === 'order' ? `PO ${r.po}` : r.vehicle || r.ritLabel || 'Armada';
+  const title = r.kind === 'order' ? `PO ${r.po}` : [r.wh, fmtDate(r.date), `ETA ${fmtEta(r.eta)}`].filter(Boolean).join(' · ');
   const info = [
-    `ETA ${fmtEta(r.eta)}`,
-    r.kind === 'order' ? r.vehicle : r.kind === 'dispatch' ? `${r.orders.length} PO` : '',
+    r.kind === 'order' ? `ETA ${fmtEta(r.eta)}` : '',
+    r.kind === 'order' ? r.vehicle : r.kind === 'dispatch' ? [r.vehicle, `${r.orders.length} PO`].filter(Boolean).join(' · ') : '',
     r.container,
     `📷 ${r.photoCount}`,
     r.lastUpdated ? `upd ${fmtDateTime(r.lastUpdated)}` : '',
