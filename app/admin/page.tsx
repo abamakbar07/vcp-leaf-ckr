@@ -13,10 +13,12 @@ import ExportSection from '@/components/admin/ExportSection';
 import ShareLinksSection from '@/components/admin/ShareLinksSection';
 import MasterOrdersSection from '@/components/admin/MasterOrdersSection';
 import InventoryImportSection from '@/components/admin/InventoryImportSection';
+import MaterialTraceSection from '@/components/admin/MaterialTraceSection';
 
 // Navigasi cepat antar seksi (halaman admin panjang, terutama di HP)
 const SECTIONS = [
   { id: 'inventory-balance', label: 'Inventory Balance' },
+  { id: 'tracing', label: 'Tracing Material' },
   { id: 'sku-master', label: 'SKU Master' },
   { id: 'import-order', label: 'Import Order' },
   { id: 'export-scan', label: 'Export Scan Log' },
@@ -78,10 +80,11 @@ export default function AdminPage() {
   return (
     <PageContainer>
       {toast}
-      <PageHeader title="Admin Panel" description="Inventory balance, SKU master, import order, export scan log & link report evidence." />
+      <PageHeader title="Admin Panel" description="Inventory balance, tracing material, SKU master, import order, export scan log & link report evidence." />
       <SectionNav />
       <Suspense fallback={<div className="p-4 text-gray-400">Memuat halaman admin...</div>}>
         <div id="inventory-balance" className={sectionCls}><InventoryImportSection checker={checker} notify={notify} /></div>
+        <div id="tracing" className={sectionCls}><MaterialTraceSection notify={notify} /></div>
         <div id="sku-master" className={sectionCls}><SkuMasterSection rows={skuRows} hasTypeColumn={hasTypeColumn} onSaved={loadSku} notify={notify} /></div>
         <div id="import-order" className={sectionCls}><OrderImportSection skuMap={skuMap} onSaved={loadMaster} notify={notify} /></div>
         <div id="export-scan" className={sectionCls}><ExportSection orders={orders} notify={notify} /></div>
