@@ -46,6 +46,24 @@ export async function balanceForLots(lots: string[]): Promise<IbRow[]> {
   return out;
 }
 
+/**
+ * FFFO: SN yang sudah di-picking setelah IB aktif di-upload (masih tercatat "tersedia" di IB),
+ * supaya tidak dihitung sebagai stok tersisa.
+ */
+export async function pickedSerialsSinceSnapshot(lots: string[], snapshot?: SnapshotMeta | null): Promise<string[]> {
+  const snap = snapshot === undefined ? await currentSnapshot() : snapshot;
+  const since = snap?.finalized_at || snap?.created_at;
+  if (!since || lots.length === 0) return [];
+  const out = new Set<string>();
+  for (let i = 0; i < lots.length; i += 40) {
+    const chunk = lots.slice(i, i + 40);
+    const rows = await fetchPaged<any>((f, t) => supabaseAdmin.from('vcp-op-picking_logs').select('serial_number')
+      .in('lot_code', chunk).gte('scanned_at', since).order('id').range(f, t));
+    rows.forEach(r => { if (r.serial_number) out.add(r.serial_number); });
+  }
+  return Array.from(out);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Import IB (Admin): buat snapshot -> kirim baris per potongan -> finalize. Gagal di tengah -> snapshot dibuang.
 // ---------------------------------------------------------------------------------------------

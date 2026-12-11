@@ -191,10 +191,12 @@ export class IbCache {
   private lots = new Set<string>();
   private bySerial = new Map<string, IbRow>();
   private byLot = new Map<string, IbRow[]>();
+  /** SN yang sudah di-picking setelah IB di-upload (acuan FFFO: bukan stok tersedia lagi) */
+  picked = new Set<string>();
   meta: SnapshotMeta | null = null;
   metaLoaded = false;
 
-  reset() { this.lots.clear(); this.bySerial.clear(); this.byLot.clear(); this.metaLoaded = false; this.meta = null; }
+  reset() { this.lots.clear(); this.bySerial.clear(); this.byLot.clear(); this.picked.clear(); this.metaLoaded = false; this.meta = null; }
 
   async loadMeta() { this.meta = await loadCurrentSnapshot(); this.metaLoaded = true; return this.meta; }
 
@@ -207,14 +209,21 @@ export class IbCache {
     const need = Array.from(new Set(lots)).filter(l => l && !this.lots.has(l));
     for (let i = 0; i < need.length; i += 40) {
       const chunk = need.slice(i, i + 40);
-      const { rows } = await api<{ rows: IbRow[] }>('/api/inventory/balance', { method: 'POST', json: { lots: chunk } });
-      rows.forEach(r => {
-        r.qty_fm = Number(r.qty_fm); r.qty_availed = Number(r.qty_availed);
-        const arr = this.byLot.get(r.sku) || []; arr.push(r); this.byLot.set(r.sku, arr);
-        if (r.serial_no) { const ex = this.bySerial.get(r.serial_no); this.bySerial.set(r.serial_no, ex ? this.better(ex, r) : r); }
-      });
-      chunk.forEach(l => this.lots.add(l));
+      const { rows, picked } = await api<{ rows: IbRow[]; picked?: string[] }>('/api/inventory/balance', { method: 'POST', json: { lots: chunk, picked: true } });
+      this.addRows(rows, chunk);
+      (picked || []).forEach(sn => this.picked.add(sn));
     }
+  }
+
+  /** Isi cache dari baris IB yang sudah diambil (mis. dari API export) */
+  addRows(rows: IbRow[], lots: string[] = []) {
+    rows.forEach(r => {
+      r.qty_fm = Number(r.qty_fm); r.qty_availed = Number(r.qty_availed);
+      const arr = this.byLot.get(r.sku) || []; arr.push(r); this.byLot.set(r.sku, arr);
+      if (r.serial_no) { const ex = this.bySerial.get(r.serial_no); this.bySerial.set(r.serial_no, ex ? this.better(ex, r) : r); }
+    });
+    lots.forEach(l => this.lots.add(l));
+    rows.forEach(r => this.lots.add(r.sku));
   }
 
   lookup(sn: string): IbRow | undefined { return this.bySerial.get(sn); }

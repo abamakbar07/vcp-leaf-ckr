@@ -6,6 +6,7 @@ import { parseHMSBarcode, getISOWeek } from '@/lib/utils';
 import PickingLogsModal from './PickingLogsModal';
 import BypassModal from './BypassModal';
 import { DEFAULT_FUM_LIMIT, IbCache, checkFumigation, fmtDate, ibStaleness, loadFumigationLimit, type FumCheck, type SnapshotMeta } from '@/lib/inventory';
+import { checkFffo, oldestAvailable, type FffoCheck } from '@/lib/fffo';
 import { Notify, Order } from './types';
 
 interface Props {
@@ -38,9 +39,11 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
   const [ibMeta, setIbMeta] = useState<SnapshotMeta | null>(null);
   const [ibTick, setIbTick] = useState(0);
   const [fumLimit, setFumLimit] = useState(DEFAULT_FUM_LIMIT);
+  const [fffoWarn, setFffoWarn] = useState<{ sn: string; lot: string; message: string } | null>(null); // popup peringatan FFFO (tidak memblokir scan)
   const [pending, setPending] = useState<{ title: string; message: string; onConfirm: () => Promise<void> } | null>(null);
 
   const ibRef = useRef(new IbCache());
+  const pickedSnRef = useRef<Set<string>>(new Set()); // SN yang sudah di-picking (tidak dihitung sebagai stok tersedia untuk FFFO)
   const fumLimitRef = useRef(DEFAULT_FUM_LIMIT);
   const okKgRef = useRef(okKg);
   const manualRef = useRef(manual);
@@ -96,6 +99,8 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
       // Inventory Balance untuk LOT di order ini + LOT yang sudah ter-scan
       try {
         await ibRef.current.ensureLots(Array.from(new Set([...t.keys(), ...kg.keys()])));
+        // FFFO: SN yang sudah di-picking (hari ini + setelah IB di-upload) bukan stok tersedia lagi
+        pickedSnRef.current = new Set<string>([...ibRef.current.picked, ...logs.map(l => l.serial_number).filter(Boolean)]);
         setIbTick(x => x + 1);
       } catch (e) { console.error('Load IB:', e); }
 
@@ -113,7 +118,7 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
   const resetData = () => { applyTargets(new Map()); applyPicked(new Map(), new Map()); applyOk(new Map()); applyManual(new Map()); setDrafts({}); setLoaded(false); };
   const onWh = (v: string) => { setWh(v); setWeek(''); setDate(''); resetData(); };
   const onWeek = (v: string) => { setWeek(v); setDate(''); resetData(); };
-  const onDate = (v: string) => { setDate(v); resetData(); if (v) loadData(wh, v); setTimeout(() => inputRef.current?.focus(), 0); };
+  const onDate = (v: string) => { setDate(v); setFffoWarn(null); resetData(); if (v) loadData(wh, v); setTimeout(() => inputRef.current?.focus(), 0); };
 
   // --- tabel per LOT (picked = hasil scan + isian manual) ---
   const rows = useMemo(() => {
@@ -147,7 +152,7 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
   const pct = totalTarget > 0 ? Math.round((fulfilled / totalTarget) * 100) : 0;
 
   // --- simpan 1 scan picking ---
-  const saveScan = useCallback(async (parsed: any, w: string, d: string, fum: FumCheck | null) => {
+  const saveScan = useCallback(async (parsed: any, w: string, d: string, fum: FumCheck | null, fffo: FffoCheck | null) => {
     // scanned_by = user yang login (server); sqlMissing = kolom fumigasi belum ada, scan tetap tersimpan
     let res: { duplicate: boolean; sqlMissing: boolean };
     try {
@@ -160,6 +165,7 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
             gross_weight_kg: parsed.grossWeight, net_weight_kg: parsed.netWeight, moisture: parsed.moisture, grade_code: parsed.gradeCode,
           },
           fum: { fumigation_date: fum?.fumDate ?? null, aging_days: fum?.ageDays ?? null, fum_status: fum?.status ?? null },
+          fffo: fffo ? { fffo_status: fffo.status, fffo_ref_date: fffo.refDate, fffo_gap_days: fffo.gapDays } : null,
         },
       });
     } catch (err: any) {
@@ -167,6 +173,7 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
     }
     if (res.duplicate) return notify('⚠️ SN sudah pernah di-scan picking pada tanggal ini (tidak dihitung dobel).', 'warning');
     const { sqlMissing } = res;
+    pickedSnRef.current.add(parsed.serialNumber);
 
     const std = skuRef.current.get(parsed.lotCode) || 200;
     const curKg = pickedRef.current.get(parsed.lotCode) || 0;
@@ -180,6 +187,7 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
     setPickedKg(kg);
     if (fum?.status === 'OK') { const ok = new Map(okKgRef.current); ok.set(parsed.lotCode, (ok.get(parsed.lotCode) || 0) + parsed.netWeight); applyOk(ok); }
 
+    if (fffo?.status === 'NOT_FFFO') setFffoWarn({ sn: parsed.serialNumber, lot: parsed.lotCode, message: fffo.message });
     if (sqlMissing) notify(`⚠️ [${parsed.lotCode}] tersimpan, tapi kolom fumigasi belum ada di database (jalankan SQL inventory).`, 'warning');
     else if (fum?.status === 'EXPIRED') notify(`⚠️ [${parsed.lotCode}] tersimpan: fumigasi > ${fumLimitRef.current} hari (${fum.ageDays} hr)`, 'warning');
     else if (fum?.status === 'UNKNOWN' || fum?.status === 'NOT_IN_IB') notify(`⚠️ [${parsed.lotCode}] tersimpan, ${fum.message}`, 'warning');
@@ -195,21 +203,27 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
 
     // Umur fumigasi sampai tanggal order/pengiriman (d)
     let fum: FumCheck | null = null;
+    let fffo: FffoCheck | null = null;
     if (ibRef.current.meta) {
       try { await ibRef.current.ensureLots([parsed.lotCode]); } catch (e) { console.error('ensure IB:', e); }
       fum = checkFumigation(ibRef.current.lookup(parsed.serialNumber), d, fumLimitRef.current);
+      // FFFO: bandingkan dengan tanggal fumigasi tertua yang masih tersedia & valid untuk LOT ini
+      const exclude = new Set([...pickedSnRef.current, ...ibRef.current.picked]); exclude.add(parsed.serialNumber);
+      fffo = checkFffo(fum.fumDate, oldestAvailable(ibRef.current.rowsOfLot(parsed.lotCode), d, fumLimitRef.current, exclude), true);
     }
+    // Fumigasi lewat batas: konfirmasi dulu. Tidak FFFO: tetap tersimpan, hanya muncul peringatan (tidak memblokir).
     if (fum?.status === 'EXPIRED') {
-      const f = fum;
+      const f = fum, ff = fffo;
       notify('⚠️ Fumigasi melebihi batas!', 'warning');
+      const parts = [f.message, ff?.status === 'NOT_FFFO' ? `FFFO: ${ff.message}` : ''].filter(Boolean);
       setPending({
         title: `⚠️ FUMIGASI > ${fumLimitRef.current} HARI`,
-        message: `SN [${parsed.serialNumber}]\n${f.message}\n\nTetap catat sebagai picked?`,
-        onConfirm: () => saveScan(parsed, w, d, f),
+        message: `SN [${parsed.serialNumber}]\n${parts.join('\n\n')}\n\nTetap catat sebagai picked?`,
+        onConfirm: () => saveScan(parsed, w, d, f, ff),
       });
       return;
     }
-    await saveScan(parsed, w, d, fum);
+    await saveScan(parsed, w, d, fum, fffo);
   }, [notify, saveScan]);
 
   // --- picking MANUAL (tanpa scan): isi qty CT per LOT ---
@@ -394,12 +408,15 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
               {rows.map(r => {
                 const sisa = +(r.target - r.picked).toFixed(2);
                 const st = ibMeta && date ? ibRef.current.stock(r.lot, date, fumLimit) : null;
+                const fffoRef = ibMeta && date && r.inOrder && r.status !== 'DONE' && r.status !== 'OVER'
+                  ? oldestAvailable(ibRef.current.rowsOfLot(r.lot), date, fumLimit, pickedSnRef.current) : null;
                 const need = r.inOrder ? Math.max(0, r.target - r.scanCt) : 0;
                 const draft = drafts[r.lot];
                 const commit = () => { if (draft !== undefined) { const n = parseFloat(draft); if (!isNaN(n)) commitManual(r.lot, n); else setDrafts(p => { const x = { ...p }; delete x[r.lot]; return x; }); } };
                 return (
                   <tr key={r.lot} className="border-b align-top">
-                    <td className="p-2"><div className="font-bold">{r.lot}</div>{r.type && <div className="text-[10px] font-semibold text-gray-500 uppercase">{r.type}</div>}</td>
+                    <td className="p-2"><div className="font-bold">{r.lot}</div>{r.type && <div className="text-[10px] font-semibold text-gray-500 uppercase">{r.type}</div>}
+                      {fffoRef && <div className="text-[10px] font-semibold text-indigo-700" title="FFFO: ambil dulu box dengan tanggal fumigasi tertua yang masih valid">FFFO: fum {fmtDate(fffoRef.date)}{fffoRef.locations.length > 0 ? ` · ${fffoRef.locations.join(', ')}` : ''}</div>}</td>
                     <td className="p-2">{r.inOrder ? `${r.target} CT` : '-'}</td>
                     <td className="p-2 text-blue-600 font-bold">{r.picked} CT <span className="text-gray-400 font-normal">({r.boxes} bx{r.manualCt > 0 ? ` + ${r.manualCt} man` : ''})</span></td>
                     <td className={`p-2 font-semibold ${r.inOrder && sisa < -0.05 ? 'text-red-600' : ''}`}>{r.inOrder ? `${sisa} CT` : '-'}</td>
@@ -424,6 +441,20 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
           </table>
         </div>
       </div>
+
+      {fffoWarn && (
+        <div role="alert" className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-2rem)] max-w-md bg-indigo-50 border-2 border-indigo-500 rounded-lg shadow-xl p-3">
+          <div className="flex items-start gap-2">
+            <div className="flex-1 text-xs text-indigo-950">
+              <div className="font-extrabold text-sm mb-0.5">⚠️ TIDAK FFFO · LOT {fffoWarn.lot}</div>
+              <div className="font-mono text-[11px] text-indigo-800 mb-1 break-all">SN {fffoWarn.sn} (tetap tersimpan)</div>
+              <div>{fffoWarn.message}</div>
+            </div>
+            <button type="button" onClick={() => { setFffoWarn(null); setTimeout(() => inputRef.current?.focus(), 0); }}
+              className="min-h-10 min-w-10 rounded-md border border-indigo-300 bg-white font-bold text-indigo-900" aria-label="Tutup peringatan">✕</button>
+          </div>
+        </div>
+      )}
 
       {pending && (
         <BypassModal title={pending.title} message={pending.message} confirmLabel="TETAP SIMPAN (ENTER)"

@@ -5,6 +5,8 @@ import 'server-only';
 import { ApiError, logServerError } from '@/lib/apiError';
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin';
 import { fetchByPo, fetchPaged, whOf } from '@/lib/db';
+import { balanceForLots, currentSnapshot, pickedSerialsSinceSnapshot } from '@/lib/inventoryData';
+import type { IbRow, SnapshotMeta } from '@/lib/inventory';
 
 export class OutboundError extends ApiError {}
 
@@ -96,15 +98,29 @@ const EXPORT_DISPATCH_COLS = 'id, dispatch_code, dispatch_date, rit_number, vehi
 export const EXPORT_MAX_PO = 2000;
 
 /** Data detail untuk export Excel dashboard (log box, evidence, picking, armada) */
-export async function dashboardExportRaw(date: string, wh: string, poList: string[], dispatchIds: number[]) {
+export async function dashboardExportRaw(date: string, wh: string, poList: string[], dispatchIds: number[], lots: string[] = []) {
+  // Kolom FFFO (migration 20261209_picking_fffo.sql) opsional: kalau belum ada, ambil tanpa kolom itu
+  const picksWithFffo = (c: string) => picksQuery(`${c}, fffo_status, fffo_ref_date, fffo_gap_days`, date, wh)
+    .catch((e: any) => { if (/fffo_/.test(e?.message || '')) return picksQuery(c, date, wh); throw e; });
   const [logs, staging, picks, manualRows, dispatches] = await Promise.all([
     withFum<any>(EXPORT_SCAN_COLS, 'fumigation_date, aging_days, fum_status', c => fetchByPo<any>(T_SCAN, c, poList, ['id'], undefined, db)),
     fetchByPo<any>(T_MON, '*', poList, ['po_number', 'arrival_time'], undefined, db),
-    withFum<any>(EXPORT_PICK_COLS, 'fumigation_date, aging_days, fum_status', c => picksQuery(c, date, wh)).catch(e => { logServerError('[export] picking', e); return [] as any[]; }),
+    withFum<any>(EXPORT_PICK_COLS, 'fumigation_date, aging_days, fum_status', picksWithFffo).catch(e => { logServerError('[export] picking', e); return [] as any[]; }),
     manualQuery(EXPORT_MANUAL_COLS, date, wh).catch(e => { logServerError('[export] picking_manual', e); return [] as any[]; }),
     sessionsByIds(dispatchIds, EXPORT_DISPATCH_COLS),
   ]);
-  return { logs, staging, picks, manualRows, dispatches };
+
+  // FFFO: baris IB aktif + SN yang sudah di-picking setelah IB di-upload, untuk LOT di export ini
+  let ib: { snapshot: SnapshotMeta | null; rows: IbRow[]; picked: string[] } = { snapshot: null, rows: [], picked: [] };
+  try {
+    const allLots = Array.from(new Set([...lots, ...picks.map((p: any) => p.lot_code), ...manualRows.map((m: any) => m.lot_code)].filter(Boolean))) as string[];
+    const snapshot = await currentSnapshot();
+    if (snapshot && allLots.length > 0) {
+      const [rows, picked] = await Promise.all([balanceForLots(allLots), pickedSerialsSinceSnapshot(allLots, snapshot)]);
+      ib = { snapshot, rows, picked };
+    } else ib.snapshot = snapshot;
+  } catch (e) { logServerError('[export] ib fffo', e); }
+  return { logs, staging, picks, manualRows, dispatches, ib };
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -5,6 +5,8 @@ import { writeWorkbook } from './excel';
 import { STAGE_LABEL } from './stageLabels';
 import { DEFAULT_STD_NET, qtyCt } from './sku';
 import type { DashboardData, PoRow } from './dashboardData';
+import { IbCache, fmtDate, type IbRow, type SnapshotMeta } from './inventory';
+import { FFFO_LABEL, checkFffo, evaluateLotFffo, oldestAvailable, type FffoLotResult, type FffoRef, type FffoStatus } from './fffo';
 
 const t = (iso?: string | null) => (iso ? new Date(iso).toLocaleString('id-ID') : '-');
 
@@ -15,8 +17,52 @@ export async function exportDashboardExcel(data: DashboardData, rows: PoRow[], r
   const inScope = (po: string, rit: string) => rows.some(r => r.po === po && (r.rit === rit || (r.rit === '-' && !rit)));
 
   const dispatchIds = Array.from(new Set(rows.map(r => r.dispatchId).filter(Boolean))) as number[];
-  const { logs, staging, picks, manualRows, dispatches } = await api<{ logs: any[]; staging: any[]; picks: any[]; manualRows: any[]; dispatches: any[] }>(
-    '/api/dashboard/export', { method: 'POST', json: { date: data.date, wh: data.wh, pos: poList, dispatchIds } });
+  const { logs, staging, picks, manualRows, dispatches, ib: ibRaw } = await api<{
+    logs: any[]; staging: any[]; picks: any[]; manualRows: any[]; dispatches: any[];
+    ib?: { snapshot: SnapshotMeta | null; rows: IbRow[]; picked: string[] };
+  }>('/api/dashboard/export', { method: 'POST', json: { date: data.date, wh: data.wh, pos: poList, dispatchIds, lots: data.lots.map(l => l.lot) } });
+
+  // ---- FFFO: pakai hasil saat scan (kolom fffo_*); kalau kosong (data lama) dihitung dari IB aktif ----
+  const ib = new IbCache();
+  if (ibRaw?.snapshot) { ib.meta = ibRaw.snapshot; ib.addRows(ibRaw.rows || []); }
+  const pickedSn = new Set<string>([...(ibRaw?.picked || []), ...picks.map((p: any) => p.serial_number).filter(Boolean)]);
+  const hasIb = !!ib.meta;
+  const refByLot = new Map<string, FffoRef | null>();
+  const refOf = (lot: string) => {
+    if (!refByLot.has(lot)) refByLot.set(lot, hasIb ? oldestAvailable(ib.rowsOfLot(lot), data.date, data.ib.limit, pickedSn) : null);
+    return refByLot.get(lot) ?? null;
+  };
+  const fumOfPick = (p: any): string | null => p.fumigation_date || (hasIb ? ib.lookup(p.serial_number)?.fumigation_date_eff : null) || null;
+  const fffoOf = (p: any): { status: FffoStatus; refDate: string | null; gap: number | null; source: string } => {
+    if (p.fffo_status) return { status: p.fffo_status as FffoStatus, refDate: p.fffo_ref_date ?? null, gap: p.fffo_gap_days ?? null, source: 'Saat scan' };
+    const c = checkFffo(fumOfPick(p), refOf(p.lot_code), hasIb);
+    return { status: c.status, refDate: c.refDate, gap: c.gapDays, source: hasIb ? 'IB aktif (saat export)' : '-' };
+  };
+  const fffoPicks = picks.map((p: any) => ({ p, f: fffoOf(p) }));
+  const fffoLot = new Map<string, { ok: number; bad: number; unk: number }>();
+  fffoPicks.forEach(({ p, f }) => {
+    const c = fffoLot.get(p.lot_code) || { ok: 0, bad: 0, unk: 0 };
+    if (f.status === 'OK') c.ok += 1; else if (f.status === 'NOT_FFFO') c.bad += 1; else c.unk += 1;
+    fffoLot.set(p.lot_code, c);
+  });
+  // Penilaian FFFO per LOT setelah picking (tidak tergantung urutan scan): masih adakah stok valid lebih tua yang tertinggal?
+  const lotEval = new Map<string, FffoLotResult>();
+  const evalLot = (lot: string) => {
+    if (!lotEval.has(lot)) {
+      const dates = picks.filter((p: any) => p.lot_code === lot).map(fumOfPick);
+      lotEval.set(lot, evaluateLotFffo(dates, ib.rowsOfLot(lot), data.date, data.ib.limit, pickedSn, hasIb));
+    }
+    return lotEval.get(lot)!;
+  };
+  const fffoLotLabel = (lot: string, manual: number) => {
+    const c = fffoLot.get(lot);
+    const scanned = (c?.ok ?? 0) + (c?.bad ?? 0) + (c?.unk ?? 0);
+    if (scanned === 0) return manual > 0 ? 'TIDAK DIKETAHUI (manual)' : '-';
+    const e = evalLot(lot);
+    const base = e.status === 'OK' ? 'SESUAI FFFO' : e.status === 'NOT_FFFO' ? 'TIDAK FFFO' : 'TIDAK DIKETAHUI';
+    const extra = [c && c.unk > 0 && e.status !== 'UNKNOWN' ? `${c.unk} box tanpa data` : '', manual > 0 ? 'ada manual' : ''].filter(Boolean);
+    return extra.length > 0 ? `${base} (${extra.join(', ')})` : base;
+  };
 
   const summary = rows.map((r, i) => ({
     'No': i + 1, 'PO Number': r.po, 'Warehouse': r.wh, 'RIT (Arrival)': r.rit, 'Blend': r.blend,
@@ -32,6 +78,15 @@ export async function exportDashboardExcel(data: DashboardData, rows: PoRow[], r
   const perLot = data.lots.map(l => ({
     'LOT': l.lot, 'Target Tanggal (CT)': l.target, 'Picking Total (CT)': l.picked, 'Picking Scan (CT)': l.scanCt, 'Picking Manual (CT)': l.manual, 'Picking (Box)': l.pickedBoxes, 'Box Fumigasi > Batas (picking)': l.fumExpired,
     'Selisih Picking (CT)': +(l.picked - l.target).toFixed(2), 'Monitoring Scan (CT)': l.scanned, 'Loaded (CT)': l.loaded, 'Status Picking': l.pickStatus,
+    'FFFO (LOT)': fffoLotLabel(l.lot, l.manual),
+    'Fumigasi Termuda Diambil': evalLot(l.lot).newestPicked ? fmtDate(evalLot(l.lot).newestPicked) : '-',
+    'Stok Lebih Tua Tertinggal (Box)': evalLot(l.lot).olderLeftBoxes,
+    'Fumigasi Tertua Tertinggal': evalLot(l.lot).olderLeftDate ? fmtDate(evalLot(l.lot).olderLeftDate) : '-',
+    'Selisih (hr)': evalLot(l.lot).gapDays ?? '-',
+    'Peringatan FFFO saat Scan (Box)': fffoLot.get(l.lot)?.bad ?? 0,
+    'FFFO Tidak Diketahui (Box)': fffoLot.get(l.lot)?.unk ?? 0, 'FFFO Tidak Diketahui - Manual (CT)': l.manual,
+    'Fumigasi Tertua Tersedia (IB aktif)': refOf(l.lot) ? fmtDate(refOf(l.lot)!.date) : '-',
+    'Lokasi Fumigasi Tertua': refOf(l.lot)?.locations.join(', ') || '-',
   }));
 
   const perRit = data.rits.map(r => ({
@@ -61,10 +116,12 @@ export async function exportDashboardExcel(data: DashboardData, rows: PoRow[], r
     'Foto Luar (After)': d.photo_trap_out_after_url, 'Foto Dalam (After)': d.photo_trap_in_after_url,
   }));
 
-  const pickRows = picks.map((p: any) => ({
+  const pickRows = fffoPicks.map(({ p, f }) => ({
     'WH': p.wh_id, 'Tanggal Order': p.order_date, 'LOT': p.lot_code, 'PMRUN': p.pmi_run_no, 'CASE ID': p.case_number,
     'Serial Number': p.serial_number, 'Net Wt (Kg)': p.net_weight_kg, 'Qty (CT)': qty(p.lot_code, p.net_weight_kg), 'Scanned At': t(p.scanned_at), 'Scanned By': p.scanned_by,
     'Tgl Fumigasi': p.fumigation_date || '-', 'Umur Fumigasi (hr)': p.aging_days ?? '-', 'Status Fumigasi': p.fum_status || '-',
+    'Peringatan FFFO (per box)': FFFO_LABEL[f.status] || f.status, 'FFFO LOT': fffoLotLabel(p.lot_code, 0), 'Acuan Fumigasi Tertua': f.refDate ? fmtDate(f.refDate) : '-',
+    'Selisih vs Acuan (hr)': f.gap ?? '-', 'Sumber FFFO': f.source,
   }));
 
   await writeWorkbook([
@@ -75,6 +132,6 @@ export async function exportDashboardExcel(data: DashboardData, rows: PoRow[], r
     { name: '5. Staging Evidence', rows: stagingRows },
     { name: '6. Armada Dispatch', rows: dispatchRows },
     { name: '7. Picking Logs', rows: pickRows },
-    { name: '8. Picking Manual', rows: manualRows.map((m: any) => ({ 'WH': m.wh_id, 'Tanggal Order': m.order_date, 'LOT': m.lot_code, 'Qty Manual (CT)': m.qty_ct, 'Stok Valid IB saat input (CT)': m.eligible_ct ?? '-', 'Flag Fumigasi': m.fum_flag || '-', 'Diinput Oleh': m.updated_by, 'Waktu': t(m.updated_at) })) },
+    { name: '8. Picking Manual', rows: manualRows.map((m: any) => ({ 'WH': m.wh_id, 'Tanggal Order': m.order_date, 'LOT': m.lot_code, 'Qty Manual (CT)': m.qty_ct, 'Stok Valid IB saat input (CT)': m.eligible_ct ?? '-', 'Flag Fumigasi': m.fum_flag || '-', 'FFFO': 'Tidak diketahui (manual tanpa SN)', 'Fumigasi Tertua Tersedia (IB aktif)': refOf(m.lot_code) ? fmtDate(refOf(m.lot_code)!.date) : '-', 'Diinput Oleh': m.updated_by, 'Waktu': t(m.updated_at) })) },
   ], `Laporan_Lengkap_VCPOP_${data.date}_${data.wh}_RIT-${ritFilter.replace(/:/g, '')}.xlsx`);
 }

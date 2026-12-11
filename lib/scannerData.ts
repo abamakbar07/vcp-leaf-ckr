@@ -85,6 +85,19 @@ function fumFields(f: any) {
   };
 }
 
+const FFFO_STATUSES = new Set(['OK', 'NOT_FFFO', 'UNKNOWN']);
+function fffoFields(f: any) {
+  const status = String(f?.fffo_status ?? '');
+  if (!FFFO_STATUSES.has(status)) return null;
+  const ref = String(f?.fffo_ref_date ?? '');
+  const gap = optNum(f?.fffo_gap_days);
+  return {
+    fffo_status: status,
+    fffo_ref_date: /^\d{4}-\d{2}-\d{2}$/.test(ref) ? ref : null,
+    fffo_gap_days: gap === null ? null : Math.round(gap),
+  };
+}
+
 /** Insert dengan kolom fumigasi; kalau kolomnya belum ada (SQL inventory belum jalan) simpan tanpa kolom itu */
 async function insertWithFum(table: string, base: Record<string, unknown>, fum: Record<string, unknown>) {
   let { error } = await db.from(table).insert([{ ...base, ...fum }]);
@@ -351,8 +364,8 @@ export async function pickingData(wh: string, date: string) {
 
   const selectPicks = (cols: string) => fetchPaged<any>((f, t) => db.from(T_PICK).select(cols).eq('wh_id', wh).eq('order_date', date).order('id').range(f, t));
   let logs: any[];
-  try { logs = await selectPicks('lot_code, net_weight_kg, fum_status'); }
-  catch (e: any) { if (FUM_COLS_RE.test(e?.message || '')) logs = await selectPicks('lot_code, net_weight_kg'); else throw e; }
+  try { logs = await selectPicks('lot_code, serial_number, net_weight_kg, fum_status'); }
+  catch (e: any) { if (FUM_COLS_RE.test(e?.message || '')) logs = await selectPicks('lot_code, serial_number, net_weight_kg'); else throw e; }
 
   // Picking manual (tabel opsional; kalau belum ada cukup diabaikan)
   const man = await db.from(T_MANUAL).select('lot_code, qty_ct').eq('wh_id', wh).eq('order_date', date);
@@ -370,7 +383,16 @@ export async function insertPick(body: any, by: string) {
   const wh = reqStr(body?.wh, 'WHID', 20);
   const date = reqDate(body?.date);
   const base = { wh_id: wh, order_date: date, ...scanFields(body?.scan), scanned_by: by };
-  const { error, sqlMissing } = await insertWithFum(T_PICK, base, fumFields(body?.fum));
+  const fum = fumFields(body?.fum);
+  // FFFO: kolom fffo_* (migration 20261209_picking_fffo.sql); kalau belum ada, simpan tanpa kolom itu
+  const fffo = fffoFields(body?.fffo);
+  if (fffo) {
+    const { error } = await db.from(T_PICK).insert([{ ...base, ...fum, ...fffo }]);
+    if (!error) return { duplicate: false, sqlMissing: false };
+    if ((error as any).code === '23505') return { duplicate: true, sqlMissing: false };
+    if (!/fffo_/.test(error.message) && !FUM_COLS_RE.test(error.message)) throw error;
+  }
+  const { error, sqlMissing } = await insertWithFum(T_PICK, base, fum);
   if (error) {
     if ((error as any).code === '23505') return { duplicate: true, sqlMissing };
     throw error;
