@@ -6,7 +6,7 @@
 
 Built for **ASSA Logistics**.
 
-A web app for running day-to-day warehouse work for leaf and clove material. It covers outbound picking and loading, inbound ASN and receiving, inventory control, delivery notes (*surat jalan*), management dashboards, and a public Hioki data-logger tool.
+A web app for running day-to-day warehouse work for leaf and clove material. It covers outbound picking and loading, inbound ASN and receiving, inventory control, delivery notes (*surat jalan*), management dashboards, and a Hioki data-logger tool.
 
 Built with **Next.js 16 (App Router, Turbopack)**, **React 19**, **Tailwind CSS 4** and **Supabase** (Postgres + Storage).
 
@@ -29,7 +29,7 @@ Built with **Next.js 16 (App Router, Turbopack)**, **React 19**, **Tailwind CSS 
 | Admin Panel | `/admin` | Administrator, Admin | User and PIN management, SKU master, order and inventory imports, exports |
 | Profile | `/profile` | All signed-in users | Change your own PIN |
 | Order Email | `/tools/order-email` | Administrator, Admin | Reads customer order emails (`.msg`), keeps the latest version per ship date, flags revisions, and downloads an Excel in the **Import Order** format for Admin Panel |
-| Hioki Tools | `/tools/hioki` | **Public** (no login needed) | Upload and collect temperature/humidity logger files |
+| Hioki Tools | `/tools/hioki` | All signed-in users | Upload and collect temperature/humidity logger files |
 
 The landing page (`/`) links to each module.
 
@@ -79,12 +79,11 @@ Create `.env.local` in the project root:
 
 ```bash
 NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon key>
 SUPABASE_SERVICE_ROLE_KEY=<service role key>   # server-only: never expose to the browser
 APP_BASE_URL=https://<your-domain>              # optional: base URL for public report links (default: request origin)
 ```
 
-`SUPABASE_SERVICE_ROLE_KEY` is used only by server code ([lib/supabaseAdmin.ts](lib/supabaseAdmin.ts)) and the seed script. Do not commit `.env.local`.
+`SUPABASE_SERVICE_ROLE_KEY` is used only by server code ([lib/supabaseAdmin.ts](lib/supabaseAdmin.ts)) and the scripts. Do not commit `.env.local`. The app does **not** use the Supabase anon key: see [Security model](#security-model).
 
 ### 3. Set up the database
 
@@ -98,12 +97,20 @@ Run the SQL files in [supabase/migrations/](supabase/migrations/) in order, usin
 
 > **Note:** These migrations do **not** cover the whole schema. The operational tables (`vcp-op-orders`, `vcp-op-order_items`, `vcp-op-sku_master`, `vcp-op-scan_logs`, `vcp-op-picking_logs`, `vcp-op-picking_manual`, `vcp-op-po_status`, `vcp-op-outbound_dispatch_sessions`, `vcp-op-staging_monitoring_logs`), the inbound and inventory tables (`inbound_asn`, `inbound_asn_items`, `inbound_asn_summary`, `inbound_scan_logs`, `inventory_balance`, `inventory_balance_current`, `inventory_snapshots`, `app_settings`, `hioki_uploads`) and the RPC `finalize_inventory_snapshot` must already exist in your Supabase project.
 >
-> The auth code also reads and writes an `app_users.pin` column, while the migration defines `pin_hash`. Make sure the live table matches the code.
+> PINs are stored only as argon2id hashes in `app_users.pin_hash`.
+
+**Security hardening migrations** (run each one *after* the code that needs it is deployed):
+
+1. `20261211_pin_hash.sql`, then `npx tsx scripts/hash-pins.ts` to hash the existing PINs, then deploy, then `20261212_drop_plain_pin.sql`. Deploying before the backfill locks everyone out
+2. `20261213_hioki_lockdown.sql`: `hioki_uploads` and the `hioki-uploads` bucket are server-only (bucket private)
+3. `20261214_admin_lockdown.sql`: SKU master, inventory snapshots, `app_settings`, `finalize_inventory_snapshot`
+4. `20261215_evidence_upload_lockdown.sql`: no anonymous uploads to `staging-evidence`
+5. `20261216_final_lockdown.sql`: revokes every anon/authenticated grant in `public` (tables, views, sequences, functions), drops their policies and storage policies, and changes default privileges so new objects are not exposed. It ends with check queries
 
 Create these **Storage buckets**:
 
-- `staging-evidence`: photos from staging monitoring and dispatch. Must be **public**: the public evidence report and Excel links show these photo URLs directly
-- `hioki-uploads`: Hioki logger files
+- `staging-evidence`: photos from staging monitoring, dispatch and the loading dock. Must be **public**: the public evidence report and Excel links show these photo URLs directly. Uploads go only through signed upload URLs issued by `/api/uploads/evidence`
+- `hioki-uploads`: Hioki logger files. **Private**: downloads use short-lived signed URLs from the server
 
 ### 4. Seed initial users (optional)
 
@@ -188,14 +195,15 @@ app/                 Routes (App Router)
   r/[token]/         Public evidence report page
   dock/              Timeslot Loading Dock (dock/register = public driver form); API in api/dock/
   admin/ dashboard/ inbound/ inventory/ loading/ scanner/ profile/ login/
-  tools/hioki/       Public Hioki logger tool
+  tools/hioki/       Hioki logger tool
   tools/surat-jalan/ Delivery note generator
 components/          UI, grouped by module (admin, dashboard, dock, inbound, inventory, reports, scanner, tools, ui)
 config/              reportShare.ts: WhatsApp templates and report settings; dockTimeslot.ts: loading dock rules
 lib/                 Data access and domain logic
   auth/              PIN/session crypto, RBAC, session helpers
-  supabaseClient.ts  Browser client (anon key)
-  supabaseAdmin.ts   Server client (service role)
+  apiClient.ts       Browser fetch helper for /api/* (session cookie)
+  supabaseAdmin.ts   Server client (service role, server-only)
+  *Data.ts, *Server.ts  Server-only data access used by the API routes
   excel.ts, dashboardExport.ts   Import/export (xlsx)
   reports/           Server-side evidence report data, share links, WhatsApp message
   dock/              Loading dock data access, validation, plan matching
@@ -203,6 +211,16 @@ scripts/             One-off scripts (user seeding)
 supabase/migrations/ SQL migrations
 types/               Ambient type declarations
 ```
+
+---
+
+## Security model
+
+- **The browser never talks to the Supabase database.** Every read and write goes through a route under `app/api/`, which checks the session and the role's module with `requireApiAuth()` ([lib/auth/session.ts](lib/auth/session.ts)) and then uses the service-role client. The anon key is not used anywhere, and `20261216_final_lockdown.sql` removes every anon/authenticated grant.
+- **Photos** are uploaded straight to storage with a signed upload URL whose path the server chooses. The URLs saved with a record are checked against the expected folder.
+- **Pages** are protected twice: [proxy.ts](proxy.ts) sends requests without a session cookie to `/login`, and each page's server `RoleGuard` checks the role.
+- **Audit identity** (scanned by, loaded by, uploaded by, and so on) comes from the session, never from the request body.
+- `server-only` modules cannot be bundled into client code, and ESLint (`no-restricted-imports`) blocks creating a Supabase client outside [lib/supabaseAdmin.ts](lib/supabaseAdmin.ts) and `scripts/`.
 
 ---
 
