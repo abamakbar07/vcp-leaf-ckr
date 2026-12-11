@@ -2,16 +2,13 @@
 'use client';
 
 import { useState } from 'react';
-import { createClient } from '@supabase/supabase-js';
+import { api } from '@/lib/apiClient';
+import { findOrdersByPo } from '@/lib/orders';
 import GenerateReportButton from '@/components/reports/GenerateReportButton';
 import { PageContainer, PageHeader } from '@/components/ui/Page';
 import { BTN_PRIMARY, FIELD } from '@/components/ui/styles';
 
 export default function LoadingValidation() {
-  const supabase = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-  );
   const [activePO, setActivePO] = useState('');
   const [loadedItems, setLoadedItems] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -22,17 +19,16 @@ export default function LoadingValidation() {
   // 1. Fetch Loaded Items (Realtime or Poll)
   const fetchLoadedItems = async (po: string) => {
     setIsLoading(true);
-    const { data, error } = await supabase
-      .from('vcp-op-scan_logs')
-      .select('id, serial_number, lot_code, is_loaded')
-      .eq('po_number', po)
-      .eq('is_loaded', true)
-      .order('scanned_at', { ascending: false });
-
-    if (!error && data) setLoadedItems(data);
-    const { data: ords } = await supabase.from('vcp-op-orders').select('arrival_time').eq('po_number', po).order('arrival_time');
-    setRits(Array.from(new Set((ords || []).map((o: any) => o.arrival_time).filter(Boolean))));
-    setIsLoading(false);
+    try {
+      const [{ logs }, ords] = await Promise.all([
+        api<{ logs: any[] }>(`/api/scanner/loading?${new URLSearchParams({ loadedPo: po })}`),
+        findOrdersByPo(po),
+      ]);
+      setLoadedItems(logs);
+      setRits(Array.from(new Set(ords.map((o: any) => o.arrival_time).filter(Boolean) as string[])).sort());
+    } catch (err: any) {
+      setFeedback({ message: `❌ Error: ${err.message}`, type: 'error' });
+    } finally { setIsLoading(false); }
   };
 
   // 2. Undo Loading Scan Feature
@@ -41,22 +37,19 @@ export default function LoadingValidation() {
     
     // Revert the 'is_loaded' flag instead of deleting the row, 
     // keeping the item in the Picking phase.
-    const { error } = await supabase
-      .from('vcp-op-scan_logs')
-      .update({ is_loaded: false })
-      .eq('id', logId);
-
-    if (error) {
-      setFeedback({ message: `❌ Error: ${error.message}`, type: 'error' });
-    } else {
+    try {
+      await api('/api/scanner/loading', { method: 'POST', json: { action: 'unload', id: logId } });
       setFeedback({ message: `✅ Loading dibatalkan untuk SN ${serialNumber.slice(-8)}`, type: 'success' });
       setLoadedItems((prev) => prev.filter((item) => item.id !== logId));
+    } catch (err: any) {
+      setFeedback({ message: `❌ Error: ${err.message}`, type: 'error' });
     }
   };
 
   // 3. Report evidence publik per PO + RIT (link /r/<token>, dibuat lewat /api/reports/share)
   const markDispatched = async (rit: string) => {
-    await supabase.from('vcp-op-orders').update({ status: 'DISPATCHED' }).eq('po_number', activePO).eq('arrival_time', rit);
+    await api('/api/scanner/loading', { method: 'POST', json: { action: 'dispatched', po: activePO, rit } })
+      .catch((err: Error) => setFeedback({ message: `⚠️ Report dibuat, tapi status DISPATCHED gagal disimpan: ${err.message}`, type: 'warning' }));
   };
 
   return (

@@ -3,7 +3,7 @@
 'use client'; // Wajib untuk interaksi klien dan hooks di App Router
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { supabase } from '@/lib/supabaseClient';
+import { api } from '@/lib/apiClient';
 import { loadSkuMaps } from '@/lib/sku';
 import { fetchOrders, findOrdersByPo } from '@/lib/orders';
 import { parseHMSBarcode, playAudio, triggerHaptic, getISOWeek } from '@/lib/utils';
@@ -133,13 +133,10 @@ export default function ScannerApp() {
   const loadPODetails = useCallback(async (po: string, rit: string, whHint?: string) => {
     if (!po || !rit) { applyItems([]); setPoStatus(null); return; }
     try {
-      const { data: items, error: itemsError } = await supabase
-        .from('vcp-op-order_items').select('*').eq('po_number', po).eq('arrival_time', rit);
-      if (itemsError) throw itemsError;
-
-      const { data: logs, error: logsError } = await supabase
-        .from('vcp-op-scan_logs').select('lot_code, net_weight_kg').eq('po_number', po).eq('arrival_time', rit);
-      if (logsError) throw logsError;
+      // Item PO, hasil scan per LOT dan status Grouping/QC dalam 1 panggilan (status null kalau tabelnya belum ada)
+      const hdr = allOrders.find(o => o.po_number === po && ritOf(o) === rit);
+      const q = new URLSearchParams({ po, rit, wh: hdr ? whOf(hdr) : (whHint || 'WH01') });
+      const { items, logs, status: st } = await api<{ items: any[]; logs: { lot_code: string; net_weight_kg: number }[]; status: PoStatus | null }>(`/api/scanner/po?${q}`);
 
       const processed = (items || []).map((item: any) => {
         const totalWeight = (logs || [])
@@ -158,12 +155,7 @@ export default function ScannerApp() {
         catch (e) { console.error('Load IB:', e); ibKeyRef.current = ''; }
       }
 
-      // Status Grouping & QC (kalau tabel belum dibuat, cukup log error, scan tetap jalan)
-      const hdr = allOrders.find(o => o.po_number === po && ritOf(o) === rit);
-      const { data: st, error: stErr } = await supabase.from('vcp-op-po_status').select('*')
-        .eq('po_number', po).eq('arrival_time', rit).eq('wh_id', hdr ? whOf(hdr) : (whHint || 'WH01')).maybeSingle();
-      if (stErr) console.error('Load po_status:', stErr);
-      setPoStatus((st as PoStatus) || null);
+      setPoStatus(st || null);
     } catch (err: any) {
       notify(`Gagal Load PO Detail: ${err.message}`, 'error');
     }
@@ -217,22 +209,19 @@ export default function ScannerApp() {
   // --- SIMPAN SCAN ---
   const executeSaveScan = useCallback(async (parsed: ValidBarcode, po: string, rit: string, isBypassed: boolean, fum: FumCheck | null) => {
     try {
-      const base = {
-        po_number: po, arrival_time: rit, serial_number: parsed.serialNumber,
-        lot_code: parsed.lotCode, pmi_run_no: parsed.pmiRunNo, case_number: parsed.caseNo,
-        gross_weight_kg: parsed.grossWeight, net_weight_kg: parsed.netWeight,
-        moisture: parsed.moisture, grade_code: parsed.gradeCode,
-        is_bypassed: isBypassed, scanned_by: checkerName.trim() || 'anon',
-      };
-      const full = { ...base, fumigation_date: fum?.fumDate ?? null, aging_days: fum?.ageDays ?? null, fum_status: fum?.status ?? null };
-      let { error } = await supabase.from('vcp-op-scan_logs').insert([full]);
-      let sqlMissing = false;
-      // Kolom fumigasi belum ada (SQL belum dijalankan): jangan hentikan operasional, simpan tanpa catatan fumigasi
-      if (error && /fum_status|fumigation_date|aging_days/.test(error.message)) {
-        sqlMissing = true;
-        ({ error } = await supabase.from('vcp-op-scan_logs').insert([base]));
-      }
-      if (error) throw error;
+      // Server cek ulang PO/LOT/duplikat SN; scanned_by = user yang login.
+      // sqlMissing: kolom fumigasi belum ada (SQL belum dijalankan), scan tetap tersimpan tanpa catatan fumigasi
+      const { sqlMissing } = await api<{ sqlMissing: boolean }>('/api/scanner/scans', {
+        method: 'POST',
+        json: {
+          po, rit, is_bypassed: isBypassed,
+          scan: {
+            serial_number: parsed.serialNumber, lot_code: parsed.lotCode, pmi_run_no: parsed.pmiRunNo, case_number: parsed.caseNo,
+            gross_weight_kg: parsed.grossWeight, net_weight_kg: parsed.netWeight, moisture: parsed.moisture, grade_code: parsed.gradeCode,
+          },
+          fum: { fumigation_date: fum?.fumDate ?? null, aging_days: fum?.ageDays ?? null, fum_status: fum?.status ?? null },
+        },
+      });
 
       if (sqlMissing) notify(`⚠️ [${parsed.lotCode}] tersimpan, tapi kolom fumigasi belum ada di database (jalankan SQL inventory).`, 'warning');
       else if (fum?.status === 'EXPIRED') notify(`⚠️ [${parsed.lotCode}] tersimpan: fumigasi > ${fumLimitRef.current} hari (${fum.ageDays} hr)`, 'warning');
@@ -242,7 +231,7 @@ export default function ScannerApp() {
     } catch (err: any) {
       notify(`❌ DB Save Error: ${err.message}`, 'error');
     }
-  }, [checkerName, loadPODetails, notify]);
+  }, [loadPODetails, notify]);
 
   // --- PROSES SCAN (urutan validasi sama dengan versi statis) ---
   const processScan = useCallback(async (raw: string, po: string, rit: string) => {
@@ -266,9 +255,8 @@ export default function ScannerApp() {
     const reasons: string[] = [];
     let isBypassed = false;
     try {
-      const { data: existing, error } = await supabase
-        .from('vcp-op-scan_logs').select('po_number, arrival_time').eq('serial_number', parsed.serialNumber);
-      if (error) throw error;
+      const { usage: existing } = await api<{ usage: { po_number: string; arrival_time: string }[] }>(
+        `/api/scanner/serial?${new URLSearchParams({ sn: parsed.serialNumber })}`);
 
       if (existing && existing.length > 0) {
         if (existing.find(s => s.po_number === po && s.arrival_time === rit)) {
@@ -344,17 +332,12 @@ export default function ScannerApp() {
     const { field, next } = statusConfirm;
     const label = field === 'grouping' ? 'GROUPING' : 'QC';
     const hdr = allOrders.find(o => o.po_number === activePO && ritOf(o) === activeRit);
-    const now = new Date().toISOString();
     setStatusBusy(true);
     try {
-      const { error } = await supabase.from('vcp-op-po_status').upsert({
-        po_number: activePO, arrival_time: activeRit, wh_id: hdr ? whOf(hdr) : (activeWH || 'WH01'),
-        [`${field}_done`]: next,
-        [`${field}_at`]: next ? now : null,
-        [`${field}_by`]: next ? (checkerName.trim() || 'anon') : null,
-        updated_at: now,
-      }, { onConflict: 'po_number,arrival_time,wh_id' });
-      if (error) throw error;
+      await api('/api/scanner/po-status', {
+        method: 'PUT',
+        json: { po: activePO, rit: activeRit, wh: hdr ? whOf(hdr) : (activeWH || 'WH01'), field, next },
+      });
       notify(next ? `✅ ${label} tercatat` : `↩️ ${label} dibatalkan`, 'success');
       setStatusConfirm(null);
       await loadPODetails(activePO, activeRit);
@@ -462,7 +445,6 @@ _Reported via VCP-OP RF Scanner App_`;
           whList={whList}
           skuRef={skuRef}
           typeMap={typeMap}
-          checkerName={checkerName}
           notify={notify}
         />
       </div>
@@ -697,7 +679,7 @@ _Reported via VCP-OP RF Scanner App_`;
       )}
       {showMon && activePO && (
         <MonitoringModal
-          po={activePO} rit={activeRit} whId={activeWH} totalTargetCT={totalTargetCT}
+          po={activePO} rit={activeRit} totalTargetCT={totalTargetCT}
           checkerName={checkerName} notify={notify}
           onClose={() => { setShowMon(false); setMonTick(t => t + 1); inputRef.current?.focus(); }}
         />

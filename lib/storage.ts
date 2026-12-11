@@ -1,6 +1,6 @@
-import { supabase } from './supabaseClient';
-
-const BUCKET = 'staging-evidence';
+// lib/storage.ts - upload foto evidence dari browser. Server (POST /api/uploads/evidence) yang menentukan path
+// dan memberi signed upload URL; browser mengompres foto lalu PUT langsung ke Supabase Storage (tanpa anon key).
+import { api } from './apiClient';
 
 // Kompres foto: max lebar 1024px, JPEG kualitas 0.75 (sama seperti versi statis)
 export function compressImage(file: File, maxWidth = 1024, quality = 0.75): Promise<Blob> {
@@ -30,7 +30,20 @@ export function compressImage(file: File, maxWidth = 1024, quality = 0.75): Prom
   });
 }
 
-// Upload ke bucket staging-evidence, return public URL
+type SignedEvidence = { signedUrl: string; publicUrl: string };
+
+async function putSigned(target: Record<string, unknown>, blob: Blob): Promise<string> {
+  const { signedUrl, publicUrl } = await api<SignedEvidence>('/api/uploads/evidence', { method: 'POST', json: target });
+  // Format sama dengan supabase-js uploadToSignedUrl: FormData (cacheControl + file dengan key '')
+  const form = new FormData();
+  form.append('cacheControl', '3600');
+  form.append('', blob, 'photo.jpg');
+  const res = await fetch(signedUrl, { method: 'PUT', body: form });
+  if (!res.ok) throw new Error(`Upload foto gagal (${res.status}).`);
+  return publicUrl;
+}
+
+// Upload ke bucket staging-evidence (folder/prefix disanitasi server), return public URL
 export async function uploadPhoto(
   file: File | null | undefined,
   folder: string,
@@ -38,20 +51,12 @@ export async function uploadPhoto(
 ): Promise<string | null> {
   if (!file) return null;
   const blob = await compressImage(file);
-  const safeFolder = folder.replace(/[^a-zA-Z0-9_-]/g, '_');
-  const path = `${safeFolder}/${prefix}_${Date.now()}.jpg`;
-  const { error } = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg' });
-  if (error) throw error;
-  return supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+  return putSigned({ scope: 'scanner', folder, prefix }, blob);
 }
 
 // Foto Timeslot Loading Dock: staging-evidence/dock/<arrivalId>/<KATEGORI>_<epoch ms>.jpg
 // (folder bertingkat; API /api/dock/arrivals/:id/photos hanya menerima URL dengan pola ini)
 export async function uploadDockPhoto(file: File, arrivalId: number, category: string): Promise<string> {
   const blob = await compressImage(file, 1280, 0.75);
-  const safeCat = category.replace(/[^A-Z0-9_]/gi, '_');
-  const path = `dock/${arrivalId}/${safeCat}_${Date.now()}.jpg`;
-  const { error } = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg' });
-  if (error) throw error;
-  return supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+  return putSigned({ scope: 'dock', arrivalId, category }, blob);
 }

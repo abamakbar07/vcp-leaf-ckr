@@ -2,7 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { supabase } from '@/lib/supabaseClient';
+import { api } from '@/lib/apiClient';
 import Modal from './Modal';
 import { Notify } from './types';
 
@@ -26,14 +26,11 @@ export default function PickingLogsModal({ whId, orderDate, lots, onClose, onCha
 
   const load = useCallback(async () => {
     try {
-      let q = supabase.from('vcp-op-picking_logs')
-        .select('id, serial_number, lot_code, pmi_run_no, case_number, net_weight_kg')
-        .eq('wh_id', whId).eq('order_date', orderDate)
-        .order('scanned_at', { ascending: false }).limit(LIMIT);
-      if (lot) q = q.eq('lot_code', lot);
-      const { data, error } = await q;
-      if (error) throw error;
-      setRows(data || []);
+      // Server membatasi 200 baris terbaru (LIMIT)
+      const q = new URLSearchParams({ wh: whId, date: orderDate });
+      if (lot) q.set('lot', lot);
+      const { rows: data } = await api<{ rows: Row[] }>(`/api/scanner/picking/logs?${q}`);
+      setRows(data);
     } catch (err: any) { setError(err.message); }
   }, [whId, orderDate, lot]);
 
@@ -42,8 +39,7 @@ export default function PickingLogsModal({ whId, orderDate, lots, onClose, onCha
   const remove = async (id: number) => {
     if (!confirm('Yakin hapus scan picking ini?')) return;
     try {
-      const { error } = await supabase.from('vcp-op-picking_logs').delete().eq('id', id);
-      if (error) throw error;
+      await api(`/api/scanner/picking/logs?id=${id}`, { method: 'DELETE' });
       notify('🗑️ Scan picking dihapus!', 'success');
       await load();
       onChanged();
