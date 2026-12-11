@@ -1,7 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // lib/dashboardExport.ts - export Excel multi-sheet dari dashboard
-import { supabase } from './supabaseClient';
-import { fetchByPo, fetchPaged } from './db';
+import { api } from './apiClient';
 import { writeWorkbook } from './excel';
 import { STAGE_LABEL } from './stageLabels';
 import { DEFAULT_STD_NET, qtyCt } from './sku';
@@ -15,27 +14,9 @@ export async function exportDashboardExcel(data: DashboardData, rows: PoRow[], r
   const poList = Array.from(new Set(rows.map(r => r.po)));
   const inScope = (po: string, rit: string) => rows.some(r => r.po === po && (r.rit === rit || (r.rit === '-' && !rit)));
 
-  const [logs, staging, picks, manualRows] = await Promise.all([
-    fetchByPo<any>('vcp-op-scan_logs', '*', poList, ['id']),
-    fetchByPo<any>('vcp-op-staging_monitoring_logs', '*', poList, ['po_number', 'arrival_time']),
-    fetchPaged<any>((f, to) => {
-      let q: any = supabase.from('vcp-op-picking_logs').select('*').eq('order_date', data.date);
-      if (data.wh !== 'ALL') q = q.eq('wh_id', data.wh);
-      return q.order('id').range(f, to);
-    }).catch(() => [] as any[]),
-    fetchPaged<any>((f, to) => {
-      let q: any = supabase.from('vcp-op-picking_manual').select('*').eq('order_date', data.date).gt('qty_ct', 0);
-      if (data.wh !== 'ALL') q = q.eq('wh_id', data.wh);
-      return q.order('id').range(f, to);
-    }).catch(() => [] as any[]),
-  ]);
-
-  const dispatchIds = Array.from(new Set(rows.map(r => r.dispatchId).filter(Boolean)));
-  let dispatches: any[] = [];
-  if (dispatchIds.length > 0) {
-    const { data: disp } = await supabase.from('vcp-op-outbound_dispatch_sessions').select('*').in('id', dispatchIds as number[]);
-    dispatches = disp || [];
-  }
+  const dispatchIds = Array.from(new Set(rows.map(r => r.dispatchId).filter(Boolean))) as number[];
+  const { logs, staging, picks, manualRows, dispatches } = await api<{ logs: any[]; staging: any[]; picks: any[]; manualRows: any[]; dispatches: any[] }>(
+    '/api/dashboard/export', { method: 'POST', json: { date: data.date, wh: data.wh, pos: poList, dispatchIds } });
 
   const summary = rows.map((r, i) => ({
     'No': i + 1, 'PO Number': r.po, 'Warehouse': r.wh, 'RIT (Arrival)': r.rit, 'Blend': r.blend,

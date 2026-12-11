@@ -1,8 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// lib/inventorySearch.ts - pencarian detail Inventory Balance (filter dikerjakan di database, hasil di-page)
-import { supabase } from './supabaseClient';
-import { fetchPaged } from './db';
-import { shiftDays } from './orders';
+// lib/inventorySearch.ts - pencarian detail Inventory Balance (filter dikerjakan di server/database, hasil di-page).
+// Query-nya ada di lib/ibSearchServer.ts (POST /api/inventory/search); file ini hanya tipe + pemanggil API.
+import { api } from './apiClient';
 
 export type FumFilter = 'all' | 'valid' | 'expired' | 'nodate';
 export type IbSort = 'fum_asc' | 'location' | 'sku';
@@ -30,49 +29,22 @@ export interface IbDetail {
 
 export const IB_COLUMNS = 'id, customer_id, sku, sku_desc, location_id, zone_id, zone_group, serial_no, fumigation_date_eff, fum_from_registry, qty_fm, qty_availed, inventory_type';
 
-// Buang karakter yang punya arti khusus di filter PostgREST (koma, kurung, %, *)
-const clean = (s: string) => s.replace(/[^A-Za-z0-9_\-./ ]/g, '').trim();
-const tokens = (s: string) => s.split(/[\s,;]+/).map(clean).filter(Boolean);
-
-export function buildIbQuery(f: IbSearchFilters, opts: { count?: boolean } = {}) {
-  let q: any = supabase.from('inventory_balance_current').select(IB_COLUMNS, opts.count ? { count: 'exact' } : undefined);
-  if (f.onlyAvailable) q = q.gt('qty_availed', 0);
-  if (f.customer) q = q.eq('customer_id', f.customer);
-
-  const skuTokens = tokens(f.sku);
-  if (skuTokens.length > 0) q = q.or(skuTokens.map(t => `sku.ilike.${t}%`).join(','));
-  if (f.skuList) q = q.in('sku', f.skuList.length > 0 ? f.skuList : ['__NO_MATCH__']);
-
-  const locTokens = tokens(f.location);
-  if (locTokens.length > 0) q = q.or(locTokens.flatMap(t => [`location_id.ilike.%${t}%`, `zone_id.ilike.%${t}%`]).join(','));
-
-  const sn = clean(f.serial);
-  if (sn) q = q.ilike('serial_no', `%${sn}%`);
-
-  if (f.fumFrom) q = q.gte('fumigation_date_eff', f.fumFrom);
-  if (f.fumTo) q = q.lte('fumigation_date_eff', f.fumTo);
-
-  // Valid = umur <= batas pada tanggal pengiriman  <=>  tanggal fumigasi >= pengiriman - batas
-  const cutoff = f.delivery ? shiftDays(f.delivery, -f.limit) : '';
-  if (f.fumStatus === 'nodate') q = q.is('fumigation_date_eff', null);
-  else if (f.fumStatus === 'valid' && cutoff) q = q.gte('fumigation_date_eff', cutoff);
-  else if (f.fumStatus === 'expired' && cutoff) q = q.lt('fumigation_date_eff', cutoff);
-
-  if (f.sort === 'fum_asc') q = q.order('fumigation_date_eff', { ascending: true, nullsFirst: false });
-  else if (f.sort === 'location') q = q.order('zone_id', { ascending: true }).order('sku', { ascending: true });
-  else q = q.order('sku', { ascending: true }).order('fumigation_date_eff', { ascending: true, nullsFirst: false });
-  return q.order('id', { ascending: true });
-}
-
 const num = (r: any): IbDetail => ({ ...r, qty_fm: Number(r.qty_fm) || 0, qty_availed: Number(r.qty_availed) || 0 });
+const SEARCH_URL = '/api/inventory/search';
 
 export async function searchIb(f: IbSearchFilters, page: number, pageSize: number): Promise<{ rows: IbDetail[]; total: number }> {
-  const { data, error, count } = await buildIbQuery(f, { count: true }).range(page * pageSize, page * pageSize + pageSize - 1);
-  if (error) throw error;
-  return { rows: (data || []).map(num), total: count ?? (data || []).length };
+  const res = await api<{ rows: any[]; total: number | null }>(SEARCH_URL, { method: 'POST', json: { filters: f, page, pageSize, count: true } });
+  return { rows: res.rows.map(num), total: res.total ?? res.rows.length };
 }
 
+// Export: diambil per halaman 5000 baris (batas ukuran respons server), sampai habis atau cap tercapai
+const EXPORT_PAGE = 5000;
 export async function exportAllIb(f: IbSearchFilters, cap = 50000): Promise<IbDetail[]> {
-  const rows = await fetchPaged<any>((from, to) => buildIbQuery(f).range(from, Math.min(to, cap - 1)));
-  return rows.slice(0, cap).map(num);
+  const out: IbDetail[] = [];
+  for (let page = 0; out.length < cap; page++) {
+    const { rows } = await api<{ rows: any[] }>(SEARCH_URL, { method: 'POST', json: { filters: f, page, pageSize: EXPORT_PAGE, count: false } });
+    out.push(...rows.map(num));
+    if (rows.length < EXPORT_PAGE) break;
+  }
+  return out.slice(0, cap);
 }

@@ -161,7 +161,7 @@ function InboundApp() {
               value={view} onChange={setView} />
 
             {view === 'scan' && (
-              <RecordTab asn={doc} reloadKey={reloadKey} skuMap={skuMap} typeMap={typeMap} checker={checker} notify={notify}
+              <RecordTab asn={doc} reloadKey={reloadKey} skuMap={skuMap} typeMap={typeMap} notify={notify}
                 onAddSkus={skus => setForm({ initial: detail, addSkus: skus })} onReopen={toggleStatus} />
             )}
             {view === 'receive' && <ReceiveTab asn={doc} checker={checker} notify={notify} />}

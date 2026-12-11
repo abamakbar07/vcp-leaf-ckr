@@ -58,7 +58,7 @@ export const reqId = (v: unknown): number => {
 };
 
 /** Kolom barcode HMS hasil parsing di browser (whitelist) */
-function scanFields(s: any) {
+export function scanFields(s: any) {
   const net = optNum(s?.net_weight_kg);
   if (net === null || net <= 0 || net > 5000) throw new ScannerError('Berat net tidak valid.');
   return {

@@ -12,7 +12,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 
-import { supabase } from '@/lib/supabaseClient';
+import { api } from '@/lib/apiClient';
 import StockCardPrintModal, {
   StockCardItem,
 } from '@/components/inventory/StockCardPrintModal';
@@ -64,24 +64,12 @@ interface DetailRow {
   inventory_type: string | null;
 }
 
-interface StockCardSourceRow {
-  id: number;
-  zone_id: string | null;
-  sku: string | null;
-  qty_availed: number | string | null;
-}
-
 // ============================================================
 // CONSTANTS & HELPERS
 // ============================================================
 
-const PAGE_SIZE = 1000;
-
 const nf = (n: number) =>
   Number(n.toFixed(2)).toLocaleString('id-ID');
-
-const normalizeText = (value: unknown): string =>
-  String(value ?? '').trim();
 
 // ============================================================
 // MAIN PAGE
@@ -190,15 +178,9 @@ export default function InventoryPage() {
     setDetail({});
 
     try {
-      const { data, error } = await supabase.rpc(
-        'inventory_summary',
-        {
-          p_delivery: delivery,
-          p_limit: limit,
-        }
+      const { rows: data } = await api<{ rows: any[] }>(
+        `/api/inventory/summary?${new URLSearchParams({ delivery, limit: String(limit) })}`
       );
-
-      if (error) throw error;
 
       const mappedRows: SumRow[] = (data || []).map(
         (r: any) => ({
@@ -230,78 +212,14 @@ export default function InventoryPage() {
   // STOCK CARD DATA FETCHING
   // ==========================================================
 
+  // Agregasi per Zone + SKU dilakukan di server (respons kecil walau IB besar)
   const fetchStockCardItems = useCallback(async (): Promise<
     StockCardItem[]
   > => {
-    const aggregated = new Map<
-      string,
-      {
-        id: string;
-        location: string;
-        lot_code: string;
-        stock_box: number;
-      }
-    >();
-
-    let from = 0;
-
-    while (true) {
-      const to = from + PAGE_SIZE - 1;
-
-      const { data, error } = await supabase
-        .from('inventory_balance_current')
-        .select('id, zone_id, sku, qty_availed')
-        .gt('qty_availed', 0)
-        .order('id', { ascending: true })
-        .range(from, to);
-
-      if (error) {
-        throw error;
-      }
-
-      const batch = (data || []) as StockCardSourceRow[];
-
-      for (const row of batch) {
-        const location =
-          normalizeText(row.zone_id).toUpperCase() ||
-          'UNASSIGNED';
-
-        const lotCode = normalizeText(row.sku) || '-';
-
-        const quantity = Number(row.qty_availed) || 0;
-
-        if (quantity <= 0) continue;
-
-        // One stock card row per Location + SKU.
-        const key = `${location}::${lotCode}`;
-
-        const existing = aggregated.get(key);
-
-        if (existing) {
-          existing.stock_box += quantity;
-        } else {
-          aggregated.set(key, {
-            id: key,
-            location,
-            lot_code: lotCode,
-            stock_box: quantity,
-          });
-        }
-      }
-
-      // No more records to retrieve.
-      if (batch.length < PAGE_SIZE) {
-        break;
-      }
-
-      from += PAGE_SIZE;
-    }
-
-    return Array.from(aggregated.values()).sort(
-      (a, b) =>
-        a.location.localeCompare(b.location) ||
-        a.lot_code.localeCompare(b.lot_code)
+    const { items } = await api<{ items: StockCardItem[] }>(
+      '/api/inventory/stock-card'
     );
+    return items;
   }, []);
 
   // ==========================================================
@@ -432,23 +350,9 @@ export default function InventoryPage() {
     }));
 
     try {
-      let query: any = supabase
-        .from('inventory_balance_current')
-        .select(
-          'id, customer_id, sku, zone_id, zone_group, serial_no, fumigation_date_eff, fum_from_registry, qty_fm, qty_availed, inventory_type'
-        )
-        .eq('sku', r.sku)
-        .gt('qty_availed', 0);
-
-      query = r.customer_id
-        ? query.eq('customer_id', r.customer_id)
-        : query.is('customer_id', null);
-
-      const { data, error } = await query
-        .order('id')
-        .limit(5000);
-
-      if (error) throw error;
+      const { rows: data } = await api<{ rows: DetailRow[] }>(
+        `/api/inventory/locations?${new URLSearchParams({ sku: r.sku, customer: r.customer_id || '' })}`
+      );
 
       setDetail((d) => ({
         ...d,
@@ -482,14 +386,9 @@ export default function InventoryPage() {
     if (!value) return;
 
     try {
-      const { data, error } = await supabase
-        .from('inventory_balance_current')
-        .select(
-          'id, customer_id, sku, zone_id, zone_group, serial_no, fumigation_date_eff, fum_from_registry, qty_fm, qty_availed, inventory_type'
-        )
-        .eq('serial_no', value);
-
-      if (error) throw error;
+      const { rows: data } = await api<{ rows: DetailRow[] }>(
+        `/api/inventory/serial?${new URLSearchParams({ sn: value })}`
+      );
 
       setSnRows((data || []) as DetailRow[]);
 
