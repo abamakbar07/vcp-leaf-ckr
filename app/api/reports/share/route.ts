@@ -5,6 +5,7 @@ import { MIN_EVIDENCE_PHOTOS } from '@/config/reportShare';
 import { findActiveLink, getOrCreateShareLink, reportUrl } from '@/lib/reports/shareLinks';
 import { resolveTarget, type TargetInput } from '@/lib/reports/shareTarget';
 import { buildShareMessage } from '@/lib/reports/shareMessage';
+import { serverError } from '@/lib/apiError';
 
 // Report dock dibuat Security (tanpa akses dashboard) -> cek modul 'dock'; scope lain tetap 'dashboard'
 const moduleFor = (scope: unknown) => (scope === 'dock' ? 'dock' : 'dashboard') as 'dock' | 'dashboard';
@@ -26,7 +27,7 @@ export async function GET(request: Request) {
       url: link ? reportUrl(link.token, request.url) : null,
     });
   } catch (e: any) {
-    return NextResponse.json({ error: e?.message || 'Gagal cek status report.' }, { status: 500 });
+    return serverError(e, 'Gagal cek status report.');
   }
 }
 
@@ -55,6 +56,6 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ url, message: text, waUrl, created });
   } catch (e: any) {
-    return NextResponse.json({ error: e?.message || 'Gagal membuat link report.' }, { status: 500 });
+    return serverError(e, 'Gagal membuat link report.');
   }
 }

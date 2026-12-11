@@ -3,6 +3,7 @@
 // Scan SN (inbound_scan_logs) tetap ditulis dari client.
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { docKey, type AsnItem, type AsnSummary, type DocInput, type DocStatus, type InputSource } from '@/lib/inbound';
+import { logServerError } from '@/lib/apiError';
 
 const T_HEAD = 'inbound_asn';
 const T_ITEMS = 'inbound_asn_items';
@@ -128,7 +129,8 @@ export async function deleteDoc(id: number): Promise<{ deleted: boolean; scans: 
 /** Respons error JSON untuk route /api/inbound/* */
 export function inboundErrorResponse(e: any, fallback: string) {
   if (e instanceof InboundError) return Response.json({ error: e.message, ...(e.extra || {}) }, { status: e.status });
-  return Response.json({ error: e?.message || fallback }, { status: 500 });
+  logServerError(fallback, e);
+  return Response.json({ error: fallback }, { status: 500 });
 }
 
 /** Dokumen bertanggal `date` + dokumen 7 hari sebelumnya yang masih OPEN (untuk dashboard) */

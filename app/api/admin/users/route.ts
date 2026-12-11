@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireApiAuth, logAuditEvent } from '@/lib/auth/session';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
-import { generateSecurePin } from '@/lib/auth/crypto';
+import { escapeLike, generateSecurePin, hashPin } from '@/lib/auth/crypto';
 import { ALL_ROLES, canManageTargetUser, UserRole } from '@/lib/auth/rbac';
 
 // export const runtime = 'nodejs';
@@ -37,7 +37,7 @@ export async function POST(request: Request) {
   const auth = await requireApiAuth('admin');
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
-  const body = await request.json();
+  const body = await request.json().catch(() => ({}));
   const userId = String(body.user_id || '').trim();
   const fullName = String(body.full_name || '').trim();
   const role = String(body.role || '') as UserRole;
@@ -63,7 +63,7 @@ export async function POST(request: Request) {
   const { data: existing } = await supabaseAdmin
     .from('app_users')
     .select('id')
-    .ilike('user_id', userId)
+    .ilike('user_id', escapeLike(userId))
     .maybeSingle();
 
   if (existing) {
@@ -78,7 +78,7 @@ export async function POST(request: Request) {
       user_id: userId,
       full_name: fullName,
       role,
-      pin: initialPin,
+      pin_hash: await hashPin(initialPin),
       must_change_pin: true,
       is_active: true,
       created_by: auth.user.user_id,

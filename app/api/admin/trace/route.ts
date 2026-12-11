@@ -8,6 +8,7 @@ import { requireApiAuth } from '@/lib/auth/session';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { docLabel } from '@/lib/inbound';
 import { DEFAULT_FUM_LIMIT } from '@/lib/inventory';
+import { serverError } from '@/lib/apiError';
 import {
   TRACE_MAX_SERIALS, TRACE_MAX_SKUS, TRACE_ROW_CAP, fumOf, parseTraceQuery, stageOf, daysBetweenIso,
   type TraceIb, type TraceInbound, type TraceItem, type TraceManual, type TraceMode, type TraceOutbound,
@@ -191,6 +192,6 @@ export async function GET(request: Request) {
     };
     return NextResponse.json(body);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : 'Gagal melakukan tracing.' }, { status: 500 });
+    return serverError(e, 'Gagal melakukan tracing.');
   }
 }

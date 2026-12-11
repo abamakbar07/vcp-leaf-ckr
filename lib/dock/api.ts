@@ -2,10 +2,12 @@
 // lib/dock/api.ts - SERVER ONLY. Helper kecil untuk route handler /api/dock/*
 import { NextResponse } from 'next/server';
 import { DockError } from './data';
+import { logServerError } from '@/lib/apiError';
 
 export function errorResponse(e: any, fallback: string) {
   if (e instanceof DockError) return NextResponse.json({ error: e.message }, { status: e.status });
-  return NextResponse.json({ error: e?.message || fallback }, { status: 500 });
+  logServerError(fallback, e);
+  return NextResponse.json({ error: fallback }, { status: 500 });
 }
 
 export function parseId(v: string): number | null {
