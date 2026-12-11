@@ -1,13 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { supabase } from '@/lib/supabaseClient';
-import { fetchPaged } from '@/lib/db';
-import { HIOKI_BUCKET, HIOKI_TABLE, fmtBytes, prefixToLabel, sanitizeName, type HiokiRow } from '@/lib/tools/hioki';
+import { api } from '@/lib/apiClient';
+import { fmtBytes, prefixToLabel, sanitizeName, type HiokiRow } from '@/lib/tools/hioki';
 import type { ToastType } from '@/components/ui/Toast';
 
 interface Props {
-  collector: string;
   notify: (msg: string, type?: ToastType) => void;
 }
 
@@ -24,7 +22,7 @@ function triggerDownload(blobOrUrl: Blob | string, filename: string) {
   if (typeof blobOrUrl !== 'string') setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
-export default function CollectPanel({ collector, notify }: Props) {
+export default function CollectPanel({ notify }: Props) {
   const [rows, setRows] = useState<HiokiRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [from, setFrom] = useState('');
@@ -41,14 +39,11 @@ export default function CollectPanel({ collector, notify }: Props) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchPaged<HiokiRow>((f, t) => {
-        let query: any = supabase.from(HIOKI_TABLE).select('*');
-        if (from) query = query.gte('batch_at', new Date(`${from}T00:00:00`).toISOString());
-        if (to) { const d = new Date(`${to}T00:00:00`); d.setDate(d.getDate() + 1); query = query.lt('batch_at', d.toISOString()); }
-        if (status === 'pending') query = query.is('collected_at', null);
-        if (status === 'collected') query = query.not('collected_at', 'is', null);
-        return query.order('batch_at', { ascending: false }).order('id', { ascending: false }).range(f, t);
-      });
+      // Batas tanggal dihitung di zona waktu perangkat (sama seperti sebelumnya), dikirim sebagai ISO
+      const params = new URLSearchParams({ status });
+      if (from) params.set('from', new Date(`${from}T00:00:00`).toISOString());
+      if (to) { const d = new Date(`${to}T00:00:00`); d.setDate(d.getDate() + 1); params.set('to', d.toISOString()); }
+      const { rows: data } = await api<{ rows: HiokiRow[] }>(`/api/tools/hioki?${params}`);
       setRows(data);
       setSelected(new Set());
     } catch (err: any) { notify(`❌ Gagal memuat data: ${err.message}`, 'error'); }
@@ -85,19 +80,26 @@ export default function CollectPanel({ collector, notify }: Props) {
 
   const chunks = <T,>(arr: T[], n: number) => Array.from({ length: Math.ceil(arr.length / n) }, (_, i) => arr.slice(i * n, i * n + n));
 
+  // collected_by dicatat server dari user yang login
   const markRows = async (ids: number[], on: boolean) => {
-    for (const c of chunks(ids, 100)) {
-      const { error } = await supabase.from(HIOKI_TABLE)
-        .update({ collected_at: on ? new Date().toISOString() : null, collected_by: on ? (collector.trim() || 'anon') : null }).in('id', c);
-      if (error) throw error;
+    for (const c of chunks(ids, 1000)) await api('/api/tools/hioki', { method: 'PATCH', json: { ids: c, collected: on } });
+  };
+
+  type SignedFile = { id: number; name: string; url: string | null };
+  const signUrls = async (ids: number[], attachment: boolean) => {
+    const out: SignedFile[] = [];
+    for (const c of chunks(ids, 200)) {
+      const { files } = await api<{ files: SignedFile[] }>('/api/tools/hioki/download-urls', { method: 'POST', json: { ids: c, attachment } });
+      out.push(...files);
     }
+    return new Map(out.map(f => [f.id, f]));
   };
 
   const downloadOne = async (r: HiokiRow) => {
     try {
-      const { data, error } = await supabase.storage.from(HIOKI_BUCKET).createSignedUrl(r.storage_path, 120, { download: r.stored_name });
-      if (error) throw error;
-      triggerDownload(data.signedUrl, r.stored_name);
+      const f = (await signUrls([r.id], true)).get(r.id);
+      if (!f?.url) throw new Error('file tidak ditemukan');
+      triggerDownload(f.url, r.stored_name);
     } catch (err: any) { notify(`❌ Gagal download: ${err.message}`, 'error'); }
   };
 
@@ -108,14 +110,18 @@ export default function CollectPanel({ collector, notify }: Props) {
     try {
       const JSZip = (await import('jszip')).default;
       const zip = new JSZip();
+      const urls = await signUrls(picked.map(r => r.id), false);
       let idx = 0; let done = 0;
       const worker = async () => {
         while (true) {
           const i = idx++;
           if (i >= picked.length) return;
           const r = picked[i];
-          const { data, error } = await supabase.storage.from(HIOKI_BUCKET).download(r.storage_path);
-          if (error || !data) throw new Error(`${r.storage_path}: ${error?.message || 'file kosong'}`);
+          const url = urls.get(r.id)?.url;
+          if (!url) throw new Error(`${r.storage_path}: file tidak ditemukan`);
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(`${r.storage_path}: download gagal (${res.status})`);
+          const data = await res.blob();
           zip.file(`${sanitizeName(r.serial_device)}/${r.stored_name}`, data);
           done += 1; setProgress({ done, total: picked.length });
         }
@@ -144,12 +150,7 @@ export default function CollectPanel({ collector, notify }: Props) {
     if (!confirm(`Hapus ${picked.length} file (${fmtBytes(pickedSize)}) dari server? Tindakan ini tidak bisa dibatalkan.`)) return;
     setBusy(true);
     try {
-      for (const c of chunks(picked, 100)) {
-        const { error } = await supabase.storage.from(HIOKI_BUCKET).remove(c.map(r => r.storage_path));
-        if (error) throw error;
-        const { error: e2 } = await supabase.from(HIOKI_TABLE).delete().in('id', c.map(r => r.id));
-        if (e2) throw e2;
-      }
+      for (const c of chunks(picked, 1000)) await api('/api/tools/hioki', { method: 'DELETE', json: { ids: c.map(r => r.id) } });
       notify(`🗑️ ${picked.length} file dihapus.`, 'success');
       await load();
     } catch (err: any) { notify(`❌ Gagal hapus: ${err.message}`, 'error'); await load(); }

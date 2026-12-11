@@ -1,23 +1,21 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { supabase } from '@/lib/supabaseClient';
-import { fetchPaged } from '@/lib/db';
+import { api } from '@/lib/apiClient';
 import {
-  HIOKI_BUCKET, HIOKI_TABLE, batchPrefix, dupKey, fmtBytes, planPaths, parseSelection, prefixToLabel,
+  batchPrefix, dupKey, fmtBytes, planPaths, parseSelection, prefixToLabel,
   type HiokiSelection,
 } from '@/lib/tools/hioki';
 import type { ToastType } from '@/components/ui/Toast';
 
 interface Props {
-  collector: string;
   notify: (msg: string, type?: ToastType) => void;
 }
 
 type FileState = 'pending' | 'uploading' | 'done' | 'error';
 const CONCURRENCY = 3;
 
-export default function UploadPanel({ collector, notify }: Props) {
+export default function UploadPanel({ notify }: Props) {
   const [sel, setSel] = useState<HiokiSelection | null>(null);
   const [dupKeys, setDupKeys] = useState<Set<string>>(new Set());
   const [skipDup, setSkipDup] = useState(false);
@@ -58,8 +56,7 @@ export default function UploadPanel({ collector, notify }: Props) {
     setChecking(true);
     try {
       const serials = Array.from(new Set(s.luw.map(f => f.serial)));
-      const rows = await fetchPaged<any>((from, to) =>
-        supabase.from(HIOKI_TABLE).select('serial_device, original_name, size_bytes').in('serial_device', serials).order('id').range(from, to));
+      const { rows } = await api<{ rows: any[] }>('/api/tools/hioki/existing', { method: 'POST', json: { serials } });
       setDupKeys(new Set(rows.map(r => dupKey(r.serial_device, r.original_name, Number(r.size_bytes)))));
     } catch (err: any) {
       notify(`⚠️ Gagal cek riwayat upload: ${err.message}`, 'warning');
@@ -86,7 +83,6 @@ export default function UploadPanel({ collector, notify }: Props) {
 
   const start = async () => {
     if (!sel || queue.length === 0) return;
-    if (!collector.trim()) return notify('⚠️ Isi nama collector di bagian atas dulu.', 'warning');
 
     // Prefix diambil sekali saat upload dimulai; percobaan ulang memakai prefix yang sama
     if (!batchRef.current) {
@@ -107,21 +103,27 @@ export default function UploadPanel({ collector, notify }: Props) {
         const i = idx++;
         if (i >= todo.length) return;
         const f = todo[i];
-        const { stored, path } = plan[f.id];
+        const { path } = plan[f.id];
         setSt(f.id, 'uploading');
         try {
-          const { error } = await supabase.storage.from(HIOKI_BUCKET).upload(path, f.file, { contentType: 'application/octet-stream', upsert: true });
-          if (error) throw error;
-          const { error: e2 } = await supabase.from(HIOKI_TABLE).insert([{
-            batch_id: prefix, batch_at: iso, serial_device: f.serial, original_name: f.name, stored_name: stored,
-            storage_path: path, size_bytes: f.size, file_modified_at: new Date(f.file.lastModified).toISOString(),
-            source_path: f.relPath, uploaded_by: collector.trim(),
-          }]);
-          // 23505 = baris sudah ada (percobaan ulang), anggap sukses
-          if (e2 && (e2 as any).code !== '23505') {
-            await supabase.storage.from(HIOKI_BUCKET).remove([path]);
-            throw e2;
-          }
+          // 1) URL upload bertanda tangan dari server (cek login + pola path), 2) PUT langsung ke storage,
+          // 3) catat ke tabel lewat API (uploader = user yang login; server hapus file kalau pencatatan gagal)
+          const { signedUrl } = await api<{ signedUrl: string }>('/api/tools/hioki/upload-url', {
+            method: 'POST', json: { storage_path: path, serial_device: f.serial, batch_id: prefix },
+          });
+          const fd = new FormData();
+          fd.append('cacheControl', '3600');
+          fd.append('', f.file);
+          const put = await fetch(signedUrl, { method: 'PUT', body: fd });
+          if (!put.ok) throw new Error(`Upload ke storage gagal (${put.status})`);
+          await api('/api/tools/hioki', {
+            method: 'POST',
+            json: {
+              batch_id: prefix, batch_at: iso, serial_device: f.serial, original_name: f.name,
+              storage_path: path, size_bytes: f.size, file_modified_at: new Date(f.file.lastModified).toISOString(),
+              source_path: f.relPath,
+            },
+          });
           setSt(f.id, 'done'); ok += 1;
         } catch (err: any) {
           setSt(f.id, 'error', err.message || String(err)); fail += 1;

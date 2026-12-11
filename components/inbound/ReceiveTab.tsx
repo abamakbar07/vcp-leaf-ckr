@@ -1,8 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { supabase } from '@/lib/supabaseClient';
-import { fetchPaged } from '@/lib/db';
+import { api } from '@/lib/apiClient';
 import { sortForReceive, type AsnSummary, type InboundLog } from '@/lib/inbound';
 import BarcodeView from './BarcodeView';
 import type { ToastType } from '@/components/ui/Toast';
@@ -40,7 +39,7 @@ export default function ReceiveTab({ asn, checker, notify }: Props) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const rows = await fetchPaged<InboundLog>((f, t) => supabase.from('inbound_scan_logs').select('*').eq('asn_id', asnId).order('id').range(f, t));
+      const { logs: rows } = await api<{ logs: InboundLog[] }>(`/api/inbound/docs/${asnId}/scans`);
       setLogs(sortForReceive(rows));
     } catch (err: any) { notify(`❌ Gagal memuat SN: ${err.message}`, 'error'); }
     finally { setLoading(false); }
@@ -68,8 +67,10 @@ export default function ReceiveTab({ asn, checker, notify }: Props) {
     const prev = logs;
     setLogs(p => p.map(x => (x.id === l.id ? { ...x, wms_received_at: at, wms_received_by: by } : x))); // optimistis
     try {
-      const { error } = await supabase.from('inbound_scan_logs').update({ wms_received_at: at, wms_received_by: by }).eq('id', l.id);
-      if (error) throw error;
+      // Server mencatat waktu + nama user yang login; tampilan disamakan dengan hasil server
+      const { log } = await api<{ log: Pick<InboundLog, 'id' | 'wms_received_at' | 'wms_received_by'> }>(
+        `/api/inbound/scans/${l.id}`, { method: 'PATCH', json: { received: on } });
+      setLogs(p => p.map(x => (x.id === log.id ? { ...x, ...log } : x)));
       // Tampilan "semua": lanjut ke SN berikutnya. Tampilan "belum": item hilang dari daftar, index otomatis menunjuk SN berikutnya.
       if (on && filter === 'all') setIdx(i => Math.min(i + 1, list.length - 1));
     } catch (err: any) {

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // lib/dashboardData.ts - ambil & hitung semua data dashboard untuk satu tanggal (+ filter WH)
-import { supabase } from './supabaseClient';
-import { fetchByPo, fetchPaged, whOf } from './db';
+import { api } from './apiClient';
+import { whOf } from './db';
 import { loadSkuMaps } from './sku';
 import { shiftDays, todayLocal } from './orders';
 import { DEFAULT_FUM_LIMIT, ibStaleness, loadCurrentSnapshot, loadFumigationLimit } from './inventory';
@@ -52,7 +52,7 @@ const r2 = (n: number) => +n.toFixed(2);
 export async function fetchOrderFilters(): Promise<{ wh_id: string | null; arrival_date: string }[]> {
   // Hanya 180 hari terakhir (+ order mendatang) supaya pilihan tanggal tidak menarik seluruh riwayat order
   const since = shiftDays(todayLocal(), -180);
-  return fetchPaged<any>((f, t) => supabase.from('vcp-op-orders').select('wh_id, arrival_date').gte('arrival_date', since).order('arrival_date', { ascending: false }).order('po_number').range(f, t));
+  return (await api<{ dates: { wh_id: string | null; arrival_date: string }[] }>(`/api/dashboard/order-dates?since=${since}`)).dates;
 }
 
 export async function loadSkuMap(): Promise<Map<string, number>> {
@@ -60,54 +60,19 @@ export async function loadSkuMap(): Promise<Map<string, number>> {
 }
 
 export async function fetchDashboard(date: string, wh: string, sku: Map<string, number>): Promise<DashboardData> {
-  const tableErrors: string[] = [];
   const std = (lot: string) => sku.get(lot) || 200;
 
-  const allOrders = await fetchPaged<any>((f, t) => supabase.from('vcp-op-orders').select('*')
-    .eq('arrival_date', date).order('po_number').order('arrival_time').range(f, t));
-  const orders = allOrders.filter(o => wh === 'ALL' || whOf(o) === wh);
-  const poList = Array.from(new Set(orders.map(o => o.po_number)));
-  const pk = (o: any) => `${o.po_number}|${o.arrival_time}`;
-  const pairSet = new Set(orders.map(pk));
-
-  // Tabel yang mungkin belum dibuat tidak boleh merusak dashboard
-  const safe = async <T,>(label: string, fn: () => Promise<T[]>): Promise<T[]> => {
-    try { return await fn(); } catch (e: any) { tableErrors.push(`${label}: ${e.message}`); return []; }
-  };
-
-  const dispatchIds = Array.from(new Set(orders.map(o => o.dispatch_id).filter(Boolean)));
-
-  // Kolom fumigasi baru: kalau SQL belum dijalankan, ambil tanpa kolom itu supaya dashboard tetap tampil
-  const withFum = async <T,>(cols: string, run: (c: string) => Promise<T[]>): Promise<T[]> => {
-    try { return await run(`${cols}, fum_status, aging_days`); }
-    catch (e: any) { if (/fum_status|aging_days/.test(e?.message || '')) return run(cols); throw e; }
-  };
-
-  const [items, logs, statuses, monitors, picks, sessions, manualRows, fumLimit, snapshot] = await Promise.all([
-    safe('order_items', () => fetchByPo<any>('vcp-op-order_items', 'po_number, arrival_time, lot_code, qty_usage_ct', poList, ['po_number', 'lot_code'])),
-    safe('scan_logs', () => withFum<any>('po_number, arrival_time, lot_code, net_weight_kg, is_loaded, is_bypassed',
-      c => fetchByPo<any>('vcp-op-scan_logs', c, poList, ['id']))),
-    safe('po_status', () => fetchByPo<any>('vcp-op-po_status', '*', poList, ['po_number'])),
-    safe('staging_monitoring_logs', () => fetchByPo<any>('vcp-op-staging_monitoring_logs', '*', poList, ['po_number', 'arrival_time'])),
-    safe('picking_logs', () => withFum<any>('wh_id, lot_code, net_weight_kg', c => fetchPaged<any>((f, t) => {
-      let q: any = supabase.from('vcp-op-picking_logs').select(c).eq('order_date', date);
-      if (wh !== 'ALL') q = q.eq('wh_id', wh);
-      return q.order('id').range(f, t);
-    }))),
-    safe<any>('dispatch_sessions', async () => {
-      if (dispatchIds.length === 0) return [];
-      const { data, error } = await supabase.from('vcp-op-outbound_dispatch_sessions').select('*').in('id', dispatchIds);
-      if (error) throw error;
-      return data || [];
-    }),
-    safe('picking_manual', () => fetchPaged<any>((f, t) => {
-      let q: any = supabase.from('vcp-op-picking_manual').select('wh_id, lot_code, qty_ct, fum_flag, eligible_ct').eq('order_date', date).gt('qty_ct', 0);
-      if (wh !== 'ALL') q = q.eq('wh_id', wh);
-      return q.order('id').range(f, t);
-    })),
+  // Data mentah dari server (order tanggal + WH, item, scan, status, evidence, picking, armada).
+  // Tabel opsional yang gagal dimuat dilaporkan di tableErrors tanpa merusak dashboard.
+  const q = new URLSearchParams({ date, wh });
+  const [raw, fumLimit, snapshot] = await Promise.all([
+    api<{ orders: any[]; items: any[]; logs: any[]; statuses: any[]; monitors: any[]; picks: any[]; sessions: any[]; manualRows: any[]; tableErrors: string[] }>(`/api/dashboard/outbound?${q}`),
     loadFumigationLimit().catch(() => DEFAULT_FUM_LIMIT),
     loadCurrentSnapshot(),
   ]);
+  const { orders, items, logs, statuses, monitors, picks, sessions, manualRows, tableErrors } = raw;
+  const pk = (o: any) => `${o.po_number}|${o.arrival_time}`;
+  const pairSet = new Set(orders.map(pk));
 
   // ---- index per PO + RIT ----
   const targetByPo = new Map<string, Map<string, number>>();

@@ -10,6 +10,7 @@ import { EXPORT_MAX_RANGE_DAYS, MIN_EVIDENCE_PHOTOS, REPORT_TIMEZONE, fmtEta } f
 import { STAGE_LABEL, STAGE_ORDER, type Stage } from '@/lib/stage';
 import { ORDER_COLUMNS, loadDispatchSessions, loadShipments, type DispatchInfo, type OrderRef } from '@/lib/reports/shipmentData';
 import { ensureLinksBulk, reportUrl } from '@/lib/reports/shareLinks';
+import { serverError } from '@/lib/apiError';
 
 const CHUNK = 500;
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
@@ -79,7 +80,7 @@ export async function GET(request: Request) {
 
   // Cek query pertama sebelum mulai streaming, supaya error DB masih bisa dikembalikan sebagai JSON
   const first = await ordersQuery(0);
-  if (first.error) return NextResponse.json({ error: first.error.message }, { status: 500 });
+  if (first.error) return serverError(first.error, 'Gagal memuat data export.');
 
   const out = new PassThrough();
   const wb = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: out, useStyles: true, useSharedStrings: false });

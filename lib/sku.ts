@@ -1,7 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // lib/sku.ts - SKU Master: berat standar (net per CT) + material type
-import { supabase } from './supabaseClient';
-import { fetchPaged } from './db';
+import { api } from './apiClient';
 
 export interface SkuMasterRow {
   lot_code: string;
@@ -17,24 +16,19 @@ export function normalizeMaterialType(v: any): string | null {
   return s === '' ? null : s;
 }
 
-// Kolom material_type baru ada setelah migration 20261201 dijalankan; sebelum itu app tetap jalan tanpa type
+// SKU Master dibaca lewat /api/sku-master (server: lib/skuData.ts). hasTypeColumn = false kalau migration 20261201 belum jalan.
 export async function loadSkuMaster(): Promise<{ rows: SkuMasterRow[]; hasTypeColumn: boolean }> {
-  const run = (cols: string) =>
-    fetchPaged<any>((f, t) => supabase.from('vcp-op-sku_master').select(cols).order('lot_code').range(f, t));
-  try {
-    const rows = await run('lot_code, std_net_weight_kg, material_type');
-    return {
-      hasTypeColumn: true,
-      rows: rows.map(r => ({ lot_code: r.lot_code, std_net_weight_kg: Number(r.std_net_weight_kg), material_type: normalizeMaterialType(r.material_type) })),
-    };
-  } catch (e: any) {
-    if (!/material_type/.test(e?.message || '')) throw e;
-    const rows = await run('lot_code, std_net_weight_kg');
-    return {
-      hasTypeColumn: false,
-      rows: rows.map(r => ({ lot_code: r.lot_code, std_net_weight_kg: Number(r.std_net_weight_kg), material_type: null })),
-    };
-  }
+  return api<{ rows: SkuMasterRow[]; hasTypeColumn: boolean }>('/api/sku-master');
+}
+
+/** Upsert banyak SKU (Admin), dikirim per 500 baris */
+export async function saveSkuRows(rows: { lot_code: string; std_net_weight_kg: number; material_type?: string | null }[]): Promise<void> {
+  for (let i = 0; i < rows.length; i += 500) await api('/api/sku-master', { method: 'POST', json: { rows: rows.slice(i, i + 500) } });
+}
+
+/** Ubah satu SKU (Admin) */
+export async function updateSkuRow(lot_code: string, update: { std_net_weight_kg?: number; material_type?: string | null }): Promise<void> {
+  await api('/api/sku-master', { method: 'PATCH', json: { lot_code, ...update } });
 }
 
 export const toWeightMap = (rows: SkuMasterRow[]) => new Map(rows.map(r => [r.lot_code, r.std_net_weight_kg] as const));

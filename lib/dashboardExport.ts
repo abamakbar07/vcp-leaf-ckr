@@ -1,12 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // lib/dashboardExport.ts - export Excel multi-sheet dari dashboard
-import { supabase } from './supabaseClient';
-import { fetchByPo, fetchPaged } from './db';
+import { api } from './apiClient';
 import { writeWorkbook } from './excel';
 import { STAGE_LABEL } from './stageLabels';
 import { DEFAULT_STD_NET, qtyCt } from './sku';
 import type { DashboardData, PoRow } from './dashboardData';
-import { IbCache, fmtDate } from './inventory';
+import { IbCache, fmtDate, type IbRow, type SnapshotMeta } from './inventory';
 import { FFFO_LABEL, checkFffo, evaluateLotFffo, oldestAvailable, type FffoLotResult, type FffoRef, type FffoStatus } from './fffo';
 
 const t = (iso?: string | null) => (iso ? new Date(iso).toLocaleString('id-ID') : '-');
@@ -17,59 +16,36 @@ export async function exportDashboardExcel(data: DashboardData, rows: PoRow[], r
   const poList = Array.from(new Set(rows.map(r => r.po)));
   const inScope = (po: string, rit: string) => rows.some(r => r.po === po && (r.rit === rit || (r.rit === '-' && !rit)));
 
-  const [logs, staging, picks, manualRows] = await Promise.all([
-    fetchByPo<any>('vcp-op-scan_logs', '*', poList, ['id']),
-    fetchByPo<any>('vcp-op-staging_monitoring_logs', '*', poList, ['po_number', 'arrival_time']),
-    fetchPaged<any>((f, to) => {
-      let q: any = supabase.from('vcp-op-picking_logs').select('*').eq('order_date', data.date);
-      if (data.wh !== 'ALL') q = q.eq('wh_id', data.wh);
-      return q.order('id').range(f, to);
-    }).catch(() => [] as any[]),
-    fetchPaged<any>((f, to) => {
-      let q: any = supabase.from('vcp-op-picking_manual').select('*').eq('order_date', data.date).gt('qty_ct', 0);
-      if (data.wh !== 'ALL') q = q.eq('wh_id', data.wh);
-      return q.order('id').range(f, to);
-    }).catch(() => [] as any[]),
-  ]);
+  const dispatchIds = Array.from(new Set(rows.map(r => r.dispatchId).filter(Boolean))) as number[];
+  const { logs, staging, picks, manualRows, dispatches, ib: ibRaw } = await api<{
+    logs: any[]; staging: any[]; picks: any[]; manualRows: any[]; dispatches: any[];
+    ib?: { snapshot: SnapshotMeta | null; rows: IbRow[]; picked: string[] };
+  }>('/api/dashboard/export', { method: 'POST', json: { date: data.date, wh: data.wh, pos: poList, dispatchIds, lots: data.lots.map(l => l.lot) } });
 
   // ---- FFFO: pakai hasil saat scan (kolom fffo_*); kalau kosong (data lama) dihitung dari IB aktif ----
   const ib = new IbCache();
-  const lotList = Array.from(new Set([...data.lots.map(l => l.lot), ...picks.map((p: any) => p.lot_code)])).filter(Boolean);
-  const pickedSn = new Set<string>(picks.map((p: any) => p.serial_number).filter(Boolean));
-  if (data.ib.hasSnapshot && lotList.length > 0) {
-    try {
-      await ib.loadMeta();
-      await ib.ensureLots(lotList);
-      const since = ib.meta?.finalized_at || ib.meta?.created_at;
-      for (let i = 0; since && i < lotList.length; i += 40) {
-        const chunk = lotList.slice(i, i + 40);
-        const rowsSn = await fetchPaged<any>((f, to) => supabase.from('vcp-op-picking_logs').select('serial_number')
-          .in('lot_code', chunk).gte('scanned_at', since).order('id').range(f, to));
-        rowsSn.forEach(r => { if (r.serial_number) pickedSn.add(r.serial_number); });
-      }
-    } catch (e) { console.error('FFFO IB:', e); }
-  }
+  if (ibRaw?.snapshot) { ib.meta = ibRaw.snapshot; ib.addRows(ibRaw.rows || []); }
+  const pickedSn = new Set<string>([...(ibRaw?.picked || []), ...picks.map((p: any) => p.serial_number).filter(Boolean)]);
   const hasIb = !!ib.meta;
   const refByLot = new Map<string, FffoRef | null>();
   const refOf = (lot: string) => {
     if (!refByLot.has(lot)) refByLot.set(lot, hasIb ? oldestAvailable(ib.rowsOfLot(lot), data.date, data.ib.limit, pickedSn) : null);
     return refByLot.get(lot) ?? null;
   };
+  const fumOfPick = (p: any): string | null => p.fumigation_date || (hasIb ? ib.lookup(p.serial_number)?.fumigation_date_eff : null) || null;
   const fffoOf = (p: any): { status: FffoStatus; refDate: string | null; gap: number | null; source: string } => {
     if (p.fffo_status) return { status: p.fffo_status as FffoStatus, refDate: p.fffo_ref_date ?? null, gap: p.fffo_gap_days ?? null, source: 'Saat scan' };
-    const fum = p.fumigation_date || (hasIb ? ib.lookup(p.serial_number)?.fumigation_date_eff : null) || null;
-    const c = checkFffo(fum, refOf(p.lot_code), hasIb);
+    const c = checkFffo(fumOfPick(p), refOf(p.lot_code), hasIb);
     return { status: c.status, refDate: c.refDate, gap: c.gapDays, source: hasIb ? 'IB aktif (saat export)' : '-' };
   };
   const fffoPicks = picks.map((p: any) => ({ p, f: fffoOf(p) }));
-  const fffoLot = new Map<string, { ok: number; bad: number; unk: number; maxGap: number }>();
+  const fffoLot = new Map<string, { ok: number; bad: number; unk: number }>();
   fffoPicks.forEach(({ p, f }) => {
-    const c = fffoLot.get(p.lot_code) || { ok: 0, bad: 0, unk: 0, maxGap: 0 };
-    if (f.status === 'OK') c.ok += 1; else if (f.status === 'NOT_FFFO') { c.bad += 1; c.maxGap = Math.max(c.maxGap, f.gap || 0); } else c.unk += 1;
+    const c = fffoLot.get(p.lot_code) || { ok: 0, bad: 0, unk: 0 };
+    if (f.status === 'OK') c.ok += 1; else if (f.status === 'NOT_FFFO') c.bad += 1; else c.unk += 1;
     fffoLot.set(p.lot_code, c);
   });
   // Penilaian FFFO per LOT setelah picking (tidak tergantung urutan scan): masih adakah stok valid lebih tua yang tertinggal?
-  const fumOfPick = (p: any): string | null => p.fumigation_date || (hasIb ? ib.lookup(p.serial_number)?.fumigation_date_eff : null) || null;
   const lotEval = new Map<string, FffoLotResult>();
   const evalLot = (lot: string) => {
     if (!lotEval.has(lot)) {
@@ -87,13 +63,6 @@ export async function exportDashboardExcel(data: DashboardData, rows: PoRow[], r
     const extra = [c && c.unk > 0 && e.status !== 'UNKNOWN' ? `${c.unk} box tanpa data` : '', manual > 0 ? 'ada manual' : ''].filter(Boolean);
     return extra.length > 0 ? `${base} (${extra.join(', ')})` : base;
   };
-
-  const dispatchIds = Array.from(new Set(rows.map(r => r.dispatchId).filter(Boolean)));
-  let dispatches: any[] = [];
-  if (dispatchIds.length > 0) {
-    const { data: disp } = await supabase.from('vcp-op-outbound_dispatch_sessions').select('*').in('id', dispatchIds as number[]);
-    dispatches = disp || [];
-  }
 
   const summary = rows.map((r, i) => ({
     'No': i + 1, 'PO Number': r.po, 'Warehouse': r.wh, 'RIT (Arrival)': r.rit, 'Blend': r.blend,

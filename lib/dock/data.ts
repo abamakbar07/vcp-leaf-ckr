@@ -132,7 +132,7 @@ export async function createArrival(v: RegistrationInput): Promise<{ arrival: Do
     }
     if ((error as any).code !== '23505') throw error; // bentrok nomor antrian -> coba nomor berikutnya
   }
-  throw new Error('Gagal membuat nomor antrian, coba lagi.');
+  throw new DockError('Gagal membuat nomor antrian, coba lagi.', 503);
 }
 
 /** Hubungkan otomatis ke plan kalau no. kontainer / DN cocok persis & tidak ambigu */

@@ -32,7 +32,8 @@ export const ROLE_DEFAULT_HOME: Record<UserRole, string> = {
 };
 
 // dock = Timeslot Loading Dock (kedatangan + foto evidence); dockPlan = planning & rekap dock (Admin)
-export type AppModule = 'operational' | 'dashboard' | 'admin' | 'hioki' | 'profile' | 'dock' | 'dockPlan';
+// users = User Management (tambah/edit/hapus akun), khusus Administrator
+export type AppModule = 'operational' | 'dashboard' | 'admin' | 'hioki' | 'profile' | 'dock' | 'dockPlan' | 'users';
 
 const MODULE_PERMISSIONS: Record<AppModule, UserRole[]> = {
   hioki: ['Administrator', 'Admin', 'Management', 'Checker', 'FD', 'Security'],
@@ -42,6 +43,7 @@ const MODULE_PERMISSIONS: Record<AppModule, UserRole[]> = {
   admin: ['Administrator', 'Admin'],
   dock: ['Administrator', 'Admin', 'Checker', 'FD', 'Security'],
   dockPlan: ['Administrator', 'Admin'],
+  users: ['Administrator'],
 };
 
 export function canAccessModule(role: UserRole, module: AppModule): boolean {
@@ -52,6 +54,7 @@ export function canAccessPath(role: UserRole, pathname: string): boolean {
   if (pathname === '/' || pathname.startsWith('/tools/hioki')) return true;
   if (pathname.startsWith('/profile')) return true;
   if (pathname.startsWith('/dashboard')) return canAccessModule(role, 'dashboard');
+  if (pathname === '/admin/users' || pathname.startsWith('/admin/users/')) return canAccessModule(role, 'users');
   if (pathname.startsWith('/admin') || pathname.startsWith('/tools/order-email')) return canAccessModule(role, 'admin');
   if (pathname.startsWith('/dock/register')) return true;
   if (pathname.startsWith('/dock')) return canAccessModule(role, 'dock');
@@ -68,47 +71,34 @@ export function canAccessPath(role: UserRole, pathname: string): boolean {
 }
 
 /**
- * Enforces Level 1 (Administrator) vs Level 2 (Admin) management boundaries.
+ * Aturan pengelolaan akun di User Management (hanya Administrator):
+ * - akun Super User hanya boleh diubah/dihapus oleh Super User lain
+ * - tidak boleh mengubah role sendiri, menonaktifkan diri sendiri, atau menghapus akun sendiri
  */
 export function canManageTargetUser(
   actor: AuthenticatedUser,
-  target: { user_id: string; role: UserRole; is_super_user?: boolean },
-  requestedNewRole?: UserRole
+  target: { id?: string; user_id: string; role: UserRole; is_super_user?: boolean },
+  options: { requestedNewRole?: UserRole; action?: 'update' | 'delete' } = {}
 ): { allowed: boolean; reason?: string } {
-  if (actor.role !== 'Administrator' && actor.role !== 'Admin') {
-    return { allowed: false, reason: 'Insufficient administrative privileges.' };
+  const { requestedNewRole, action = 'update' } = options;
+
+  if (!canAccessModule(actor.role, 'users')) {
+    return { allowed: false, reason: 'Only Administrators can manage user accounts.' };
   }
 
-  // Super User accounts can only be modified by themselves or another Super User
   if (target.is_super_user && !actor.is_super_user) {
-    return { allowed: false, reason: 'Super User accounts cannot be modified.' };
+    return { allowed: false, reason: 'Super User accounts can only be modified by another Super User.' };
   }
 
-  // Level 2 Admin restrictions
-  if (actor.role === 'Admin') {
-    if (target.role === 'Administrator' || target.role === 'Admin') {
-      return {
-        allowed: false,
-        reason: 'Admin role cannot modify Administrator or peer Admin accounts.',
-      };
-    }
-    if (requestedNewRole === 'Administrator' || requestedNewRole === 'Admin') {
-      return {
-        allowed: false,
-        reason: 'Admin role cannot assign Administrator or Admin privileges.',
-      };
-    }
-    if (actor.user_id.toLowerCase() === target.user_id.toLowerCase() && requestedNewRole) {
-      return { allowed: false, reason: 'Self privilege elevation is prohibited.' };
-    }
+  const isSelf =
+    (target.id !== undefined && target.id === actor.id) ||
+    actor.user_id.toLowerCase() === target.user_id.toLowerCase();
+
+  if (isSelf && action === 'delete') {
+    return { allowed: false, reason: 'You cannot delete your own account.' };
   }
 
-  // Prevent Administrator from accidentally demoting themselves
-  if (
-    actor.user_id.toLowerCase() === target.user_id.toLowerCase() &&
-    requestedNewRole &&
-    requestedNewRole !== actor.role
-  ) {
+  if (isSelf && requestedNewRole && requestedNewRole !== actor.role) {
     return { allowed: false, reason: 'You cannot modify your own assigned role.' };
   }
 

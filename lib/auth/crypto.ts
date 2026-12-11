@@ -1,7 +1,18 @@
 import crypto from 'crypto';
+import { hash as argon2Hash, verify as argon2Verify } from '@node-rs/argon2';
 
 export function isValidPinFormat(pin: string): boolean {
   return /^\d{6}$/.test(pin);
+}
+
+/** Format User ID yang valid (sama dengan aturan pembuatan user di Admin) */
+export function isValidUserIdFormat(userId: string): boolean {
+  return /^[a-zA-Z0-9._-]{2,32}$/.test(userId);
+}
+
+/** Escape karakter wildcard LIKE/ILIKE (%, _, \\) supaya .ilike() menjadi pencocokan persis */
+export function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
 export function isWeakPin(pin: string): boolean {
@@ -30,15 +41,27 @@ export function generateSecurePin(excludeSet?: Set<string>): string {
   throw new Error('Failed to generate unique non-predictable 6-digit PIN');
 }
 
-export function verifyPin(inputPin: string, storedPin: string | null): boolean {
-  if (!isValidPinFormat(inputPin)) return false;
-  const candidate = Buffer.from(inputPin, 'utf8');
-  const expected = Buffer.from(
-    storedPin && isValidPinFormat(storedPin) ? storedPin : '000000',
-    'utf8'
-  );
-  const match = crypto.timingSafeEqual(candidate, expected);
-  return Boolean(storedPin) && match;
+// argon2id (default algoritma @node-rs/argon2) dengan parameter OWASP: 19 MiB, 2 iterasi, 1 thread
+const ARGON2_OPTIONS = { memoryCost: 19456, timeCost: 2, parallelism: 1 };
+
+// Hash dummy dipakai saat user tidak ditemukan / belum punya hash, supaya waktu respons login sama
+let dummyHashPromise: Promise<string> | null = null;
+const dummyHash = () => (dummyHashPromise ??= argon2Hash('000000-dummy-pin', ARGON2_OPTIONS));
+
+export function hashPin(pin: string): Promise<string> {
+  return argon2Hash(pin, ARGON2_OPTIONS);
+}
+
+/** Verifikasi PIN terhadap hash argon2 di app_users.pin_hash. Selalu menjalankan argon2 (timing konstan). */
+export async function verifyPinHash(inputPin: string, storedHash: string | null | undefined): Promise<boolean> {
+  const target = storedHash || (await dummyHash());
+  let match = false;
+  try {
+    match = await argon2Verify(target, isValidPinFormat(inputPin) ? inputPin : '');
+  } catch {
+    match = false;
+  }
+  return Boolean(storedHash) && isValidPinFormat(inputPin) && match;
 }
 
 export function generateSessionToken(): { rawToken: string; tokenHash: string } {

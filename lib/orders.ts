@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // lib/orders.ts - query order berbasis rentang tanggal (tidak lagi menarik seluruh riwayat order)
-import { supabase } from './supabaseClient';
-import { fetchByPo, fetchPaged } from './db';
+// Data diambil lewat /api/orders* dan /api/admin/orders* (sesi login), bukan query Supabase langsung dari browser.
+import { api } from './apiClient';
 
 export const todayLocal = () => new Date().toLocaleDateString('sv-SE'); // YYYY-MM-DD, zona waktu perangkat
 
@@ -13,34 +13,26 @@ export function shiftDays(iso: string, days: number): string {
 
 // Order dengan arrival_date >= (hari ini - sinceDays). sinceDays = null -> semua. Order masa depan selalu ikut.
 export async function fetchOrders(sinceDays: number | null, ascending = false): Promise<any[]> {
-  const since = sinceDays === null ? null : shiftDays(todayLocal(), -sinceDays);
-  return fetchPaged<any>((f, t) => {
-    let q: any = supabase.from('vcp-op-orders').select('*');
-    if (since) q = q.gte('arrival_date', since);
-    return q.order('arrival_date', { ascending }).order('arrival_time').order('po_number').range(f, t);
-  });
+  // Batas tanggal dihitung dari zona waktu perangkat (sama seperti sebelumnya)
+  const params = new URLSearchParams();
+  if (sinceDays !== null) params.set('since', shiftDays(todayLocal(), -sinceDays));
+  if (ascending) params.set('asc', '1');
+  return (await api<{ orders: any[] }>(`/api/orders?${params}`)).orders;
 }
 
 // Cari satu PO langsung ke database (dipakai kalau PO tidak ada di rentang yang sudah dimuat)
 export async function findOrdersByPo(po: string): Promise<any[]> {
-  const { data, error } = await supabase.from('vcp-op-orders').select('*').eq('po_number', po).order('arrival_date', { ascending: false });
-  if (error) throw error;
-  return data || [];
+  return (await api<{ orders: any[] }>(`/api/orders?po=${encodeURIComponent(po)}`)).orders;
 }
 
 // Ringkasan item (jumlah LOT + total CT) hanya untuk PO yang diminta
 export async function fetchItemStats(orders: { po_number: string; arrival_time: string }[]): Promise<Map<string, { lots: number; ct: number }>> {
-  const poList = Array.from(new Set(orders.map(o => o.po_number)));
-  const want = new Set(orders.map(o => `${o.po_number}___${o.arrival_time}`));
-  const items = await fetchByPo<any>('vcp-op-order_items', 'po_number, arrival_time, qty_usage_ct', poList, ['po_number', 'arrival_time', 'lot_code']);
   const m = new Map<string, { lots: number; ct: number }>();
-  items.forEach(i => {
-    const k = `${i.po_number}___${i.arrival_time}`;
-    if (!want.has(k)) return;
-    const cur = m.get(k) || { lots: 0, ct: 0 };
-    cur.lots += 1; cur.ct += Number(i.qty_usage_ct);
-    m.set(k, cur);
-  });
+  const pairs = orders.map(o => ({ po_number: o.po_number, arrival_time: o.arrival_time }));
+  for (let i = 0; i < pairs.length; i += 1000) {
+    const { stats } = await api<{ stats: Record<string, { lots: number; ct: number }> }>('/api/orders/item-stats', { method: 'POST', json: { orders: pairs.slice(i, i + 1000) } });
+    Object.entries(stats).forEach(([k, v]) => m.set(k, v));
+  }
   return m;
 }
 
@@ -63,95 +55,65 @@ export interface OrderHeaderEdit { wh_id: string; arrival_date: string; arrival_
 export const normRit = (t: string) => (/^\d{2}:\d{2}$/.test(t) ? `${t}:00` : t);
 
 export async function loadOrderDetail(po: string, rit: string): Promise<OrderDetail> {
-  const [items, logs, mon] = await Promise.all([
-    fetchPaged<any>((f, t) => supabase.from('vcp-op-order_items').select('lot_code, qty_usage_ct')
-      .eq('po_number', po).eq('arrival_time', rit).order('lot_code').range(f, t)),
-    fetchPaged<any>((f, t) => supabase.from('vcp-op-scan_logs').select('lot_code, net_weight_kg')
-      .eq('po_number', po).eq('arrival_time', rit).order('id').range(f, t)),
-    supabase.from('vcp-op-staging_monitoring_logs').select('po_number').eq('po_number', po).eq('arrival_time', rit).limit(1),
-  ]);
-  if (mon.error) throw mon.error;
-
-  // LOT yang sama (kalau ada duplikat lama) digabung
-  const merged = new Map<string, number>();
-  items.forEach(i => merged.set(i.lot_code, (merged.get(i.lot_code) || 0) + Number(i.qty_usage_ct)));
-  const scanned = new Map<string, { boxes: number; netKg: number }>();
-  logs.forEach(l => {
-    const s = scanned.get(l.lot_code) || { boxes: 0, netKg: 0 };
-    s.boxes += 1; s.netKg += Number(l.net_weight_kg) || 0;
-    scanned.set(l.lot_code, s);
-  });
-  const hasMonitoring = (mon.data || []).length > 0;
-  return {
-    items: Array.from(merged, ([lot_code, qty_usage_ct]) => ({ lot_code, qty_usage_ct })),
-    scanned, hasMonitoring, locked: logs.length > 0 || hasMonitoring,
-  };
+  const params = new URLSearchParams({ po, rit });
+  const d = await api<{ items: OrderItemRow[]; scanned: [string, { boxes: number; netKg: number }][]; hasMonitoring: boolean; locked: boolean }>(
+    `/api/admin/orders/detail?${params}`);
+  return { items: d.items, scanned: new Map(d.scanned), hasMonitoring: d.hasMonitoring, locked: d.locked };
 }
 
-const T_ORD = 'vcp-op-orders';
-const T_ITEMS = 'vcp-op-order_items';
-const must = ({ error }: { error: any }) => { if (error) throw error; };
-
 /**
- * Simpan perubahan satu PO. Client-side (tanpa transaksi), urutan langkah dibuat supaya kegagalan di tengah jalan
- * tidak menghapus item: RIT sama -> diff per LOT; RIT berubah -> buat baris baru dulu, hapus yang lama paling akhir.
+ * Simpan perubahan satu PO. Diproses di server (lib/ordersData.ts): item lama dibaca ulang di sana,
+ * RIT hanya boleh berubah kalau PO belum di-scan / monitoring / dispatch.
  */
 export async function saveOrderEdit(
   original: { po_number: string; arrival_time: string },
-  oldItems: OrderItemRow[],
   header: OrderHeaderEdit,
   items: OrderItemRow[],
 ): Promise<void> {
-  const po = original.po_number;
-  const oldRit = original.arrival_time;
-  const newRit = header.arrival_time;
-  const head = { wh_id: header.wh_id, arrival_date: header.arrival_date, blend_code: header.blend_code };
-  const itemRow = (rit: string, i: OrderItemRow) => ({
-    po_number: po, arrival_time: rit, blend_code: header.blend_code, lot_code: i.lot_code,
-    qty_usage_ct: i.qty_usage_ct, qty_spare_ct: i.qty_usage_ct, uom: 'CT',
-  });
+  await api('/api/admin/orders/detail', { method: 'PUT', json: { original, header, items } });
+}
 
-  if (newRit === oldRit) {
-    must(await supabase.from(T_ORD).update(head).eq('po_number', po).eq('arrival_time', oldRit));
+/** Import order hasil parsing Excel (server memvalidasi & mengganti item PO + RIT yang di-upload ulang) */
+export async function importOrders(items: unknown[]): Promise<{ orders: number; items: number }> {
+  return api('/api/admin/orders', { method: 'POST', json: { items } });
+}
 
-    const oldMap = new Map(oldItems.map(i => [i.lot_code, i.qty_usage_ct]));
-    const newLots = new Set(items.map(i => i.lot_code));
-    const added = items.filter(i => !oldMap.has(i.lot_code));
-    const changed = items.filter(i => oldMap.has(i.lot_code) && oldMap.get(i.lot_code) !== i.qty_usage_ct);
-    const removed = oldItems.map(i => i.lot_code).filter(l => !newLots.has(l));
+/** PO + RIT yang sudah ada di database untuk daftar PO */
+export async function existingOrderKeys(pos: string[]): Promise<{ po_number: string; arrival_time: string }[]> {
+  return (await api<{ rows: { po_number: string; arrival_time: string }[] }>('/api/admin/orders/existing', { method: 'POST', json: { pos } })).rows;
+}
 
-    // Tambah dulu, ubah, baru hapus: kalau gagal di tengah, PO tidak pernah kosong
-    if (added.length) must(await supabase.from(T_ITEMS).insert(added.map(i => itemRow(oldRit, i))));
-    for (const i of changed) {
-      must(await supabase.from(T_ITEMS).update({ qty_usage_ct: i.qty_usage_ct, qty_spare_ct: i.qty_usage_ct })
-        .eq('po_number', po).eq('arrival_time', oldRit).eq('lot_code', i.lot_code));
+/** Hapus PO per RIT beserta item, scan log, monitoring, status */
+export async function deleteOrderGroups(groups: { rit: string; pos: string[] }[]): Promise<number> {
+  // Maks 200 PO per request supaya hapus massal tidak kena batas waktu fungsi server
+  const MAX = 200;
+  const batches: { rit: string; pos: string[] }[][] = [];
+  let cur: { rit: string; pos: string[] }[] = [];
+  let size = 0;
+  for (const g of groups) {
+    for (let i = 0; i < g.pos.length; i += MAX) {
+      const part = g.pos.slice(i, i + MAX);
+      if (size + part.length > MAX && cur.length) { batches.push(cur); cur = []; size = 0; }
+      cur.push({ rit: g.rit, pos: part }); size += part.length;
     }
-    if (removed.length) must(await supabase.from(T_ITEMS).delete().eq('po_number', po).eq('arrival_time', oldRit).in('lot_code', removed));
-    must(await supabase.from(T_ITEMS).update({ blend_code: header.blend_code }).eq('po_number', po).eq('arrival_time', oldRit));
-    return;
   }
+  if (cur.length) batches.push(cur);
+  let deleted = 0;
+  for (const b of batches) deleted += (await api<{ deleted: number }>('/api/admin/orders', { method: 'DELETE', json: { groups: b } })).deleted;
+  return deleted;
+}
 
-  // ---- RIT berubah (hanya untuk PO yang belum di-scan) ----
-  // Cek ulang saat simpan: bisa saja ada scan masuk setelah form dibuka
-  const { data: scans, error: scanErr } = await supabase.from('vcp-op-scan_logs').select('id').eq('po_number', po).eq('arrival_time', oldRit).limit(1);
-  if (scanErr) throw scanErr;
-  if ((scans || []).length) throw new Error(`PO ${po} sudah di-scan, RIT tidak bisa diubah.`);
-
-  const { data: dup, error: dupErr } = await supabase.from(T_ORD).select('po_number').eq('po_number', po).eq('arrival_time', newRit).limit(1);
-  if (dupErr) throw dupErr;
-  if ((dup || []).length) throw new Error(`PO ${po} dengan RIT ${newRit} sudah ada. Hapus / edit PO tersebut dulu.`);
-
-  must(await supabase.from(T_ORD).insert({ po_number: po, arrival_time: newRit, ...head }));
-  try {
-    must(await supabase.from(T_ITEMS).insert(items.map(i => itemRow(newRit, i))));
-    // po_status (centang grouping / QC) ikut pindah; tabel ini opsional
-    await supabase.from('vcp-op-po_status').update({ arrival_time: newRit }).eq('po_number', po).eq('arrival_time', oldRit);
-  } catch (err) {
-    // Gagal sebelum data lama dihapus: buang baris baru (best effort), data lama tetap utuh
-    await supabase.from(T_ITEMS).delete().eq('po_number', po).eq('arrival_time', newRit);
-    await supabase.from(T_ORD).delete().eq('po_number', po).eq('arrival_time', newRit);
-    throw err;
+/** Scan log untuk export, diambil per halaman. `pos` null = semua PO. */
+export async function fetchScanLogs(pos: string[] | null): Promise<any[]> {
+  const PAGE = 5000;
+  const out: any[] = [];
+  const groups: (string[] | null)[] = pos === null ? [null] : Array.from({ length: Math.ceil(pos.length / 100) }, (_, i) => pos.slice(i * 100, i * 100 + 100));
+  for (const g of groups) {
+    for (let offset = 0; ; offset += PAGE) {
+      const { rows } = await api<{ rows: any[] }>('/api/admin/scan-logs', { method: 'POST', json: { pos: g, offset, limit: PAGE } });
+      out.push(...rows);
+      if (rows.length < PAGE) break;
+    }
   }
-  must(await supabase.from(T_ITEMS).delete().eq('po_number', po).eq('arrival_time', oldRit));
-  must(await supabase.from(T_ORD).delete().eq('po_number', po).eq('arrival_time', oldRit));
+  return out;
 }

@@ -7,22 +7,8 @@ import type { ToastType } from '@/components/ui/Toast';
 
 export type Notify = (msg: string, type?: ToastType) => void;
 
-/** fetch JSON ke /api/dock/*; lempar Error dengan pesan dari server */
-export async function api<T = unknown>(url: string, init?: RequestInit & { json?: unknown }): Promise<T> {
-  const { json, ...rest } = init || {};
-  const res = await fetch(url, {
-    cache: 'no-store',
-    ...rest,
-    headers: json !== undefined ? { 'Content-Type': 'application/json', ...(rest.headers || {}) } : rest.headers,
-    body: json !== undefined ? JSON.stringify(json) : rest.body,
-  });
-  const j = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const extra = Array.isArray(j.errors) ? `\n${j.errors.slice(0, 5).map((e: { row: number; error: string }) => `Baris ${e.row}: ${e.error}`).join('\n')}` : '';
-    throw new Error(`${j.error || `Gagal (${res.status})`}${extra}`);
-  }
-  return j as T;
-}
+/** fetch JSON ke /api/* (dipindah ke lib/apiClient, di-export ulang untuk komponen dock) */
+export { api } from '@/lib/apiClient';
 
 export function StatusBadge({ status, className = '' }: { status: DockStatus; className?: string }) {
   return <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-extrabold ${DOCK_STATUS_BADGE_CLS[status]} ${className}`}>{DOCK_STATUS_LABEL[status]}</span>;

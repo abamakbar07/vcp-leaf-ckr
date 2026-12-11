@@ -108,3 +108,16 @@ export function planPaths(files: HiokiFile[], prefix: string): Record<string, { 
 }
 
 export const dupKey = (serial: string, name: string, size: number) => `${serial}|${name}|${size}`;
+
+// ---- Validasi bersama (dipakai API server untuk menolak path / data yang tidak sesuai pola upload) ----
+export const HIOKI_BATCH_RE = /^\d{8}_\d{6}$/;
+const SEGMENT_RE = /^[\w.\-]+$/;
+
+/** Path storage harus `<serial disanitasi>/<batch>_<nama>`; tanpa segmen "." / ".." */
+export function isValidHiokiPath(path: string, serial: string, batchId: string): boolean {
+  const parts = path.split('/');
+  if (parts.length !== 2) return false;
+  const [folder, stored] = parts;
+  if (!SEGMENT_RE.test(folder) || !SEGMENT_RE.test(stored) || folder === '.' || folder === '..') return false;
+  return folder === sanitizeName(serial) && stored.startsWith(`${batchId}_`);
+}

@@ -7,8 +7,12 @@ import { listArrivals, listPlans } from '@/lib/dock/data';
 import { asYmd } from '@/lib/dock/validate';
 import { listDocsForDate } from '@/lib/inboundData';
 import type { DockPlanRow, DockVehicleRow, InboundDocRow, OpsOverview } from '@/lib/opsOverview';
+import { logServerError } from '@/lib/apiError';
 
-const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
+const msg = (e: unknown, fallback: string) => {
+  logServerError(fallback, e);
+  return fallback;
+};
 
 async function inbound(date: string): Promise<OpsOverview['inbound']> {
   try {

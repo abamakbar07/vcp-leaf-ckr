@@ -7,6 +7,7 @@ import { logAuditEvent, requireApiAuth } from '@/lib/auth/session';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { parseId, readJson } from '@/lib/dock/api';
 import { DISPATCH_EXTRA_FOLDER, DISPATCH_PHOTO_CATEGORIES, DISPATCH_PHOTO_TABLE } from '@/lib/dispatchPhotos';
+import { serverError } from '@/lib/apiError';
 
 const BUCKET = 'staging-evidence';
 
@@ -25,7 +26,7 @@ export async function GET(request: Request) {
   if (!id) return NextResponse.json({ error: 'dispatch_id tidak valid.' }, { status: 400 });
 
   const { data, error } = await supabaseAdmin.from(DISPATCH_PHOTO_TABLE).select('*').eq('dispatch_id', id).order('created_at');
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return serverError(error, 'Gagal memuat foto armada.');
   return NextResponse.json({ photos: data || [] });
 }
 
@@ -44,13 +45,13 @@ export async function POST(request: Request) {
   if (!validUrl(url, dispatchId)) return NextResponse.json({ error: 'URL foto tidak valid.' }, { status: 400 });
 
   const { data: sess, error: sErr } = await supabaseAdmin.from('vcp-op-outbound_dispatch_sessions').select('id').eq('id', dispatchId).maybeSingle();
-  if (sErr) return NextResponse.json({ error: sErr.message }, { status: 500 });
+  if (sErr) return serverError(sErr, 'Gagal memeriksa data armada.');
   if (!sess) return NextResponse.json({ error: 'Data armada tidak ditemukan.' }, { status: 404 });
 
   const { data, error } = await supabaseAdmin.from(DISPATCH_PHOTO_TABLE).insert({
     dispatch_id: dispatchId, category, note, url, uploaded_by: auth.user.full_name || auth.user.user_id,
   }).select('*').single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return serverError(error, 'Gagal menyimpan foto armada.');
   return NextResponse.json({ photo: data });
 }
 
@@ -61,7 +62,7 @@ export async function DELETE(request: Request) {
   if (!id) return NextResponse.json({ error: 'ID tidak valid.' }, { status: 400 });
 
   const { data, error } = await supabaseAdmin.from(DISPATCH_PHOTO_TABLE).delete().eq('id', id).select('*').maybeSingle();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return serverError(error, 'Gagal menghapus foto armada.');
   if (!data) return NextResponse.json({ error: 'Foto tidak ditemukan.' }, { status: 404 });
   await logAuditEvent({
     actorUserId: auth.user.user_id, eventType: 'DISPATCH_PHOTO_DELETED',

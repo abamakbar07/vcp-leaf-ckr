@@ -7,7 +7,6 @@ import {
 import { fmtDate, fmtDateTime, fmtEta } from '@/config/reportShare';
 import { copyFromPromise, copyText } from '@/lib/clipboard';
 import { writeWorkbook } from '@/lib/excel';
-import { supabase } from '@/lib/supabaseClient';
 import type { ArrivalItem, DockPhoto, PlanItem } from '@/lib/dock/types';
 import { BTN, INPUT, PlanDiffBadge, StatusBadge, api, timeWib, type Notify } from './ui';
 
@@ -65,9 +64,10 @@ export default function DockRecap({ notify }: { notify: Notify }) {
         const seen: Record<string, number> = {};
         return a.photos.map(p => {
           seen[p.category] = (seen[p.category] || 0) + 1;
-          return { path: storagePath(p.url), name: `${folder}/${String(seen[p.category]).padStart(2, '0')}_${p.category}.jpg` };
+          // Hanya URL publik bucket staging-evidence (path valid) yang diunduh
+          return { url: storagePath(p.url) ? p.url : null, name: `${folder}/${String(seen[p.category]).padStart(2, '0')}_${p.category}.jpg` };
         });
-      }).filter((x): x is { path: string; name: string } => !!x.path);
+      }).filter((x): x is { url: string; name: string } => !!x.url);
       if (items.length === 0) throw new Error('Belum ada foto di tanggal ini.');
 
       const JSZip = (await import('jszip')).default;
@@ -78,8 +78,10 @@ export default function DockRecap({ notify }: { notify: Notify }) {
       const worker = async () => {
         while (idx < items.length) {
           const it = items[idx++];
-          const { data, error } = await supabase.storage.from(BUCKET).download(it.path);
-          if (error || !data) throw new Error(`${it.name}: ${error?.message || 'file kosong'}`);
+          // Bucket publik: unduh lewat URL publik (tanpa anon key)
+          const res = await fetch(it.url, { cache: 'no-store' });
+          const data = res.ok ? await res.blob() : null;
+          if (!data || data.size === 0) throw new Error(`${it.name}: ${res.ok ? 'file kosong' : `HTTP ${res.status}`}`);
           zip.file(it.name, data);
           setZipProgress({ done: ++done, total: items.length });
         }

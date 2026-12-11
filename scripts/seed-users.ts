@@ -3,7 +3,7 @@ config({ path: '.env.local' });
 config(); // fallback to .env if present
 
 import { createClient } from '@supabase/supabase-js';
-import { generateSecurePin } from '../lib/auth/crypto';
+import { escapeLike, generateSecurePin, hashPin } from '../lib/auth/crypto';
 import type { UserRole } from '../lib/auth/rbac';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -69,7 +69,7 @@ async function seedUsers() {
     const { data: existing } = await supabase
       .from('app_users')
       .select('id')
-      .ilike('user_id', acct.user_id)
+      .ilike('user_id', escapeLike(acct.user_id))
       .maybeSingle();
 
     if (existing) {
@@ -85,7 +85,7 @@ async function seedUsers() {
       full_name: acct.full_name,
       role: acct.role,
       is_super_user: Boolean(acct.is_super_user),
-      pin,
+      pin_hash: await hashPin(pin),
       must_change_pin: true,
       is_active: true,
       created_by: 'SYSTEM_SEED',

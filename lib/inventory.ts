@@ -1,7 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // lib/inventory.ts - Inventory Balance (IB) WMS: parsing import, aturan fumigasi, cache lookup SN
-import { supabase } from './supabaseClient';
-import { fetchPaged } from './db';
+import { api } from './apiClient';
 import { getVal } from './excel';
 
 export const DEFAULT_FUM_LIMIT = 45;
@@ -137,24 +136,22 @@ export function asOfFromFilename(name: string): string {
 }
 
 // ---------- pengaturan & meta ----------
+// (lewat /api/settings/fumigation & /api/inventory/snapshot; server: lib/inventoryData.ts)
 export async function loadFumigationLimit(): Promise<number> {
   try {
-    const { data } = await supabase.from('app_settings').select('value').eq('key', 'fumigation_max_age_days').maybeSingle();
-    const n = parseInt(data?.value ?? '', 10);
-    return n > 0 ? n : DEFAULT_FUM_LIMIT;
+    const { days } = await api<{ days: number }>('/api/settings/fumigation');
+    return days > 0 ? days : DEFAULT_FUM_LIMIT;
   } catch { return DEFAULT_FUM_LIMIT; }
 }
 
-export async function saveFumigationLimit(days: number, by: string) {
-  const { error } = await supabase.from('app_settings')
-    .upsert({ key: 'fumigation_max_age_days', value: String(days), updated_by: by || 'anon', updated_at: new Date().toISOString() }, { onConflict: 'key' });
-  if (error) throw error;
+/** Ubah batas umur fumigasi (Admin). Nama pengubah dicatat server dari sesi login. */
+export async function saveFumigationLimit(days: number) {
+  await api('/api/settings/fumigation', { method: 'PUT', json: { days } });
 }
 
 export async function loadCurrentSnapshot(): Promise<SnapshotMeta | null> {
   try {
-    const { data } = await supabase.from('inventory_snapshots').select('*').eq('is_current', true).maybeSingle();
-    return (data as SnapshotMeta) || null;
+    return (await api<{ snapshot: SnapshotMeta | null }>('/api/inventory/snapshot')).snapshot;
   } catch { return null; }
 }
 
@@ -194,10 +191,12 @@ export class IbCache {
   private lots = new Set<string>();
   private bySerial = new Map<string, IbRow>();
   private byLot = new Map<string, IbRow[]>();
+  /** SN yang sudah di-picking setelah IB di-upload (acuan FFFO: bukan stok tersedia lagi) */
+  picked = new Set<string>();
   meta: SnapshotMeta | null = null;
   metaLoaded = false;
 
-  reset() { this.lots.clear(); this.bySerial.clear(); this.byLot.clear(); this.metaLoaded = false; this.meta = null; }
+  reset() { this.lots.clear(); this.bySerial.clear(); this.byLot.clear(); this.picked.clear(); this.metaLoaded = false; this.meta = null; }
 
   async loadMeta() { this.meta = await loadCurrentSnapshot(); this.metaLoaded = true; return this.meta; }
 
@@ -210,16 +209,21 @@ export class IbCache {
     const need = Array.from(new Set(lots)).filter(l => l && !this.lots.has(l));
     for (let i = 0; i < need.length; i += 40) {
       const chunk = need.slice(i, i + 40);
-      const rows = await fetchPaged<IbRow>((f, t) => supabase.from('inventory_balance_current')
-        .select('id, customer_id, sku, sku_desc, product_type, location_id, zone_group, serial_no, fumigation_date_eff, fum_from_registry, qty_fm, qty_availed, inventory_type, uom')
-        .in('sku', chunk).order('id').range(f, t));
-      rows.forEach(r => {
-        r.qty_fm = Number(r.qty_fm); r.qty_availed = Number(r.qty_availed);
-        const arr = this.byLot.get(r.sku) || []; arr.push(r); this.byLot.set(r.sku, arr);
-        if (r.serial_no) { const ex = this.bySerial.get(r.serial_no); this.bySerial.set(r.serial_no, ex ? this.better(ex, r) : r); }
-      });
-      chunk.forEach(l => this.lots.add(l));
+      const { rows, picked } = await api<{ rows: IbRow[]; picked?: string[] }>('/api/inventory/balance', { method: 'POST', json: { lots: chunk, picked: true } });
+      this.addRows(rows, chunk);
+      (picked || []).forEach(sn => this.picked.add(sn));
     }
+  }
+
+  /** Isi cache dari baris IB yang sudah diambil (mis. dari API export) */
+  addRows(rows: IbRow[], lots: string[] = []) {
+    rows.forEach(r => {
+      r.qty_fm = Number(r.qty_fm); r.qty_availed = Number(r.qty_availed);
+      const arr = this.byLot.get(r.sku) || []; arr.push(r); this.byLot.set(r.sku, arr);
+      if (r.serial_no) { const ex = this.bySerial.get(r.serial_no); this.bySerial.set(r.serial_no, ex ? this.better(ex, r) : r); }
+    });
+    lots.forEach(l => this.lots.add(l));
+    rows.forEach(r => this.lots.add(r.sku));
   }
 
   lookup(sn: string): IbRow | undefined { return this.bySerial.get(sn); }
