@@ -112,7 +112,13 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
   return user as AuthenticatedUser;
 }
 
-export async function requireApiAuth(requiredModule?: AppModule): Promise<
+/** Modul yang boleh membaca data referensi bersama (order, SKU master, pengaturan & status IB) */
+export const REFERENCE_READ_MODULES: AppModule[] = ['admin', 'operational', 'dashboard'];
+
+/**
+ * Cek sesi + role untuk route handler. `requiredModule` boleh satu modul atau daftar modul (cukup salah satu).
+ */
+export async function requireApiAuth(requiredModule?: AppModule | AppModule[]): Promise<
   | { ok: true; user: AuthenticatedUser }
   | { ok: false; status: 401 | 403; error: string }
 > {
@@ -123,7 +129,8 @@ export async function requireApiAuth(requiredModule?: AppModule): Promise<
   if (user.must_change_pin) {
     return { ok: false, status: 403, error: 'Initial PIN change required before accessing modules.' };
   }
-  if (requiredModule && !canAccessModule(user.role, requiredModule)) {
+  const modules = requiredModule === undefined ? [] : Array.isArray(requiredModule) ? requiredModule : [requiredModule];
+  if (modules.length > 0 && !modules.some((m) => canAccessModule(user.role, m))) {
     await logAuditEvent({
       actorUserId: user.user_id,
       eventType: 'ACCESS_DENIED',

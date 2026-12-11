@@ -11,3 +11,14 @@ export function serverError(e: unknown, fallback: string, status = 500) {
   logServerError(fallback, e);
   return NextResponse.json({ error: fallback }, { status });
 }
+
+/** Error dengan pesan yang aman ditampilkan ke pengguna (validasi, konflik, tidak ditemukan) */
+export class ApiError extends Error {
+  constructor(message: string, public status = 400) { super(message); }
+}
+
+/** ApiError -> pesan + status-nya; error lain -> 500 dengan pesan umum (detail ke log server) */
+export function handleApiError(e: unknown, fallback: string) {
+  if (e instanceof ApiError) return NextResponse.json({ error: e.message }, { status: e.status });
+  return serverError(e, fallback);
+}

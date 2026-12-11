@@ -50,7 +50,6 @@ export default function AdminPage() {
   const [orders, setOrders] = useState<any[]>([]);
   const [sinceDays, setSinceDays] = useState<number | null>(60); // rentang order yang dimuat (null = semua)
   const [loading, setLoading] = useState(true);
-  const [checker, setChecker] = useState('');
 
   const skuMap = useMemo(() => new Map(skuRows.map(r => [r.lot_code, r.std_net_weight_kg] as const)), [skuRows]);
 
@@ -68,13 +67,7 @@ export default function AdminPage() {
     finally { setLoading(false); }
   }, [notify, sinceDays]);
 
-  useEffect(() => {
-    // Nama checker dari user yang login (field PIC manual di scanner sudah dihapus)
-    fetch('/api/auth/session', { cache: 'no-store' })
-      .then(r => r.json()).then(d => setChecker(d.user?.full_name || d.user?.user_id || ''))
-      .catch(() => setChecker(''));
-    loadSku();
-  }, [loadSku]);
+  useEffect(() => { loadSku(); }, [loadSku]);
   useEffect(() => { loadMaster(); }, [loadMaster]);
 
   return (
@@ -83,7 +76,7 @@ export default function AdminPage() {
       <PageHeader title="Admin Panel" description="Inventory balance, tracing material, SKU master, import order, export scan log & link report evidence." />
       <SectionNav />
       <Suspense fallback={<div className="p-4 text-gray-400">Memuat halaman admin...</div>}>
-        <div id="inventory-balance" className={sectionCls}><InventoryImportSection checker={checker} notify={notify} /></div>
+        <div id="inventory-balance" className={sectionCls}><InventoryImportSection notify={notify} /></div>
         <div id="tracing" className={sectionCls}><MaterialTraceSection notify={notify} /></div>
         <div id="sku-master" className={sectionCls}><SkuMasterSection rows={skuRows} hasTypeColumn={hasTypeColumn} onSaved={loadSku} notify={notify} /></div>
         <div id="import-order" className={sectionCls}><OrderImportSection skuMap={skuMap} onSaved={loadMaster} notify={notify} /></div>

@@ -2,8 +2,7 @@
 // lib/tools/hiokiServer.ts - SERVER ONLY. Akses tabel hioki_uploads & bucket hioki-uploads lewat service role.
 // Dipanggil hanya dari /api/tools/hioki/* setelah requireApiAuth('hioki').
 import 'server-only';
-import { NextResponse } from 'next/server';
-import { serverError } from '@/lib/apiError';
+import { ApiError, handleApiError } from '@/lib/apiError';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { fetchPaged } from '@/lib/db';
 import { HIOKI_BATCH_RE, HIOKI_BUCKET, HIOKI_TABLE, isValidHiokiPath, type HiokiRow } from '@/lib/tools/hioki';
@@ -12,14 +11,9 @@ export const HIOKI_MAX_IDS = 1000;
 export const HIOKI_MAX_SIGN = 200;
 const SIGNED_URL_TTL_S = 300;
 
-export class HiokiError extends Error {
-  constructor(message: string, public status = 400) { super(message); }
-}
+export class HiokiError extends ApiError {}
 
-export function hiokiError(e: unknown, fallback: string) {
-  if (e instanceof HiokiError) return NextResponse.json({ error: e.message }, { status: e.status });
-  return serverError(e, fallback);
-}
+export const hiokiError = handleApiError;
 
 /** Nama yang dicatat sebagai uploader / collector: dari sesi login, bukan input browser */
 export const actorName = (u: { full_name: string; user_id: string }) => u.full_name || u.user_id;
