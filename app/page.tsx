@@ -47,8 +47,11 @@ async function LandingContent({
     {
       key: 'admin',
       title: 'Admin Panel',
-      description: 'User & role management, PIN issuance, SKU/Order imports, and audit logs.',
-      links: [{ label: 'Open Admin Panel', href: '/admin' }],
+      description: 'SKU/Order imports, inventory balance, material tracing, report links, plus user & PIN management for Administrators.',
+      links: [
+        { label: 'Open Admin Panel', href: '/admin' },
+        ...(user && canAccessModule(user.role, 'users') ? [{ label: 'User Management', href: '/admin/users' }] : []),
+      ],
       authorized: user ? canAccessModule(user.role, 'admin') : false,
       publicAccess: false,
     },
