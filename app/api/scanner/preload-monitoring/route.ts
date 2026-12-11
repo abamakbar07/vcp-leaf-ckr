@@ -9,6 +9,7 @@ import { requireApiAuth } from '@/lib/auth/session';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { readJson } from '@/lib/dock/api';
 import { PRELOAD_PHOTO_FOLDER, PRELOAD_TABLE } from '@/lib/preloadMonitoring';
+import { serverError } from '@/lib/apiError';
 
 const BUCKET = 'staging-evidence';
 const PHOTO_COLS = ['photo_serrico_out_url', 'photo_serrico_in_url', 'photo_mori_url'] as const;
@@ -47,8 +48,8 @@ export async function GET(request: Request) {
     supabaseAdmin.from(PRELOAD_TABLE).select('*').eq('arrival_time', rit).in('po_number', pos),
     supabaseAdmin.from(STAGING_TABLE).select('po_number, nomor_kain_mori').eq('arrival_time', rit).in('po_number', pos),
   ]);
-  if (pre.error) return NextResponse.json({ error: pre.error.message }, { status: 500 });
-  if (stg.error) return NextResponse.json({ error: stg.error.message }, { status: 500 });
+  if (pre.error) return serverError(pre.error, 'Gagal memproses data monitoring pre-loading.');
+  if (stg.error) return serverError(stg.error, 'Gagal memproses data monitoring pre-loading.');
   const stagingMori: Record<string, string> = {};
   (stg.data || []).forEach((r: any) => { if (r.nomor_kain_mori) stagingMori[r.po_number] = r.nomor_kain_mori; });
   return NextResponse.json({ rows: pre.data || [], stagingMori });
@@ -80,15 +81,15 @@ export async function POST(request: Request) {
   // PO + RIT harus ada di master order
   const { data: order, error: oErr } = await supabaseAdmin.from('vcp-op-orders').select('wh_id')
     .eq('po_number', po).eq('arrival_time', rit).limit(1).maybeSingle();
-  if (oErr) return NextResponse.json({ error: oErr.message }, { status: 500 });
+  if (oErr) return serverError(oErr, 'Gagal memproses data monitoring pre-loading.');
   if (!order) return NextResponse.json({ error: 'PO + RIT tidak ditemukan di master order.' }, { status: 404 });
 
   const { data: existing, error: eErr } = await supabaseAdmin.from(PRELOAD_TABLE).select('*')
     .eq('po_number', po).eq('arrival_time', rit).maybeSingle();
-  if (eErr) return NextResponse.json({ error: eErr.message }, { status: 500 });
+  if (eErr) return serverError(eErr, 'Gagal memproses data monitoring pre-loading.');
 
   let kainMori = '';
-  try { kainMori = await stagingKainMori(po, rit); } catch (e: any) { return NextResponse.json({ error: e.message }, { status: 500 }); }
+  try { kainMori = await stagingKainMori(po, rit); } catch (e: any) { return serverError(e, 'Gagal memproses data monitoring pre-loading.'); }
   if (photos.photo_mori_url && !kainMori) {
     return NextResponse.json({ error: 'Nomor kain mori belum ada di monitoring staging PO ini. Isi dulu di tab Monitoring.' }, { status: 400 });
   }
@@ -108,6 +109,6 @@ export async function POST(request: Request) {
 
   const { data, error } = await supabaseAdmin.from(PRELOAD_TABLE)
     .upsert(row, { onConflict: 'po_number,arrival_time' }).select('*').single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return serverError(error, 'Gagal memproses data monitoring pre-loading.');
   return NextResponse.json({ row: data });
 }

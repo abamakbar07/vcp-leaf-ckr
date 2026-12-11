@@ -1,8 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { supabase } from '@/lib/supabaseClient';
-import { fetchPaged } from '@/lib/db';
+import { api } from '@/lib/apiClient';
 import { writeWorkbook } from '@/lib/excel';
 import { parseHMSBarcode, playAudio, triggerHaptic } from '@/lib/utils';
 import type { ParsedBarcode } from '@/lib/utils';
@@ -20,14 +19,13 @@ interface Props {
   reloadKey: number;
   skuMap: Map<string, number>;
   typeMap: Map<string, string>;
-  checker: string;
   notify: (msg: string, type?: ToastType) => void;
   /** buka form edit dengan SKU tambahan (LOT di luar SJ) */
   onAddSkus: (skus: string[]) => void;
   onReopen: () => void;
 }
 
-export default function RecordTab({ asn, reloadKey, skuMap, typeMap, checker, notify, onAddSkus, onReopen }: Props) {
+export default function RecordTab({ asn, reloadKey, skuMap, typeMap, notify, onAddSkus, onReopen }: Props) {
   const asnId = asn.asn_id;
   const closed = asn.status === 'CLOSED';
   const [items, setItems] = useState<AsnItem[]>([]);
@@ -61,9 +59,9 @@ export default function RecordTab({ asn, reloadKey, skuMap, typeMap, checker, no
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [it, lg] = await Promise.all([
-        fetchPaged<AsnItem>((f, t) => supabase.from('inbound_asn_items').select('*').eq('asn_id', asnId).order('line_no').range(f, t)),
-        fetchPaged<InboundLog>((f, t) => supabase.from('inbound_scan_logs').select('*').eq('asn_id', asnId).order('id').range(f, t)),
+      const [{ items: it }, { logs: lg }] = await Promise.all([
+        api<{ items: AsnItem[] }>(`/api/inbound/docs/${asnId}`),
+        api<{ logs: InboundLog[] }>(`/api/inbound/docs/${asnId}/scans`),
       ]);
       applyItems(it); applyLogs(lg);
     } catch (err: any) { notify(`❌ Gagal memuat dokumen: ${err.message}`, 'error'); }
@@ -91,22 +89,27 @@ export default function RecordTab({ asn, reloadKey, skuMap, typeMap, checker, no
 
   // --- simpan scan ---
   const save = useCallback(async (parsed: ValidBarcode, reasons: string[]) => {
-    const { data, error } = await supabase.from('inbound_scan_logs').insert([{
-      asn_id: asnId, serial_number: parsed.serialNumber, lot_code: parsed.lotCode, pmi_run_no: parsed.pmiRunNo,
-      case_number: parsed.caseNo, gross_weight_kg: parsed.grossWeight, net_weight_kg: parsed.netWeight,
-      moisture: parsed.moisture, grade_code: parsed.gradeCode,
-      is_exception: reasons.length > 0, exception_reason: reasons.length ? reasons.join('; ') : null,
-      scanned_by: checker.trim() || 'anon',
-    }]).select().single();
-    if (error) {
-      if ((error as any).code === '23505') return fb('❌ DUPLICATE SN! Sudah tercatat di dokumen ini.', 'error');
-      return fb(`❌ DB Save Error: ${error.message}`, 'error');
+    // scanned_by = user yang login (server); SN dobel di dokumen ini / dokumen CLOSED ditolak server
+    let data: InboundLog;
+    try {
+      ({ log: data } = await api<{ log: InboundLog }>(`/api/inbound/docs/${asnId}/scans`, {
+        method: 'POST',
+        json: {
+          reasons,
+          scan: {
+            serial_number: parsed.serialNumber, lot_code: parsed.lotCode, pmi_run_no: parsed.pmiRunNo, case_number: parsed.caseNo,
+            gross_weight_kg: parsed.grossWeight, net_weight_kg: parsed.netWeight, moisture: parsed.moisture, grade_code: parsed.gradeCode,
+          },
+        },
+      }));
+    } catch (err: any) {
+      return fb(/DUPLICATE/.test(err.message) ? `❌ ${err.message}` : `❌ DB Save Error: ${err.message}`, 'error');
     }
-    applyLogs([...logsRef.current, data as InboundLog]);
+    applyLogs([...logsRef.current, data]);
     const exp = itemsRef.current.find(i => i.sku === parsed.lotCode);
     const nowCt = r2(logsRef.current.filter(l => l.lot_code === parsed.lotCode).reduce((s, l) => s + Number(l.net_weight_kg) / std(l.lot_code), 0));
     fb(`${reasons.length ? '⚠️' : '✅'} [${parsed.lotCode}] SN OK${exp ? ` (${nowCt}/${exp.expected_qty})` : ' (di luar SJ)'}`, reasons.length ? 'warning' : 'success');
-  }, [asnId, checker, fb, std]);
+  }, [asnId, fb, std]);
 
   // --- validasi scan ---
   const processScan = useCallback(async (raw: string) => {
@@ -119,10 +122,9 @@ export default function RecordTab({ asn, reloadKey, skuMap, typeMap, checker, no
 
     const reasons: string[] = [];
     try {
-      const { data: other, error } = await supabase.from('inbound_scan_logs')
-        .select('asn_id, inbound_asn(asn_no, container_no, dn_no, trip_no)').eq('serial_number', parsed.serialNumber).neq('asn_id', asnId).limit(1);
-      if (error) throw error;
-      if (other && other.length > 0) { const h = (other[0] as any).inbound_asn; reasons.push(`SN sudah tercatat di dokumen ${h ? docLabel(h) : other[0].asn_id}`); }
+      const { other } = await api<{ other: { asn_id: number; header: any } | null }>(
+        `/api/inbound/serial?${new URLSearchParams({ sn: parsed.serialNumber, exclude: String(asnId) })}`);
+      if (other) reasons.push(`SN sudah tercatat di dokumen ${other.header ? docLabel(other.header) : other.asn_id}`);
     } catch (err: any) { return fb(`❌ DB Error: ${err.message}`, 'error'); }
 
     const item = itemsRef.current.find(i => i.sku === parsed.lotCode);
@@ -162,8 +164,8 @@ export default function RecordTab({ asn, reloadKey, skuMap, typeMap, checker, no
   const deleteLog = async (l: InboundLog) => {
     const msg = l.wms_received_at ? 'SN ini SUDAH ditandai receive di WMS. Tetap hapus?' : 'Yakin hapus scan SN ini?';
     if (!confirm(msg)) return;
-    const { error } = await supabase.from('inbound_scan_logs').delete().eq('id', l.id);
-    if (error) return notify(`❌ Gagal hapus: ${error.message}`, 'error');
+    try { await api(`/api/inbound/scans/${l.id}`, { method: 'DELETE' }); }
+    catch (err: any) { return notify(`❌ Gagal hapus: ${err.message}`, 'error'); }
     applyLogs(logsRef.current.filter(x => x.id !== l.id));
     notify('🗑️ Scan dihapus.', 'success');
   };

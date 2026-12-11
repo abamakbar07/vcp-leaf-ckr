@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 import { useEffect, useState } from 'react';
-import { supabase } from '@/lib/supabaseClient';
+import { api } from '@/lib/apiClient';
 import { uploadPhoto } from '@/lib/storage';
 import { fetchDefaultKainMori } from '@/lib/kainMori';
 import Modal from './Modal';
@@ -11,26 +11,20 @@ import { Notify } from './types';
 interface Props {
   po: string;
   rit: string;
-  whId: string;
   totalTargetCT: number;
   checkerName: string;
   notify: Notify;
   onClose: () => void;
 }
 
-const TABLE = 'vcp-op-staging_monitoring_logs';
 type PhotoKey = 'photo_serrico_out_url' | 'photo_serrico_in_url' | 'photo_mori_url';
 type Existing = Partial<Record<PhotoKey | 'nomor_kain_mori' | 'serrico_trap_qty' | 'inspected_by', any>>;
-
-// Gabung nama inspektor tanpa duplikat: "Budi" + "Andi" -> "Budi, Andi"
-const mergeNames = (prev: string | null | undefined, next: string) =>
-  Array.from(new Set([...(prev || '').split(',').map(s => s.trim()).filter(s => s && s !== 'anon'), next])).join(', ');
 
 // Evidence monitoring bisa diisi bertahap (partial):
 //  1. Serrico ditempel per PO -> foto serrico luar/dalam disimpan dulu
 //  2. Kain mori menutup -> nomor + foto kain mori menyusul
 // Data lama untuk PO+RIT yang sama dimuat lalu di-update, bukan insert baris baru.
-export default function MonitoringModal({ po, rit, whId, totalTargetCT, checkerName, notify, onClose }: Props) {
+export default function MonitoringModal({ po, rit, totalTargetCT, checkerName, notify, onClose }: Props) {
   const [loading, setLoading] = useState(true);
   const [existing, setExisting] = useState<Existing | null>(null);
   const [kainMori, setKainMori] = useState('');
@@ -45,11 +39,13 @@ export default function MonitoringModal({ po, rit, whId, totalTargetCT, checkerN
 
   useEffect(() => {
     let alive = true;
-    supabase.from(TABLE).select('*').eq('po_number', po).eq('arrival_time', rit)
-      .then(({ data, error }) => {
+    api<{ rows: any[] }>(`/api/scanner/monitoring?${new URLSearchParams({ po, rit })}`)
+      .then(({ rows }) => rows, (error: Error) => {
+        if (alive) notify(`⚠️ Gagal memuat data monitoring: ${error.message}`, 'warning', true);
+        return [] as any[];
+      })
+      .then(rows => {
         if (!alive) return;
-        if (error) notify(`⚠️ Gagal memuat data monitoring: ${error.message}`, 'warning', true);
-        const rows = (data || []) as any[];
         if (rows.length > 0) {
           // Kalau ada beberapa baris lama, ambil nilai terisi terakhir per kolom
           const merged: Existing = {};
@@ -96,24 +92,13 @@ export default function MonitoringModal({ po, rit, whId, totalTargetCT, checkerN
     setBusy(true);
     try {
       const prefix: Record<PhotoKey, string> = { photo_mori_url: 'mori', photo_serrico_out_url: 'serrico_out', photo_serrico_in_url: 'serrico_in' };
-      const patch: Record<string, any> = {
-        serrico_trap_qty: serricoQty,
-        inspected_by: mergeNames(existing?.inspected_by, checkerName.trim() || 'anon'),
-      };
-      if (kainMori.trim()) patch.nomor_kain_mori = kainMori.trim();
-      for (const k of newPhotos) patch[k] = await uploadPhoto(photos[k], po, prefix[k]);
-
-      if (existing) {
-        const { data, error } = await supabase.from(TABLE).update(patch)
-          .eq('po_number', po).eq('arrival_time', rit).select('po_number');
-        if (error) throw error;
-        if (!data || data.length === 0) throw new Error('Data monitoring tidak ter-update (cek izin UPDATE / RLS tabel monitoring).');
-      } else {
-        const { error } = await supabase.from(TABLE).insert([{
-          po_number: po, arrival_time: rit, wh_id: whId || 'WH01', total_box: totalTargetCT, ...patch,
-        }]);
-        if (error) throw error;
-      }
+      const photoUrls: Record<string, string | null> = {};
+      for (const k of newPhotos) photoUrls[k] = await uploadPhoto(photos[k], po, prefix[k]);
+      // Server: update baris PO+RIT yang ada atau insert baru; inspected_by digabung dengan user yang login
+      await api('/api/scanner/monitoring', {
+        method: 'POST',
+        json: { po, rit, total_box: totalTargetCT, serrico_trap_qty: serricoQty, nomor_kain_mori: kainMori.trim() || null, photos: photoUrls },
+      });
       const complete = serricoDone && moriDone;
       notify(complete ? '✅ Monitoring lengkap tersimpan!' : '✅ Tersimpan sebagian. Lanjutkan sisanya nanti.', 'success');
       onClose();

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // lib/db.ts - helper query: paging (batas 1000 baris/request di Supabase) + chunk untuk .in()
+// Dipakai di server dengan supabaseAdmin (client wajib dikirim); whOf aman dipakai di browser.
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { supabase } from './supabaseClient';
 
 const PAGE = 1000;
 const CHUNK = 100;
@@ -25,8 +25,8 @@ export async function fetchByPo<T = any>(
   select: string,
   poList: string[],
   orderBy: string[] = ['id'],
-  extra?: (q: any) => any,
-  client: SupabaseClient = supabase // server: kirim supabaseAdmin
+  extra: ((q: any) => any) | undefined,
+  client: SupabaseClient // supabaseAdmin
 ): Promise<T[]> {
   const out: T[] = [];
   for (let i = 0; i < poList.length; i += CHUNK) {

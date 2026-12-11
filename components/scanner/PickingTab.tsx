@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 import { MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { supabase } from '@/lib/supabaseClient';
+import { api } from '@/lib/apiClient';
 import { parseHMSBarcode, getISOWeek } from '@/lib/utils';
 import PickingLogsModal from './PickingLogsModal';
 import BypassModal from './BypassModal';
@@ -14,28 +14,13 @@ interface Props {
   whList: string[];
   skuRef: MutableRefObject<Map<string, number>>;
   typeMap: Map<string, string>;
-  checkerName: string;
   notify: Notify;
 }
 
 const whOf = (o: Order) => o.wh_id || 'WH01';
-const PAGE = 1000; // batas baris per request di Supabase
-
-// Ambil semua baris (paging), supaya total picking satu hari tidak terpotong di 1000 baris
-async function fetchPaged<T>(build: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>): Promise<T[]> {
-  const out: T[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await build(from, from + PAGE - 1);
-    if (error) throw error;
-    out.push(...(data || []));
-    if (!data || data.length < PAGE) break;
-  }
-  return out;
-}
-
 type RowStatus = 'OPEN' | 'PARTIAL' | 'DONE' | 'OVER' | 'DI LUAR ORDER';
 
-export default function PickingTab({ active, allOrders, whList, skuRef, typeMap, checkerName, notify }: Props) {
+export default function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify }: Props) {
   const [wh, setWh] = useState('');
   const [week, setWeek] = useState('');
   const [date, setDate] = useState('');
@@ -86,24 +71,14 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
   const loadData = useCallback(async (w: string, d: string) => {
     if (!w || !d) return;
     try {
-      const orders = allOrders.filter(o => whOf(o) === w && o.arrival_date === d);
-      const poList = Array.from(new Set(orders.map(o => o.po_number)));
-      const pairs = new Set(orders.map(o => `${o.po_number}|${o.arrival_time || '-'}`));
-
-      const items = await fetchPaged<any>((from, to) =>
-        supabase.from('vcp-op-order_items').select('po_number, arrival_time, lot_code, qty_usage_ct')
-          .in('po_number', poList).order('po_number').order('lot_code').range(from, to));
+      // Server: item semua PO (WH + tanggal) yang sudah difilter per PO+RIT, hasil scan picking & picking manual
+      const { items, logs, manual } = await api<{ items: any[]; logs: any[]; manual: { lot_code: string; qty_ct: number }[] }>(
+        `/api/scanner/picking?${new URLSearchParams({ wh: w, date: d })}`);
 
       const t = new Map<string, number>();
-      items.filter(i => pairs.has(`${i.po_number}|${i.arrival_time || '-'}`)).forEach(i => {
+      items.forEach(i => {
         t.set(i.lot_code, +((t.get(i.lot_code) || 0) + Number(i.qty_usage_ct)).toFixed(2));
       });
-
-      const selectPicks = (cols: string) => fetchPaged<any>((from, to) =>
-        supabase.from('vcp-op-picking_logs').select(cols).eq('wh_id', w).eq('order_date', d).order('id').range(from, to));
-      let logs: any[];
-      try { logs = await selectPicks('lot_code, net_weight_kg, fum_status'); }
-      catch (e: any) { if (/fum_status/.test(e?.message || '')) logs = await selectPicks('lot_code, net_weight_kg'); else throw e; }
 
       const kg = new Map<string, number>();
       const bx = new Map<string, number>();
@@ -114,10 +89,9 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
         if (l.fum_status === 'OK') ok.set(l.lot_code, (ok.get(l.lot_code) || 0) + Number(l.net_weight_kg));
       });
 
-      // Picking manual (tabel baru; kalau belum ada cukup diabaikan)
+      // Picking manual (tabel opsional; kalau belum ada server mengembalikan [])
       const man = new Map<string, number>();
-      const { data: manRows, error: manErr } = await supabase.from('vcp-op-picking_manual').select('lot_code, qty_ct').eq('wh_id', w).eq('order_date', d);
-      if (manErr) console.error('Load picking_manual:', manErr); else (manRows || []).forEach(r => man.set(r.lot_code, Number(r.qty_ct)));
+      manual.forEach(r => man.set(r.lot_code, Number(r.qty_ct)));
 
       // Inventory Balance untuk LOT di order ini + LOT yang sudah ter-scan
       try {
@@ -134,7 +108,7 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
     } catch (err: any) {
       notify(`❌ Gagal load data picking: ${err.message}`, 'error');
     }
-  }, [allOrders, notify]);
+  }, [notify]);
 
   const resetData = () => { applyTargets(new Map()); applyPicked(new Map(), new Map()); applyOk(new Map()); applyManual(new Map()); setDrafts({}); setLoaded(false); };
   const onWh = (v: string) => { setWh(v); setWeek(''); setDate(''); resetData(); };
@@ -174,24 +148,25 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
 
   // --- simpan 1 scan picking ---
   const saveScan = useCallback(async (parsed: any, w: string, d: string, fum: FumCheck | null) => {
-    const base = {
-      wh_id: w, order_date: d, serial_number: parsed.serialNumber, lot_code: parsed.lotCode,
-      pmi_run_no: parsed.pmiRunNo, case_number: parsed.caseNo,
-      gross_weight_kg: parsed.grossWeight, net_weight_kg: parsed.netWeight,
-      moisture: parsed.moisture, grade_code: parsed.gradeCode,
-      scanned_by: checkerName.trim() || 'anon',
-    };
-    let { error } = await supabase.from('vcp-op-picking_logs')
-      .insert([{ ...base, fumigation_date: fum?.fumDate ?? null, aging_days: fum?.ageDays ?? null, fum_status: fum?.status ?? null }]);
-    let sqlMissing = false;
-    if (error && /fum_status|fumigation_date|aging_days/.test(error.message)) { // SQL fumigasi belum dijalankan: operasional tetap jalan
-      sqlMissing = true;
-      ({ error } = await supabase.from('vcp-op-picking_logs').insert([base]));
+    // scanned_by = user yang login (server); sqlMissing = kolom fumigasi belum ada, scan tetap tersimpan
+    let res: { duplicate: boolean; sqlMissing: boolean };
+    try {
+      res = await api('/api/scanner/picking', {
+        method: 'POST',
+        json: {
+          wh: w, date: d,
+          scan: {
+            serial_number: parsed.serialNumber, lot_code: parsed.lotCode, pmi_run_no: parsed.pmiRunNo, case_number: parsed.caseNo,
+            gross_weight_kg: parsed.grossWeight, net_weight_kg: parsed.netWeight, moisture: parsed.moisture, grade_code: parsed.gradeCode,
+          },
+          fum: { fumigation_date: fum?.fumDate ?? null, aging_days: fum?.ageDays ?? null, fum_status: fum?.status ?? null },
+        },
+      });
+    } catch (err: any) {
+      return notify(`❌ DB Error: ${err.message}`, 'error');
     }
-    if (error) {
-      if ((error as any).code === '23505') return notify('⚠️ SN sudah pernah di-scan picking pada tanggal ini (tidak dihitung dobel).', 'warning');
-      return notify(`❌ DB Error: ${error.message}`, 'error');
-    }
+    if (res.duplicate) return notify('⚠️ SN sudah pernah di-scan picking pada tanggal ini (tidak dihitung dobel).', 'warning');
+    const { sqlMissing } = res;
 
     const std = skuRef.current.get(parsed.lotCode) || 200;
     const curKg = pickedRef.current.get(parsed.lotCode) || 0;
@@ -211,7 +186,7 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
     else if (target === undefined) notify(`⚠️ LOT [${parsed.lotCode}] DI LUAR ORDER tanggal ini (tersimpan).`, 'warning');
     else if (projected > target + 0.05) notify(`⚠️ OVER! LOT [${parsed.lotCode}] melebihi target (tersimpan).`, 'warning');
     else notify(`✅ [${parsed.lotCode}] OK`, 'success');
-  }, [checkerName, notify, skuRef]);
+  }, [notify, skuRef]);
 
   // --- scan: tidak ada yang memblokir kecuali SN dobel; umur fumigasi > batas memunculkan popup konfirmasi ---
   const processScan = useCallback(async (raw: string, w: string, d: string) => {
@@ -253,11 +228,13 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
     if (st && st.total > 0 && q > 0 && q + scanOkCt > st.eligible + 0.05) flag = 'EXCEEDS_ELIGIBLE';
 
     const doSave = async () => {
-      const { error } = await supabase.from('vcp-op-picking_manual').upsert({
-        wh_id: wh, order_date: date, lot_code: lot, qty_ct: q, eligible_ct: st ? st.eligible : null, fum_flag: flag,
-        updated_by: checkerName.trim() || 'anon', updated_at: new Date().toISOString(),
-      }, { onConflict: 'wh_id,order_date,lot_code' });
-      if (error) return notify(`❌ Gagal simpan manual (SQL sudah dijalankan?): ${error.message}`, 'error');
+      try {
+        await api('/api/scanner/picking/manual', {
+          method: 'PUT', json: { wh, date, lot, qty_ct: q, eligible_ct: st ? st.eligible : null, fum_flag: flag },
+        });
+      } catch (err: any) {
+        return notify(`❌ Gagal simpan manual (SQL sudah dijalankan?): ${err.message}`, 'error');
+      }
       const m = new Map(manualRef.current); if (q > 0) m.set(lot, q); else m.delete(lot);
       applyManual(m);
       setDrafts(p => { const n = { ...p }; delete n[lot]; return n; });

@@ -1,7 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // lib/inventory.ts - Inventory Balance (IB) WMS: parsing import, aturan fumigasi, cache lookup SN
-import { supabase } from './supabaseClient';
-import { fetchPaged } from './db';
+import { api } from './apiClient';
 import { getVal } from './excel';
 
 export const DEFAULT_FUM_LIMIT = 45;
@@ -137,24 +136,22 @@ export function asOfFromFilename(name: string): string {
 }
 
 // ---------- pengaturan & meta ----------
+// (lewat /api/settings/fumigation & /api/inventory/snapshot; server: lib/inventoryData.ts)
 export async function loadFumigationLimit(): Promise<number> {
   try {
-    const { data } = await supabase.from('app_settings').select('value').eq('key', 'fumigation_max_age_days').maybeSingle();
-    const n = parseInt(data?.value ?? '', 10);
-    return n > 0 ? n : DEFAULT_FUM_LIMIT;
+    const { days } = await api<{ days: number }>('/api/settings/fumigation');
+    return days > 0 ? days : DEFAULT_FUM_LIMIT;
   } catch { return DEFAULT_FUM_LIMIT; }
 }
 
-export async function saveFumigationLimit(days: number, by: string) {
-  const { error } = await supabase.from('app_settings')
-    .upsert({ key: 'fumigation_max_age_days', value: String(days), updated_by: by || 'anon', updated_at: new Date().toISOString() }, { onConflict: 'key' });
-  if (error) throw error;
+/** Ubah batas umur fumigasi (Admin). Nama pengubah dicatat server dari sesi login. */
+export async function saveFumigationLimit(days: number) {
+  await api('/api/settings/fumigation', { method: 'PUT', json: { days } });
 }
 
 export async function loadCurrentSnapshot(): Promise<SnapshotMeta | null> {
   try {
-    const { data } = await supabase.from('inventory_snapshots').select('*').eq('is_current', true).maybeSingle();
-    return (data as SnapshotMeta) || null;
+    return (await api<{ snapshot: SnapshotMeta | null }>('/api/inventory/snapshot')).snapshot;
   } catch { return null; }
 }
 
@@ -210,9 +207,7 @@ export class IbCache {
     const need = Array.from(new Set(lots)).filter(l => l && !this.lots.has(l));
     for (let i = 0; i < need.length; i += 40) {
       const chunk = need.slice(i, i + 40);
-      const rows = await fetchPaged<IbRow>((f, t) => supabase.from('inventory_balance_current')
-        .select('id, customer_id, sku, sku_desc, product_type, location_id, zone_group, serial_no, fumigation_date_eff, fum_from_registry, qty_fm, qty_availed, inventory_type, uom')
-        .in('sku', chunk).order('id').range(f, t));
+      const { rows } = await api<{ rows: IbRow[] }>('/api/inventory/balance', { method: 'POST', json: { lots: chunk } });
       rows.forEach(r => {
         r.qty_fm = Number(r.qty_fm); r.qty_availed = Number(r.qty_availed);
         const arr = this.byLot.get(r.sku) || []; arr.push(r); this.byLot.set(r.sku, arr);

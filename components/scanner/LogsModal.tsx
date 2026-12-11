@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { supabase } from '@/lib/supabaseClient';
+import { api } from '@/lib/apiClient';
 import Modal from './Modal';
 import { Notify } from './types';
 
@@ -21,14 +21,8 @@ export default function LogsModal({ po, rit, onClose, onChanged, notify }: Props
 
   const load = useCallback(async () => {
     try {
-      const { data, error } = await supabase
-        .from('vcp-op-scan_logs')
-        .select('id, serial_number, lot_code, pmi_run_no, case_number, net_weight_kg')
-        .eq('po_number', po)
-        .eq('arrival_time', rit)
-        .order('scanned_at', { ascending: false });
-      if (error) throw error;
-      setLogs(data || []);
+      const { logs: data } = await api<{ logs: LogRow[] }>(`/api/scanner/scans?${new URLSearchParams({ po, rit })}`);
+      setLogs(data);
     } catch (err: any) { setError(err.message); }
   }, [po, rit]);
 
@@ -37,8 +31,7 @@ export default function LogsModal({ po, rit, onClose, onChanged, notify }: Props
   const remove = async (id: number) => {
     if (!confirm('Yakin hapus scan item ini?')) return;
     try {
-      const { error } = await supabase.from('vcp-op-scan_logs').delete().eq('id', id);
-      if (error) throw error;
+      await api(`/api/scanner/scans?id=${id}`, { method: 'DELETE' });
       notify('🗑️ Scan dihapus!', 'success');
       await load();
       onChanged();

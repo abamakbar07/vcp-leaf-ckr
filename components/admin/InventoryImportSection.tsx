@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { supabase } from '@/lib/supabaseClient';
+import { api } from '@/lib/apiClient';
 import { readFirstSheet } from '@/lib/excel';
 import {
   asOfFromFilename, daysBetween, fmtDate, ibStaleness, loadFumigationLimit, parseInventoryRows, saveFumigationLimit,
@@ -10,14 +10,13 @@ import {
 import type { ToastType } from '@/components/ui/Toast';
 
 interface Props {
-  checker: string;
   notify: (msg: string, type?: ToastType) => void;
 }
 
 const CHUNK = 1000;
 const nf = (n: number) => n.toLocaleString('id-ID');
 
-export default function InventoryImportSection({ checker, notify }: Props) {
+export default function InventoryImportSection({ notify }: Props) {
   const [limit, setLimit] = useState(45);
   const [limitInput, setLimitInput] = useState('45');
   const [snaps, setSnaps] = useState<SnapshotMeta[]>([]);
@@ -30,9 +29,10 @@ export default function InventoryImportSection({ checker, notify }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const loadSnaps = useCallback(async () => {
-    const { data, error } = await supabase.from('inventory_snapshots').select('*').not('finalized_at', 'is', null).order('id', { ascending: false }).limit(5);
-    if (error) return notify(`⚠️ Gagal memuat riwayat IB (SQL sudah dijalankan?): ${error.message}`, 'warning');
-    setSnaps((data || []) as SnapshotMeta[]);
+    try {
+      const { snapshots } = await api<{ snapshots: SnapshotMeta[] }>('/api/admin/inventory/snapshots');
+      setSnaps(snapshots);
+    } catch (err: any) { notify(`⚠️ Gagal memuat riwayat IB: ${err.message}`, 'warning'); }
   }, [notify]);
 
   useEffect(() => {
@@ -46,7 +46,7 @@ export default function InventoryImportSection({ checker, notify }: Props) {
   const saveLimit = async () => {
     const n = parseInt(limitInput, 10);
     if (!(n > 0 && n <= 365)) return notify('⚠️ Batas hari harus 1 sampai 365.', 'warning');
-    try { await saveFumigationLimit(n, checker); setLimit(n); notify(`✅ Batas fumigasi diubah menjadi ${n} hari.`, 'success'); }
+    try { await saveFumigationLimit(n); setLimit(n); notify(`✅ Batas fumigasi diubah menjadi ${n} hari.`, 'success'); }
     catch (err: any) { notify(`❌ Gagal simpan: ${err.message}`, 'error'); }
   };
 
@@ -77,29 +77,26 @@ export default function InventoryImportSection({ checker, notify }: Props) {
     let snapId: number | null = null;
     try {
       setProgress({ done: 0, total: result.rows.length, phase: 'Membuat snapshot' });
-      const { data: snap, error } = await supabase.from('inventory_snapshots')
-        .insert([{ as_of_date: asOf, source_file: fileName, row_count: result.rows.length, uploaded_by: checker.trim() || 'anon' }]).select().single();
-      if (error) throw error;
-      snapId = snap.id;
+      // uploaded_by dicatat server dari user yang login
+      ({ id: snapId } = await api<{ id: number }>('/api/admin/inventory/snapshots', {
+        method: 'POST', json: { as_of_date: asOf, source_file: fileName, row_count: result.rows.length },
+      }));
 
       for (let i = 0; i < result.rows.length; i += CHUNK) {
-        const chunk = result.rows.slice(i, i + CHUNK).map(r => ({ ...r, snapshot_id: snapId }));
-        const { error: e2 } = await supabase.from('inventory_balance').insert(chunk);
-        if (e2) throw e2;
+        await api(`/api/admin/inventory/snapshots/${snapId}/rows`, { method: 'POST', json: { rows: result.rows.slice(i, i + CHUNK) } });
         setProgress({ done: Math.min(i + CHUNK, result.rows.length), total: result.rows.length, phase: 'Mengunggah baris IB' });
       }
 
       setProgress({ done: result.rows.length, total: result.rows.length, phase: 'Mengaktifkan snapshot' });
-      const { error: eFin } = await supabase.rpc('finalize_inventory_snapshot', { p_snapshot_id: snapId, p_keep: 3 });
-      if (eFin) throw eFin;
+      await api(`/api/admin/inventory/snapshots/${snapId}/finalize`, { method: 'POST' });
 
       notify(`🎉 IB per ${fmtDate(asOf)} aktif (${nf(result.rows.length)} baris).`, 'success');
       setRaw(null); setFileName('');
       await loadSnaps();
     } catch (err: any) {
-      if (snapId) await supabase.from('inventory_snapshots').delete().eq('id', snapId); // buang upload setengah jadi; IB aktif tidak berubah
-      const hint = /timeout/i.test(err?.message || '') ? ' (lihat bagian 9 di file SQL: batas waktu role anon)' : '';
-      notify(`❌ Upload IB gagal, IB aktif tidak berubah: ${err.message}${hint}`, 'error');
+      // buang upload setengah jadi; IB aktif tidak berubah
+      if (snapId) await api(`/api/admin/inventory/snapshots/${snapId}`, { method: 'DELETE' }).catch(() => undefined);
+      notify(`❌ Upload IB gagal, IB aktif tidak berubah: ${err.message}`, 'error');
     } finally { setUploading(false); setProgress(null); }
   };
 

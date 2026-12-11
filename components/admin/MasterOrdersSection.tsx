@@ -4,9 +4,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createColumnHelper } from '@tanstack/react-table';
 import DataTable, { hasActiveFilter, useDataTable } from '@/components/ui/DataTable';
-import { supabase } from '@/lib/supabaseClient';
 import { whOf } from '@/lib/db';
-import { fetchItemStats } from '@/lib/orders';
+import { deleteOrderGroups, fetchItemStats } from '@/lib/orders';
 import type { ToastType } from '@/components/ui/Toast';
 import OrderEditModal from './OrderEditModal';
 
@@ -25,22 +24,6 @@ const col = createColumnHelper<any>();
 const SCOPES: { label: string; value: number | null }[] = [
   { label: '30 hari', value: 30 }, { label: '60 hari', value: 60 }, { label: '180 hari', value: 180 }, { label: 'Semua', value: null },
 ];
-
-const CHILD_TABLES = ['vcp-op-scan_logs', 'vcp-op-staging_monitoring_logs', 'vcp-op-po_status', 'vcp-op-order_items'];
-
-// Hapus per kelompok RIT: filter PO + RIT supaya PO yang sama di RIT lain tidak ikut terhapus
-async function deleteGroup(poList: string[], rit: string) {
-  for (let i = 0; i < poList.length; i += 100) {
-    const chunk = poList.slice(i, i + 100);
-    for (const table of CHILD_TABLES) {
-      const { error } = await supabase.from(table).delete().in('po_number', chunk).eq('arrival_time', rit);
-      // po_status baru: abaikan kalau tabelnya belum dibuat
-      if (error && table !== 'vcp-op-po_status') throw error;
-    }
-    const { error } = await supabase.from('vcp-op-orders').delete().in('po_number', chunk).eq('arrival_time', rit);
-    if (error) throw error;
-  }
-}
 
 export default function MasterOrdersSection({ orders, skuMap, sinceDays, onSinceDaysChange, loading, onReload, notify }: Props) {
   const [busy, setBusy] = useState(false);
@@ -107,7 +90,7 @@ export default function MasterOrdersSection({ orders, skuMap, sinceDays, onSince
     if (!confirm(`Yakin ingin menghapus PO [${o.po_number}] (RIT: ${o.arrival_time}) beserta seluruh LOT, log scan, dan monitoring terkait?`)) return;
     setBusy(true);
     try {
-      await deleteGroup([o.po_number], o.arrival_time);
+      await deleteOrderGroups([{ rit: o.arrival_time, pos: [o.po_number] }]);
       notify(`🗑️ PO [${o.po_number}] berhasil dihapus utuh!`, 'success');
       resetStatsAndReload();
     } catch (err: any) { notify(`❌ Delete error: ${err.message}`, 'error'); }
@@ -127,7 +110,7 @@ export default function MasterOrdersSection({ orders, skuMap, sinceDays, onSince
     try {
       const byRit = new Map<string, string[]>();
       filtered.forEach(o => { byRit.set(o.arrival_time, [...(byRit.get(o.arrival_time) || []), o.po_number]); });
-      for (const [rit, poList] of byRit) await deleteGroup(poList, rit);
+      await deleteOrderGroups(Array.from(byRit, ([rit, pos]) => ({ rit, pos })));
       notify(`🗑️ ${filtered.length} PO berhasil dihapus massal!`, 'success');
       resetStatsAndReload();
     } catch (err: any) { notify(`❌ Error Hapus Massal: ${err.message}`, 'error'); resetStatsAndReload(); }

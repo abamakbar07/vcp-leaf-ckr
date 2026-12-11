@@ -103,7 +103,6 @@ export default function OrderEditModal({ order, skuMap, onClose, onSaved, notify
     try {
       await saveOrderEdit(
         { po_number: order.po_number, arrival_time: origRit },
-        detail.items,
         { wh_id: wh.trim(), arrival_date: date, arrival_time: newRit, blend_code: blend.trim() || '-' },
         check.filled.map(r => ({ lot_code: r.lot, qty_usage_ct: +r.n.toFixed(2) })),
       );

@@ -3,9 +3,8 @@
 import { useMemo, useRef, useState } from 'react';
 import { createColumnHelper } from '@tanstack/react-table';
 import DataTable, { useDataTable } from '@/components/ui/DataTable';
-import { supabase } from '@/lib/supabaseClient';
 import { getVal, readFirstSheet, writeWorkbook, SKU_TEMPLATE } from '@/lib/excel';
-import { DEFAULT_STD_NET, normalizeMaterialType, type SkuMasterRow } from '@/lib/sku';
+import { DEFAULT_STD_NET, normalizeMaterialType, saveSkuRows, updateSkuRow, type SkuMasterRow } from '@/lib/sku';
 import type { ToastType } from '@/components/ui/Toast';
 
 interface Props {
@@ -121,11 +120,7 @@ export default function SkuMasterSection({ rows, hasTypeColumn, onSaved, notify 
     if (toSave.length === 0) return notify('ℹ️ Tidak ada perubahan untuk disimpan.', 'warning');
     setSaving(true);
     try {
-      const data = toSave.map(payload);
-      for (let i = 0; i < data.length; i += 500) {
-        const { error } = await supabase.from('vcp-op-sku_master').upsert(data.slice(i, i + 500), { onConflict: 'lot_code' });
-        if (error) throw error;
-      }
+      await saveSkuRows(toSave.map(payload));
       notify(`🎉 SKU Master diperbarui: ${counts.baru} baru, ${counts.ubah} diubah.`, 'success');
       setDraft([]);
       onSaved();
@@ -152,8 +147,7 @@ export default function SkuMasterSection({ rows, hasTypeColumn, onSaved, notify 
     }
     setSavingLot(r.lot_code);
     try {
-      const { error } = await supabase.from('vcp-op-sku_master').update(update).eq('lot_code', r.lot_code);
-      if (error) throw error;
+      await updateSkuRow(r.lot_code, update);
       clear();
       onSaved();
     } catch (err: any) { notify(`❌ Gagal simpan ${r.lot_code}: ${err.message}`, 'error'); }

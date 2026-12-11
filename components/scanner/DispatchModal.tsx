@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 import { useEffect, useState } from 'react';
-import { supabase } from '@/lib/supabaseClient';
+import { api } from '@/lib/apiClient';
 import { uploadPhoto } from '@/lib/storage';
 import Modal from './Modal';
 import {
@@ -15,7 +15,6 @@ interface Props {
   loadDate: string;
   loadRit: string;
   allLoaded: boolean; // foto AFTER hanya aktif kalau semua box sudah masuk truk
-  checkerName: string;
   notify: Notify;
   onClose: () => void;
   onDone: () => void; // dipanggil hanya kalau ke-4 foto sudah lengkap
@@ -39,7 +38,7 @@ const PREFIX: Record<PhotoKey, string> = {
   outBefore: 'trap_out_before', inBefore: 'trap_in_before', outAfter: 'trap_out_after', inAfter: 'trap_in_after',
 };
 
-export default function DispatchModal({ whId, loadDate, loadRit, allLoaded, checkerName, notify, onClose, onDone }: Props) {
+export default function DispatchModal({ whId, loadDate, loadRit, allLoaded, notify, onClose, onDone }: Props) {
   const wh = whId || 'WH01';
   const [loadingExisting, setLoadingExisting] = useState(true);
   const [sessionId, setSessionId] = useState<number | null>(null);
@@ -60,14 +59,9 @@ export default function DispatchModal({ whId, loadDate, loadRit, allLoaded, chec
   useEffect(() => {
     (async () => {
       try {
-        const { data: ord, error } = await supabase.from('vcp-op-orders').select('dispatch_id')
-          .eq('arrival_date', loadDate).eq('arrival_time', loadRit).eq('wh_id', wh)
-          .not('dispatch_id', 'is', null).limit(1);
-        if (error) throw error;
-        const id = ord?.[0]?.dispatch_id;
-        if (id) {
-          const { data: sess, error: e2 } = await supabase.from('vcp-op-outbound_dispatch_sessions').select('*').eq('id', id).single();
-          if (e2) throw e2;
+        const q = new URLSearchParams({ wh, date: loadDate, rit: loadRit });
+        const { session: sess } = await api<{ session: any | null }>(`/api/scanner/dispatch?${q}`);
+        if (sess) {
           setSessionId(sess.id);
           setRitNum(sess.rit_number || '');
           setVehicle(sess.vehicle_number || '');
@@ -111,26 +105,14 @@ export default function DispatchModal({ whId, loadDate, loadRit, allLoaded, chec
       const patch: Record<string, string> = {};
       (Object.keys(urls) as PhotoKey[]).forEach(k => { patch[COLUMN[k]] = urls[k] as string; });
 
-      let sid = sessionId;
-      if (sessionId) {
-        // Lanjutan: update hanya kolom foto yang baru + data RIT/plat/container
-        const { error } = await supabase.from('vcp-op-outbound_dispatch_sessions')
-          .update({ rit_number: rn, vehicle_number: veh, container_number: cont || null, ...patch }).eq('id', sessionId);
-        if (error) throw error;
-      } else {
-        // Simpanan pertama: buat sesi, lalu link semua PO dengan tanggal + RIT + WHID yang sama
-        const { data: sess, error } = await supabase.from('vcp-op-outbound_dispatch_sessions').insert([{
-          dispatch_code: `DISP-${Date.now()}-${rn.replace(/\s+/g, '')}`,
-          wh_id: wh, rit_number: rn, vehicle_number: veh, container_number: cont || null, eta_time: loadRit,
-          created_by: checkerName.trim() || 'anon', ...patch,
-        }]).select().single();
-        if (error) throw error;
-        const { error: errOrder } = await supabase.from('vcp-op-orders').update({ dispatch_id: sess.id })
-          .eq('arrival_date', loadDate).eq('arrival_time', loadRit).eq('wh_id', wh);
-        if (errOrder) throw errOrder;
-        sid = Number(sess.id);
-        setSessionId(sid);
-      }
+      // Server mencari sesi WH + tanggal + RIT sendiri: update (hanya kolom foto baru + RIT/plat/container)
+      // atau buat sesi baru lalu link semua PO dengan tanggal + RIT + WHID yang sama. created_by = user yang login.
+      const { session: sess } = await api<{ session: any }>('/api/scanner/dispatch', {
+        method: 'POST',
+        json: { wh, date: loadDate, rit: loadRit, rit_number: rn, vehicle_number: veh, container_number: cont || null, photos: patch },
+      });
+      const sid = Number(sess.id);
+      setSessionId(sid);
       setSaved({ rit: rn, vehicle: veh, container: cont });
       setExisting(e => ({ ...e, ...urls }));
       setFiles({ outBefore: null, inBefore: null, outAfter: null, inAfter: null });

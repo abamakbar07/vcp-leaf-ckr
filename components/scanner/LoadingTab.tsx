@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 import { useCallback, useRef, useState } from 'react';
-import { supabase } from '@/lib/supabaseClient';
+import { api } from '@/lib/apiClient';
 import { parseHMSBarcode, getISOWeek } from '@/lib/utils';
 import DispatchModal from './DispatchModal';
 import PreloadMonitoringModal, { type PreloadRow } from './PreloadMonitoringModal';
@@ -71,12 +71,10 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
       setPreload({});
       setPreloadError(null);
       loadPreload(r, poList);
-      const { data, error } = await supabase.from('vcp-op-scan_logs')
-        .select('id, po_number, serial_number, is_loaded, net_weight_kg')
-        .eq('arrival_time', r)
-        .in('po_number', poList);
-      if (error) throw error;
-      setLogs(data || []);
+      const q = new URLSearchParams({ rit: r });
+      Array.from(new Set(poList)).forEach(po => q.append('po', po));
+      const { logs: data } = await api<{ logs: any[] }>(`/api/scanner/loading?${q}`);
+      setLogs(data);
       setTimeout(() => inputRef.current?.focus(), 0);
     } catch (err: any) { notify(`❌ Error loading data: ${err.message}`, 'error'); }
   }, [allOrders, notify, loadPreload]);
@@ -115,10 +113,8 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
 
     busyRef.current = true;
     try {
-      const { error } = await supabase.from('vcp-op-scan_logs')
-        .update({ is_loaded: true, loaded_at: new Date().toISOString(), loaded_by: checkerName.trim() || 'anon' })
-        .eq('id', box.id);
-      if (error) throw error;
+      // loaded_by = user yang login (diisi server)
+      await api('/api/scanner/loading', { method: 'POST', json: { action: 'load', id: box.id } });
       setLogs(prev => prev.map(b => (b.id === box.id ? { ...b, is_loaded: true } : b)));
       if (!preloadError && !monitorProgress(preload[box.po_number]).complete) {
         notify(`✅ VALID! Box Masuk Truk. ⚠️ Monitoring sebelum loading PO ${box.po_number} belum lengkap.`, 'warning');
@@ -275,7 +271,6 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
           loadDate={date}
           loadRit={rit}
           allLoaded={canDispatch}
-          checkerName={checkerName}
           notify={notify}
           onClose={() => { setShowDispatch(false); setDispatchTick(t => t + 1); }}
           onDone={() => { setShowDispatch(false); onDone(); }}

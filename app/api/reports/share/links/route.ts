@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { requireApiAuth } from '@/lib/auth/session';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { listShareLinks, reportUrl } from '@/lib/reports/shareLinks';
+import { serverError } from '@/lib/apiError';
 
 // GET: daftar link report publik untuk halaman Admin (revoke). Hanya Admin / Administrator.
 export async function GET(request: Request) {
@@ -27,6 +28,6 @@ export async function GET(request: Request) {
       })),
     });
   } catch (e: any) {
-    return NextResponse.json({ error: e?.message || 'Gagal memuat daftar link.' }, { status: 500 });
+    return serverError(e, 'Gagal memuat daftar link.');
   }
 }

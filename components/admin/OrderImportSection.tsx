@@ -2,8 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { supabase } from '@/lib/supabaseClient';
-import { fetchByPo } from '@/lib/db';
+import { existingOrderKeys, importOrders } from '@/lib/orders';
 import { getVal, parseExcelDate, parseExcelTime, readFirstSheet, writeWorkbook, ORDER_TEMPLATE } from '@/lib/excel';
 import type { ToastType } from '@/components/ui/Toast';
 
@@ -61,7 +60,7 @@ export default function OrderImportSection({ skuMap, onSaved, notify }: Props) {
     if (draft.length === 0) { setExistingKeys(new Set()); return; }
     let cancelled = false;
     const pos = Array.from(new Set(draft.map(d => d.po_number)));
-    fetchByPo<any>('vcp-op-orders', 'po_number, arrival_time', pos, ['po_number'])
+    existingOrderKeys(pos)
       .then(rows => { if (!cancelled) setExistingKeys(new Set(rows.map(r => `${r.po_number}___${r.arrival_time}`))); })
       .catch(() => { if (!cancelled) setExistingKeys(new Set()); });
     return () => { cancelled = true; };
@@ -90,30 +89,8 @@ export default function OrderImportSection({ skuMap, onSaved, notify }: Props) {
     if (!canSave) return;
     setSaving(true);
     try {
-      const headersMap = new Map<string, any>();
-      draft.forEach(i => {
-        const k = `${i.po_number}___${i.arrival_time}`;
-        if (!headersMap.has(k)) headersMap.set(k, { po_number: i.po_number, arrival_time: i.arrival_time, wh_id: i.wh_id, blend_code: i.blend_code, arrival_date: i.arrival_date });
-      });
-      const headers = Array.from(headersMap.values());
-
-      const { error: errOrders } = await supabase.from('vcp-op-orders').upsert(headers, { onConflict: 'po_number,arrival_time' });
-      if (errOrders) throw errOrders;
-
-      // PO + RIT yang di-upload ulang: item lama diganti (scan log tidak tersentuh)
-      for (const h of headers) {
-        const { error } = await supabase.from('vcp-op-order_items').delete().eq('po_number', h.po_number).eq('arrival_time', h.arrival_time);
-        if (error) throw error;
-      }
-
-      const items = draft.map(i => ({
-        po_number: i.po_number, arrival_time: i.arrival_time, blend_code: i.blend_code, lot_code: i.lot_code,
-        qty_usage_ct: i.qty_usage_ct, qty_spare_ct: i.qty_spare_ct, uom: i.uom,
-      }));
-      for (let n = 0; n < items.length; n += 500) {
-        const { error } = await supabase.from('vcp-op-order_items').insert(items.slice(n, n + 500));
-        if (error) throw error;
-      }
+      // Server: header di-upsert, item PO + RIT yang di-upload ulang diganti (scan log tidak tersentuh)
+      await importOrders(draft);
 
       notify('🎉 ORDER BERHASIL DISIMPAN KE DATABASE!', 'success');
       setDraft([]);

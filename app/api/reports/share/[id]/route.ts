@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server';
 import { logAuditEvent, requireApiAuth } from '@/lib/auth/session';
 import { revokeShareLink } from '@/lib/reports/shareLinks';
+import { serverError } from '@/lib/apiError';
 
 // DELETE: cabut link report publik. Hanya Admin / Administrator.
 export async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
@@ -20,6 +21,6 @@ export async function DELETE(_request: Request, context: { params: Promise<{ id:
     }).catch(() => undefined);
     return NextResponse.json({ ok: true });
   } catch (e: any) {
-    return NextResponse.json({ error: e?.message || 'Gagal mencabut link.' }, { status: 500 });
+    return serverError(e, 'Gagal mencabut link.');
   }
 }

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // lib/suratJalan.ts - data & logika Surat Jalan (satu PO + ETA/RIT = satu surat jalan)
-import { supabase } from './supabaseClient';
-import { fetchPaged, whOf } from './db';
+import { api } from './apiClient';
+import { whOf } from './db';
 import { qtyCt, DEFAULT_STD_NET } from './sku';
 
 export interface SjOrder {
@@ -17,8 +17,7 @@ export interface SjDispatch { vehicle: string; ritNumber: string }
 export const sjKey = (po: string, rit: string) => `${po}|${rit}`;
 
 export async function fetchSjOrders(date: string): Promise<SjOrder[]> {
-  const rows = await fetchPaged<any>((f, t) => supabase.from('vcp-op-orders').select('*')
-    .eq('arrival_date', date).order('arrival_time').order('po_number').range(f, t));
+  const { orders: rows } = await api<{ orders: any[] }>(`/api/surat-jalan/orders?date=${encodeURIComponent(date)}`);
   return rows.map(o => ({
     key: sjKey(o.po_number, o.arrival_time), po: o.po_number, rit: o.arrival_time || '-', wh: whOf(o),
     date: o.arrival_date, blend: o.blend_code || '', dispatchId: o.dispatch_id || null,
@@ -27,9 +26,8 @@ export async function fetchSjOrders(date: string): Promise<SjOrder[]> {
 
 // Semua box hasil scan Monitoring untuk satu PO + RIT. Qty = net scan / net standar SKU Master.
 export async function fetchSjLines(order: SjOrder, weights: Map<string, number>, types: Map<string, string>): Promise<SjLine[]> {
-  const rows = await fetchPaged<any>((f, t) => supabase.from('vcp-op-scan_logs')
-    .select('id, serial_number, lot_code, pmi_run_no, case_number, net_weight_kg, is_loaded')
-    .eq('po_number', order.po).eq('arrival_time', order.rit).order('id').range(f, t));
+  const q = new URLSearchParams({ po: order.po, rit: order.rit });
+  const { lines: rows } = await api<{ lines: any[] }>(`/api/surat-jalan/lines?${q}`);
   return rows.map(r => {
     const netKg = Number(r.net_weight_kg) || 0;
     return {
@@ -42,7 +40,8 @@ export async function fetchSjLines(order: SjOrder, weights: Map<string, number>,
 
 export async function fetchSjDispatch(order: SjOrder): Promise<SjDispatch | null> {
   if (!order.dispatchId) return null;
-  const { data } = await supabase.from('vcp-op-outbound_dispatch_sessions').select('vehicle_number, rit_number').eq('id', order.dispatchId).maybeSingle();
+  const { dispatch: data } = await api<{ dispatch: { vehicle_number: string | null; rit_number: string | null } | null }>(`/api/surat-jalan/dispatch?id=${order.dispatchId}`)
+    .catch(() => ({ dispatch: null })); // data armada opsional: surat jalan tetap bisa dibuat
   return data ? { vehicle: data.vehicle_number || '', ritNumber: data.rit_number || '' } : null;
 }
 

@@ -4,11 +4,17 @@ import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 
+/** Hanya path internal ("/x"), tolak "//host" dan "/\\host" yang oleh browser dianggap URL eksternal (open redirect) */
+function safeRedirect(value: string | null): string | null {
+  if (!value || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) return null;
+  return value;
+}
+
 function LoginFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const mode = searchParams.get('mode');
-  const redirectParam = searchParams.get('redirect');
+  const redirectParam = safeRedirect(searchParams.get('redirect'));
 
   const [step, setStep] = useState<'login' | 'change-pin'>(
     mode === 'change-pin' ? 'change-pin' : 'login'
@@ -51,7 +57,7 @@ function LoginFormContent() {
       }
 
       const destination =
-        redirectParam && redirectParam.startsWith('/') ? redirectParam : data.redirectTo || '/';
+        redirectParam ?? (data.redirectTo || '/');
       router.push(destination);
       router.refresh();
     } catch {

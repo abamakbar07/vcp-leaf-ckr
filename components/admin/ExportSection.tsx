@@ -2,8 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { supabase } from '@/lib/supabaseClient';
-import { fetchByPo, fetchPaged } from '@/lib/db';
+import { fetchScanLogs } from '@/lib/orders';
 import { writeWorkbook } from '@/lib/excel';
 import type { ToastType } from '@/components/ui/Toast';
 
@@ -59,9 +58,9 @@ export default function ExportSection({ orders, notify }: Props) {
     try {
       let logs: any[];
       if (!manual && selectedLabel === 'ALL') {
-        logs = await fetchPaged<any>((f, t) => supabase.from('vcp-op-scan_logs').select('*').order('id').range(f, t));
+        logs = await fetchScanLogs(null);
       } else {
-        logs = await fetchByPo<any>('vcp-op-scan_logs', '*', poList!);
+        logs = await fetchScanLogs(poList!);
         if (pairs) logs = logs.filter(l => pairs!.has(`${l.po_number}___${l.arrival_time}`));
       }
       logs.sort((a, b) => String(b.scanned_at).localeCompare(String(a.scanned_at)));

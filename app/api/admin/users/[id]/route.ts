@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireApiAuth, logAuditEvent, revokeAllUserSessions } from '@/lib/auth/session';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
-import { generateSecurePin } from '@/lib/auth/crypto';
+import { generateSecurePin, hashPin } from '@/lib/auth/crypto';
 import { canManageTargetUser, UserRole } from '@/lib/auth/rbac';
 
 // export const runtime = 'nodejs';
@@ -39,7 +39,7 @@ export async function PATCH(
     await supabaseAdmin
       .from('app_users')
       .update({
-        pin: newPin,
+        pin_hash: await hashPin(newPin),
         must_change_pin: true,
         failed_attempts: 0,
         locked_until: null,

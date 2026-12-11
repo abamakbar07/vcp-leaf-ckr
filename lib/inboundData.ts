@@ -1,11 +1,16 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// lib/inboundData.ts - SERVER ONLY. Akses dokumen inbound (header + item) lewat service role.
-// Scan SN (inbound_scan_logs) tetap ditulis dari client.
+// lib/inboundData.ts - SERVER ONLY. Akses dokumen inbound (header + item) dan scan SN (inbound_scan_logs)
+// lewat service role. Nama scanner / receiver WMS selalu dari sesi login.
+import 'server-only';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { fetchPaged } from '@/lib/db';
+import { scanFields } from '@/lib/scannerData';
 import { docKey, type AsnItem, type AsnSummary, type DocInput, type DocStatus, type InputSource } from '@/lib/inbound';
+import { handleApiError } from '@/lib/apiError';
 
 const T_HEAD = 'inbound_asn';
 const T_ITEMS = 'inbound_asn_items';
+const T_SCAN = 'inbound_scan_logs';
 const V_SUMMARY = 'inbound_asn_summary';
 const HEAD_COLS = 'id, container_no, dn_no, trip_no, input_source, notes, created_by, updated_by, updated_at';
 
@@ -128,7 +133,7 @@ export async function deleteDoc(id: number): Promise<{ deleted: boolean; scans: 
 /** Respons error JSON untuk route /api/inbound/* */
 export function inboundErrorResponse(e: any, fallback: string) {
   if (e instanceof InboundError) return Response.json({ error: e.message, ...(e.extra || {}) }, { status: e.status });
-  return Response.json({ error: e?.message || fallback }, { status: 500 });
+  return handleApiError(e, fallback); // ApiError (mis. validasi barcode) -> pesannya; lainnya -> 500 generik + log
 }
 
 /** Dokumen bertanggal `date` + dokumen 7 hari sebelumnya yang masih OPEN (untuk dashboard) */
@@ -140,4 +145,54 @@ export async function listDocsForDate(date: string): Promise<(AsnSummary & { car
     .order('asn_date').order('asn_id').limit(1000);
   fail(error);
   return (await withHeaders(data || [])).map(r => ({ ...r, carry_over: r.asn_date !== date }));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Scan SN inbound (tab Record + Receive WMS)
+// ---------------------------------------------------------------------------------------------
+export async function listInboundScans(asnId: number) {
+  return fetchPaged<any>((f, t) => db().from(T_SCAN).select('*').eq('asn_id', asnId).order('id').range(f, t));
+}
+
+/** Dokumen lain tempat SN ini sudah tercatat (untuk peringatan bypass) */
+export async function serialInOtherDoc(sn: string, excludeAsnId: number) {
+  const { data, error } = await db().from(T_SCAN)
+    .select('asn_id, inbound_asn(asn_no, container_no, dn_no, trip_no)').eq('serial_number', sn).neq('asn_id', excludeAsnId).limit(1);
+  fail(error);
+  const row: any = data?.[0];
+  return row ? { asn_id: row.asn_id, header: row.inbound_asn || null } : null;
+}
+
+export async function insertInboundScan(asnId: number, body: any, by: string) {
+  const { data: doc, error: dErr } = await db().from(V_SUMMARY).select('status').eq('asn_id', asnId).maybeSingle();
+  fail(dErr);
+  if (!doc) throw new InboundError('Dokumen tidak ditemukan.', 404);
+  if (doc.status === 'CLOSED') throw new InboundError('Dokumen sudah ditutup. Buka lagi untuk scan.', 409);
+
+  const reasons = Array.isArray(body?.reasons)
+    ? body.reasons.map((r: unknown) => String(r ?? '').trim().slice(0, 200)).filter(Boolean).slice(0, 10) as string[]
+    : [];
+  const { data, error } = await db().from(T_SCAN).insert([{
+    asn_id: asnId, ...scanFields(body?.scan),
+    is_exception: reasons.length > 0, exception_reason: reasons.length ? reasons.join('; ') : null,
+    scanned_by: by,
+  }]).select().single();
+  if (error && (error as any).code === '23505') throw new InboundError('DUPLICATE SN! Sudah tercatat di dokumen ini.', 409);
+  fail(error);
+  return data;
+}
+
+export async function setInboundReceived(id: number, on: boolean, by: string) {
+  const patch = on ? { wms_received_at: new Date().toISOString(), wms_received_by: by } : { wms_received_at: null, wms_received_by: null };
+  const { data, error } = await db().from(T_SCAN).update(patch).eq('id', id).select('id, wms_received_at, wms_received_by').maybeSingle();
+  fail(error);
+  if (!data) throw new InboundError('Scan tidak ditemukan.', 404);
+  return data;
+}
+
+export async function deleteInboundScan(id: number) {
+  const { data, error } = await db().from(T_SCAN).delete().eq('id', id).select('id, asn_id, serial_number, lot_code, wms_received_at').maybeSingle();
+  fail(error);
+  if (!data) throw new InboundError('Scan tidak ditemukan.', 404);
+  return data;
 }
