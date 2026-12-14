@@ -3,6 +3,7 @@
 import { api } from './apiClient';
 import { whOf } from './db';
 import { qtyCt, DEFAULT_STD_NET } from './sku';
+import type { SjDn } from './tools/orderDn';
 
 export interface SjOrder {
   key: string; po: string; rit: string; wh: string; date: string; blend: string; dispatchId: number | null;
@@ -43,6 +44,20 @@ export async function fetchSjDispatch(order: SjOrder): Promise<SjDispatch | null
   const { dispatch: data } = await api<{ dispatch: { vehicle_number: string | null; rit_number: string | null } | null }>(`/api/surat-jalan/dispatch?id=${order.dispatchId}`)
     .catch(() => ({ dispatch: null })); // data armada opsional: surat jalan tetap bisa dibuat
   return data ? { vehicle: data.vehicle_number || '', ritNumber: data.rit_number || '' } : null;
+}
+
+// DN dari email order (tool Order Email) untuk PO di tanggal order; DN dengan ETA = RIT ditandai match
+export async function fetchSjDns(order: SjOrder): Promise<SjDn[]> {
+  const q = new URLSearchParams({ date: order.date, po: order.po, rit: order.rit === '-' ? '' : order.rit });
+  const { dns } = await api<{ dns: SjDn[] }>(`/api/surat-jalan/dn?${q}`);
+  return dns;
+}
+
+// URL PDF DN bertanda tangan (berlaku 10 menit)
+export async function fetchDnUrls(dns: string[]): Promise<{ dn: string; name: string; url: string | null }[]> {
+  if (!dns.length) return [];
+  const { files } = await api<{ files: { dn: string; name: string; url: string | null }[] }>('/api/surat-jalan/dn-urls', { method: 'POST', json: { dns } });
+  return files;
 }
 
 export type SjSort = 'scan' | 'sku';

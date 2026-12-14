@@ -8,12 +8,15 @@ import SuratJalanSheet, { type SjHeader, type SjOptions } from '@/components/too
 import { fmtQty, loadSkuMaps } from '@/lib/sku';
 import { todayLocal } from '@/lib/orders';
 import {
-  fetchSjDispatch, fetchSjLines, fetchSjOrders, fmtHm, sjTotals, sortSjLines,
+  fetchDnUrls, fetchSjDispatch, fetchSjDns, fetchSjLines, fetchSjOrders, fmtHm, sjTotals, sortSjLines,
   type SjLine, type SjOrder, type SjSort,
 } from '@/lib/suratJalan';
+import type { SjDn } from '@/lib/tools/orderDn';
+import { renderPdfPages } from '@/lib/tools/pdfPages';
 
 const DEFAULTS_KEY = 'sj_defaults_v1';  // nilai yang jarang berubah: kota, penerima, nama pengirim
 const OPTIONS_KEY = 'sj_options_v1';
+const DN_ATTACH_KEY = 'sj_dn_attach_v1'; // lampirkan PDF DN saat cetak (default ya)
 const headerKey = (k: string) => `sj_header_v1:${k}`;
 const SHEET_PX = 718; // lebar kertas 190 mm pada 96 dpi
 
@@ -46,6 +49,12 @@ export default function SuratJalanPage() {
   const [onlyLoaded, setOnlyLoaded] = useState(false);
   const [sort, setSort] = useState<SjSort>('scan');
 
+  // DN dari email order (tool Order Email): saran per PO + ETA, dicetak di header + PDF-nya dilampirkan
+  const [dns, setDns] = useState<SjDn[]>([]);
+  const [dnSel, setDnSel] = useState<Set<string>>(new Set());
+  const [dnAttach, setDnAttach] = useState(true);
+  const [dnPages, setDnPages] = useState<Record<string, string[] | 'loading' | 'error'>>({});
+
   const previewRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);
 
@@ -53,6 +62,7 @@ export default function SuratJalanPage() {
   useEffect(() => {
     setDate(todayLocal());
     setOptions(o => ({ ...o, ...read<SjOptions>(OPTIONS_KEY) }));
+    try { setDnAttach(localStorage.getItem(DN_ATTACH_KEY) !== '0'); } catch { /* storage diblokir */ }
     loadSkuMaps()
       .then(m => { setWeights(m.weights); setTypes(m.types); })
       .catch(err => notify(`❌ Gagal load SKU Master: ${err.message}`, 'error'))
@@ -80,8 +90,13 @@ export default function SuratJalanPage() {
   const loadOrder = useCallback(async (o: SjOrder) => {
     setLoadingLines(true);
     try {
-      const [lines, dispatch] = await Promise.all([fetchSjLines(o, weights, types), fetchSjDispatch(o)]);
+      const [lines, dispatch, dnList] = await Promise.all([
+        fetchSjLines(o, weights, types), fetchSjDispatch(o),
+        fetchSjDns(o).catch(err => { notify(`⚠️ Gagal load DN: ${err.message}`, 'warning'); return [] as SjDn[]; }), // DN opsional
+      ]);
       setRawLines(lines);
+      setDns(dnList);
+      setDnSel(new Set(dnList.filter(d => d.match).map(d => d.dn))); // saran: DN dengan ETA sama
       const defaults = read<SjHeader>(DEFAULTS_KEY);
       const saved = read<SjHeader>(headerKey(o.key));
       setHeader({
@@ -100,7 +115,7 @@ export default function SuratJalanPage() {
 
   useEffect(() => {
     if (order && skuReady) loadOrder(order);
-    else { setRawLines([]); setHeader(EMPTY_HEADER); }
+    else { setRawLines([]); setHeader(EMPTY_HEADER); setDns([]); setDnSel(new Set()); }
   }, [order, skuReady, loadOrder]);
 
   // --- simpan header otomatis (per PO) + default lintas PO ---
@@ -115,6 +130,45 @@ export default function SuratJalanPage() {
     });
   };
   const setOption = (k: keyof SjOptions, v: boolean) => setOptions(prev => { const n = { ...prev, [k]: v }; write(OPTIONS_KEY, n); return n; });
+
+  // --- DN: siapkan gambar halaman PDF untuk DN terpilih (sekali per DN), supaya tombol cetak langsung jalan ---
+  const dnChosen = useMemo(() => dns.filter(d => dnSel.has(d.dn)), [dns, dnSel]);
+  useEffect(() => {
+    if (!dnAttach) return;
+    const todo = dnChosen.filter(d => d.hasFile && dnPages[d.dn] === undefined).map(d => d.dn);
+    if (!todo.length) return;
+    setDnPages(p => ({ ...p, ...Object.fromEntries(todo.map(dn => [dn, 'loading' as const])) }));
+    fetchDnUrls(todo)
+      .then(files => Promise.all(todo.map(async dn => {
+        const url = files.find(f => f.dn === dn)?.url;
+        try {
+          if (!url) throw new Error('PDF tidak ditemukan');
+          const pages = await renderPdfPages(url);
+          setDnPages(p => ({ ...p, [dn]: pages }));
+        } catch (err) {
+          console.error('Render DN', dn, err);
+          setDnPages(p => ({ ...p, [dn]: 'error' }));
+        }
+      })))
+      .catch(err => {
+        notify(`❌ Gagal menyiapkan PDF DN: ${err.message}`, 'error');
+        setDnPages(p => ({ ...p, ...Object.fromEntries(todo.map(dn => [dn, 'error' as const])) }));
+      });
+  }, [dnChosen, dnAttach, dnPages, notify]);
+  const dnPreparing = dnAttach && dnChosen.some(d => d.hasFile && dnPages[d.dn] === 'loading');
+  const toggleDn = (dn: string) => setDnSel(prev => { const n = new Set(prev); if (n.has(dn)) n.delete(dn); else n.add(dn); return n; });
+  const retryDn = (dn: string) => setDnPages(p => { const n = { ...p }; delete n[dn]; return n; });
+  const openDn = async (dn: string) => {
+    const w = window.open('', '_blank'); // buka tab dulu (sinkron dengan klik) supaya tidak diblokir popup blocker
+    try {
+      const url = (await fetchDnUrls([dn]))[0]?.url;
+      if (!url) throw new Error('PDF tidak ditemukan');
+      if (w) w.location.href = url; else window.open(url, '_blank');
+    } catch (err) {
+      w?.close();
+      notify(`❌ ${err instanceof Error ? err.message : String(err)}`, 'error');
+    }
+  };
 
   const lines = useMemo(() => sortSjLines(rawLines.filter(l => !onlyLoaded || l.loaded), sort), [rawLines, onlyLoaded, sort]);
   const totals = useMemo(() => sjTotals(lines), [lines]);
@@ -196,6 +250,40 @@ export default function SuratJalanPage() {
               </section>
 
               <section className="bg-white rounded-lg border border-gray-200 shadow-sm p-3">
+                <h2 className="font-bold text-gray-900 mb-1">DN (dari email order)</h2>
+                {dns.length === 0 ? (
+                  <p className="text-xs text-gray-500">Belum ada DN untuk PO ini di tanggal {order.date}. DN masuk otomatis saat admin scan email order di tool Order Email.</p>
+                ) : (
+                  <ul className="space-y-1">
+                    {dns.map(d => {
+                      const st = dnPages[d.dn];
+                      return (
+                        <li key={d.dn} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-h-9">
+                          <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                            <input type="checkbox" className="accent-gray-900 w-4 h-4" checked={dnSel.has(d.dn)} onChange={() => toggleDn(d.dn)} /> {d.dn}
+                          </label>
+                          <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${d.match ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}>
+                            {d.match ? `ETA ${d.eta} ✓` : `ETA lain ${d.eta}`}
+                          </span>
+                          {d.hasFile
+                            ? <button type="button" onClick={() => openDn(d.dn)} className="text-xs font-bold text-blue-700 underline">Lihat PDF</button>
+                            : <span className="text-[11px] text-orange-700">PDF belum ada</span>}
+                          {dnSel.has(d.dn) && dnAttach && st === 'loading' && <span className="text-[11px] text-gray-500">⏳ menyiapkan...</span>}
+                          {dnSel.has(d.dn) && dnAttach && st === 'error' && <button type="button" onClick={() => retryDn(d.dn)} className="text-[11px] font-bold text-red-700 underline">gagal, ulangi</button>}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                <label className={chk}>
+                  <input type="checkbox" className="accent-gray-900 w-4 h-4" checked={dnAttach}
+                    onChange={e => { setDnAttach(e.target.checked); try { localStorage.setItem(DN_ATTACH_KEY, e.target.checked ? '1' : '0'); } catch { /* abaikan */ } }} />
+                  Lampirkan PDF DN terpilih saat cetak
+                </label>
+                <p className="text-[11px] text-gray-500">DN yang dicentang tampil di header surat jalan. ETA cocok = otomatis dicentang.</p>
+              </section>
+
+              <section className="bg-white rounded-lg border border-gray-200 shadow-sm p-3">
                 <h2 className="font-bold text-gray-900 mb-1">Tampilan</h2>
                 <label className={chk}><input type="checkbox" className="accent-gray-900 w-4 h-4" checked={options.showType} onChange={e => setOption('showType', e.target.checked)} /> Kolom Type Material</label><br />
                 <label className={chk}><input type="checkbox" className="accent-gray-900 w-4 h-4" checked={options.showQty} onChange={e => setOption('showQty', e.target.checked)} /> Kolom Qty (CT = net scan ÷ net SKU Master)</label><br />
@@ -209,9 +297,9 @@ export default function SuratJalanPage() {
                 </div>
               </section>
 
-              <button onClick={() => window.print()} disabled={lines.length === 0 || loadingLines}
+              <button onClick={() => window.print()} disabled={lines.length === 0 || loadingLines || dnPreparing}
                 className="w-full min-h-12 rounded-lg bg-green-700 text-white font-bold disabled:opacity-50">
-                🖨 Cetak / Simpan PDF
+                {dnPreparing ? '⏳ Menyiapkan PDF DN...' : `🖨 Cetak / Simpan PDF${dnAttach && dnChosen.some(d => Array.isArray(dnPages[d.dn])) ? ' (+ DN)' : ''}`}
               </button>
               <p className="text-[11px] text-gray-500">
                 {lines.length} baris · {totals.kg.toLocaleString('en-US')} kg · {fmtQty(totals.qty)} CT. Di dialog cetak pilih A4 portrait; untuk PDF pilih &quot;Save as PDF&quot;.
@@ -229,7 +317,16 @@ export default function SuratJalanPage() {
           ) : (
             <div className="sj-zoom" style={{ '--sj-zoom': zoom } as CSSProperties}>
               <div id="sj-print-root">
-                <SuratJalanSheet header={header} options={options} lines={lines} />
+                <SuratJalanSheet header={header} options={options} lines={lines} dnNumbers={dnChosen.map(d => d.dn)} />
+                {dnAttach && dnChosen.map(d => {
+                  const pages = dnPages[d.dn];
+                  return Array.isArray(pages) ? pages.map((src, i) => (
+                    <div key={`${d.dn}-${i}`} className="sj-dn-page">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={src} alt={`DN ${d.dn} halaman ${i + 1}`} />
+                    </div>
+                  )) : null;
+                })}
               </div>
             </div>
           )}

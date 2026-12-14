@@ -29,9 +29,11 @@ interface Props {
   header: SjHeader;
   options: SjOptions;
   lines: SjLine[];
+  /** nomor DN (dari email order) yang dicetak di header */
+  dnNumbers?: string[];
 }
 
-export default function SuratJalanSheet({ header: h, options: o, lines }: Props) {
+export default function SuratJalanSheet({ header: h, options: o, lines, dnNumbers = [] }: Props) {
   const totals = sjTotals(lines);
   const leadCols = o.showType ? 3 : 2; // NO, SKU, (TYPE)
   const colSpanLabel = leadCols + 2;   // sampai kolom PM RUN
@@ -49,6 +51,7 @@ export default function SuratJalanSheet({ header: h, options: o, lines }: Props)
         {h.toAddress && <div style={{ whiteSpace: 'pre-wrap' }}>{h.toAddress}</div>}
         <div>PO : {h.poRef}</div>
         {h.eta && <div>ETA : {h.eta}</div>}
+        {dnNumbers.length > 0 && <div>DN : {dnNumbers.join(', ')}</div>}
       </div>
 
       <div className="sj-title">
