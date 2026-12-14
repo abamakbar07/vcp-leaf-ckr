@@ -7,7 +7,7 @@ import {
   DIRECTION_SHORT, DOCK_STATUS_LABEL, GATE_PHOTOS, MATERIAL_LABEL, PROCESS_PHOTOS, type PhotoCategory,
 } from '@/config/dockTimeslot';
 import { fmtDate } from '@/config/reportShare';
-import { compressImage } from '@/lib/storage';
+import { noteServerTime, stampEvidencePhoto } from '@/lib/photoStamp';
 import type { DriverArrivalView } from '@/lib/dock/types';
 
 type Photo = DriverArrivalView['photos'][number];
@@ -30,6 +30,7 @@ export default function DriverEvidence({ token }: { token: string }) {
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || `Gagal (${res.status})`);
       setA(j.arrival); setError('');
+      noteServerTime(j.serverNow);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Gagal memuat data.');
     }
@@ -67,7 +68,11 @@ export default function DriverEvidence({ token }: { token: string }) {
     setBusyCat(cat); setMsg(null);
     try {
       for (const file of Array.from(files)) {
-        const blob = await compressImage(file, 1280, 0.75);
+        const label = [...GATE_PHOTOS, ...PROCESS_PHOTOS].find(c => c.key === cat)?.label || cat;
+        const blob = await stampEvidencePhoto(file, {
+          context: a ? `Antrian ${a.queue_no} · ${a.vehicle_no} · ${label}` : label,
+          operator: a?.driver_name ? `Driver ${a.driver_name}` : 'Driver',
+        });
         const fd = new FormData();
         fd.append('category', cat);
         fd.append('file', blob, 'foto.jpg');

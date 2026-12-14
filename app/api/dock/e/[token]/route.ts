@@ -7,7 +7,8 @@ export async function GET(_request: Request, ctx: RouteContext<'/api/dock/e/[tok
   try {
     const arrival = await arrivalByDriverToken((await ctx.params).token);
     if (!arrival) return NextResponse.json({ error: 'Link tidak valid atau sudah diganti. Minta link baru ke pos security.' }, { status: 404 });
-    return NextResponse.json({ arrival: await driverView(arrival) });
+    // serverNow: jam server untuk timestamp yang di-burn ke foto driver
+    return NextResponse.json({ arrival: await driverView(arrival), serverNow: Date.now() });
   } catch (e) {
     return errorResponse(e, 'Gagal memuat data.');
   }

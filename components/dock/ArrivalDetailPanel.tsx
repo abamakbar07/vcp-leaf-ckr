@@ -119,6 +119,9 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
   const gateMissing = a.gateMissing;
   const place = [a.chamber, a.dock_no && `Dock ${a.dock_no}`].filter(Boolean).join(' · ');
 
+  // Konteks yang di-burn ke foto evidence: antrian, plat, kontainer
+  const stampContext = [`Antrian ${a.queue_no}`, a.vehicle_no, form.container_no || a.container_no].filter(Boolean).join(' · ');
+
   return (
     <Shell onClose={onClose} title={<span>{a.queue_no} · {a.vehicle_no}</span>}>
       {/* Ringkasan */}
@@ -209,7 +212,7 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
 
       {/* Foto gate */}
       <Card title={`Evidence gate · wajib kurang ${gateMissing.length}`}>
-        <PhotoChecklist arrivalId={a.id} categories={GATE_PHOTOS.filter(c => !c.containerOnly || !!form.container_no || a.photos.some(p => p.category === c.key))}
+        <PhotoChecklist arrivalId={a.id} stampContext={stampContext} categories={GATE_PHOTOS.filter(c => !c.containerOnly || !!form.container_no || a.photos.some(p => p.category === c.key))}
           photos={a.photos} missing={gateMissing} disabled={a.status === 'CANCELLED'} notify={notify} onChange={apply} />
         {!a.container_no && <p className="text-[11px] text-gray-500 mt-1">Foto no. kontainer & seal muncul setelah No. Kontainer diisi (armada tanpa kontainer tidak wajib).</p>}
         {a.photos.some(p => p.source === 'DRIVER') && <p className="text-[11px] text-indigo-700 font-semibold mt-1">Foto bertanda DRIVER dikirim lewat link. Periksa dulu; hapus & minta ulang kalau tidak jelas, baru Gate OK.</p>}
@@ -233,7 +236,7 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
 
       {/* Foto proses */}
       <Card title={`Foto proses ${DIRECTION_SHORT[a.direction].toLowerCase()} (security / checker)`}>
-        <PhotoChecklist arrivalId={a.id} categories={PROCESS_PHOTOS} photos={a.photos} disabled={a.status === 'CANCELLED'} notify={notify} onChange={apply} />
+        <PhotoChecklist arrivalId={a.id} stampContext={stampContext} categories={PROCESS_PHOTOS} photos={a.photos} disabled={a.status === 'CANCELLED'} notify={notify} onChange={apply} />
       </Card>
 
       {/* Report WA */}
