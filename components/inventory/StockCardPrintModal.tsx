@@ -8,6 +8,8 @@ export interface StockCardItem {
   location: string;
   lot_code: string;
   stock_box: number;
+  /** Warehousing date unik (YYYY-MM-DD) stok di Zone + SKU ini */
+  wh_dates?: string[];
 }
 
 interface StockCardPrintModalProps {
@@ -29,6 +31,11 @@ function formatMonthLabel(yyyyMm: string): string {
     return `${MONTH_SHORT[monthIdx]}-${shortYear}`;
   }
   return yyyyMm;
+}
+
+function formatYmd(ymd: string): string {
+  const [y, m, d] = ymd.split('-');
+  return y && m && d ? `${d}/${m}/${y}` : ymd;
 }
 
 function formatGeneratedTimestamp(date: Date): string {
@@ -53,6 +60,8 @@ export default function StockCardPrintModal({
   const [mutationCount, setMutationCount] = useState<6 | 7>(7);
   const [blankRowCount, setBlankRowCount] = useState<number>(5);
   const [locationSearch, setLocationSearch] = useState<string>('');
+  const [whFrom, setWhFrom] = useState<string>('');
+  const [whTo, setWhTo] = useState<string>('');
   const [selectedLocations, setSelectedLocations] = useState<string[]>([]);
   const [generatedAt, setGeneratedAt] = useState<string>(() =>
     formatGeneratedTimestamp(new Date())
@@ -88,11 +97,48 @@ export default function StockCardPrintModal({
     [groupedByLocation]
   );
 
+  // Warehousing date yang ada di stok (terbaru dulu) untuk pilihan cepat
+  const availableWhDates = useMemo(() => {
+    const set = new Set<string>();
+    items.forEach((item) => item.wh_dates?.forEach((d) => set.add(d)));
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [items]);
+
+  const isWhFilterActive = Boolean(whFrom || whTo);
+
+  // Lokasi yang punya minimal 1 lot dengan warehousing date dalam rentang
+  const whMatchedLocations = useMemo(() => {
+    if (!isWhFilterActive) return null;
+    const from = whFrom && whTo && whFrom > whTo ? whTo : whFrom;
+    const to = whFrom && whTo && whFrom > whTo ? whFrom : whTo;
+    const set = new Set<string>();
+    groupedByLocation.forEach((locItems, loc) => {
+      const hit = locItems.some((item) =>
+        (item.wh_dates || []).some((d) => (!from || d >= from) && (!to || d <= to))
+      );
+      if (hit) set.add(loc);
+    });
+    return set;
+  }, [groupedByLocation, isWhFilterActive, whFrom, whTo]);
+
   const filteredLocations = useMemo(() => {
     const q = locationSearch.trim().toLowerCase();
-    if (!q) return allLocations;
-    return allLocations.filter((loc) => loc.toLowerCase().includes(q));
-  }, [allLocations, locationSearch]);
+    return allLocations.filter(
+      (loc) =>
+        (!q || loc.toLowerCase().includes(q)) &&
+        (!whMatchedLocations || whMatchedLocations.has(loc))
+    );
+  }, [allLocations, locationSearch, whMatchedLocations]);
+
+  const handlePickWhDate = (value: string) => {
+    setWhFrom(value);
+    setWhTo(value);
+  };
+
+  const handleClearWhFilter = () => {
+    setWhFrom('');
+    setWhTo('');
+  };
 
   const toggleLocation = (loc: string) => {
     setSelectedLocations((prev) =>
@@ -327,13 +373,67 @@ export default function StockCardPrintModal({
                     />
                     </div>
                 </div>
+
+                <div>
+                    <div className="mb-1 flex items-center justify-between">
+                    <label className="block text-xs font-bold uppercase text-slate-600">
+                        4. Warehousing Date
+                    </label>
+                    {isWhFilterActive && (
+                        <button
+                        type="button"
+                        onClick={handleClearWhFilter}
+                        className="text-xs font-semibold text-rose-600 hover:underline"
+                        >
+                        Hapus
+                        </button>
+                    )}
+                    </div>
+                    <select
+                    value={whFrom && whFrom === whTo ? whFrom : ''}
+                    onChange={(e) => handlePickWhDate(e.target.value)}
+                    className="mb-1.5 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                    >
+                    <option value="">
+                        {isWhFilterActive && whFrom !== whTo ? 'Rentang tanggal' : 'Semua tanggal'}
+                    </option>
+                    {availableWhDates.map((d) => (
+                        <option key={d} value={d}>
+                        {formatYmd(d)}
+                        </option>
+                    ))}
+                    </select>
+                    <div className="grid grid-cols-2 gap-2">
+                    <input
+                        type="date"
+                        value={whFrom}
+                        onChange={(e) => setWhFrom(e.target.value)}
+                        aria-label="Warehousing date dari"
+                        title="Warehousing date dari"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                    />
+                    <input
+                        type="date"
+                        value={whTo}
+                        onChange={(e) => setWhTo(e.target.value)}
+                        aria-label="Warehousing date sampai"
+                        title="Warehousing date sampai"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                    />
+                    </div>
+                    {isWhFilterActive && (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                        {whMatchedLocations?.size ?? 0} lokasi punya stok dengan warehousing date ini. Klik &quot;Semua&quot; untuk memilih semuanya.
+                    </p>
+                    )}
+                </div>
                 </div>
 
                 {/* Pemilih Multiple Location */}
                 <div className="mt-3 flex flex-1 flex-col overflow-hidden">
                 <div className="mb-1.5 flex items-center justify-between">
                     <span className="text-xs font-bold uppercase text-slate-600">
-                    4. Pilih Lokasi ({selectedLocations.length}/{allLocations.length})
+                    5. Pilih Lokasi ({selectedLocations.length}/{allLocations.length})
                     </span>
                     <div className="flex gap-2 text-xs font-semibold">
                     <button
@@ -368,7 +468,9 @@ export default function StockCardPrintModal({
                 <div className="flex-1 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1.5">
                     {filteredLocations.length === 0 ? (
                     <p className="py-6 text-center text-xs text-slate-400">
-                        Lokasi tidak ditemukan
+                        {isWhFilterActive
+                        ? 'Tidak ada lokasi dengan warehousing date ini'
+                        : 'Lokasi tidak ditemukan'}
                     </p>
                     ) : (
                     filteredLocations.map((loc) => {
