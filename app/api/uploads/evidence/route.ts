@@ -1,5 +1,6 @@
 // POST /api/uploads/evidence { scope: 'scanner', folder, prefix } | { scope: 'dock', arrivalId, category }
-//   -> { signedUrl, publicUrl }  URL upload bertanda tangan ke bucket staging-evidence.
+//   -> { signedUrl, publicUrl, serverNow, operator }  URL upload bertanda tangan ke bucket staging-evidence,
+//      plus jam server (epoch ms) & nama user login untuk di-burn ke foto oleh browser.
 // Browser mengompres foto lalu PUT langsung ke signedUrl; publicUrl dikirim ke API penyimpan (yang memvalidasi folder).
 import { NextResponse } from 'next/server';
 import { requireApiAuth } from '@/lib/auth/session';
@@ -35,7 +36,10 @@ export async function POST(request: Request) {
     const store = supabaseAdmin.storage.from(BUCKET);
     const { data, error } = await store.createSignedUploadUrl(path);
     if (error || !data) throw error || new Error('createSignedUploadUrl gagal');
-    return NextResponse.json({ signedUrl: data.signedUrl, publicUrl: store.getPublicUrl(path).data.publicUrl });
+    return NextResponse.json({
+      signedUrl: data.signedUrl, publicUrl: store.getPublicUrl(path).data.publicUrl,
+      serverNow: Date.now(), operator: auth.user.full_name,
+    });
   } catch (e) {
     return handleApiError(e, 'Gagal menyiapkan upload foto.');
   }
