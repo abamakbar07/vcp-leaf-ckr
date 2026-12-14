@@ -97,9 +97,11 @@ export default function DispatchModal({ whId, loadDate, loadRit, allLoaded, noti
     setBusy(true);
     try {
       const folder = `dispatch_${wh}_${loadDate}_${loadRit}`;
+      // Konteks yang di-burn ke foto: WH, ETA, RIT, plat (+ container)
+      const stampBase = `Loading ${wh} · ETA ${loadRit} · ${rn} · ${veh}${cont ? ` · ${cont}` : ''}`;
       const urls: Partial<Record<PhotoKey, string>> = {};
       for (const k of keys) {
-        const url = await uploadPhoto(files[k], folder, PREFIX[k]);
+        const url = await uploadPhoto(files[k], folder, PREFIX[k], `${stampBase} · ${LABEL[k].replace('📷 ', '')}`);
         if (url) urls[k] = url;
       }
       const patch: Record<string, string> = {};
@@ -121,7 +123,8 @@ export default function DispatchModal({ whId, loadDate, loadRit, allLoaded, noti
       const failed: typeof pending = [];
       for (const p of pending) {
         try {
-          const url = await uploadPhoto(p.file, DISPATCH_EXTRA_FOLDER(sid as number), p.category.toLowerCase());
+          const url = await uploadPhoto(p.file, DISPATCH_EXTRA_FOLDER(sid as number), p.category.toLowerCase(),
+            `${stampBase} · ${dispatchPhotoLabel(p.category)}`);
           const res = await fetch('/api/scanner/dispatch-photos', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ dispatch_id: sid, category: p.category, note: p.note, url }),

@@ -27,6 +27,7 @@ interface Props {
 }
 
 const PREFIX: Record<MonitorPhotoKey, string> = { photo_serrico_out_url: 'serrico_out', photo_serrico_in_url: 'serrico_in', photo_mori_url: 'mori' };
+const STAMP_LABEL: Record<MonitorPhotoKey, string> = { photo_serrico_out_url: 'Serrico luar', photo_serrico_in_url: 'Serrico dalam', photo_mori_url: 'Kain mori' };
 
 // Monitoring kain mori SEBELUM LOADING, per PO + RIT. Alur sama dengan monitoring staging (bisa bertahap):
 //  1. Cek serrico trap PO (foto luar/dalam) + jumlah temuan beetle
@@ -62,7 +63,8 @@ export default function PreloadMonitoringModal({ po, rit, whId, totalBox, existi
     try {
       const urls: Partial<Record<MonitorPhotoKey, string>> = {};
       for (const k of newPhotos) {
-        const url = await uploadPhoto(photos[k], PRELOAD_PHOTO_FOLDER(po), PREFIX[k]);
+        const what = k === 'photo_mori_url' && stagingMori ? `${STAMP_LABEL[k]} ${stagingMori}` : STAMP_LABEL[k];
+        const url = await uploadPhoto(photos[k], PRELOAD_PHOTO_FOLDER(po), PREFIX[k], `Pre-loading · PO ${po} · ETA ${rit} · ${what}`);
         if (url) urls[k] = url;
       }
       const res = await fetch('/api/scanner/preload-monitoring', {

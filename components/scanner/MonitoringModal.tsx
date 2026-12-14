@@ -93,7 +93,8 @@ export default function MonitoringModal({ po, rit, totalTargetCT, checkerName, n
     try {
       const prefix: Record<PhotoKey, string> = { photo_mori_url: 'mori', photo_serrico_out_url: 'serrico_out', photo_serrico_in_url: 'serrico_in' };
       const photoUrls: Record<string, string | null> = {};
-      for (const k of newPhotos) photoUrls[k] = await uploadPhoto(photos[k], po, prefix[k]);
+      const what: Record<PhotoKey, string> = { photo_mori_url: `Kain mori ${kainMori.trim()}`, photo_serrico_out_url: 'Serrico luar', photo_serrico_in_url: 'Serrico dalam' };
+      for (const k of newPhotos) photoUrls[k] = await uploadPhoto(photos[k], po, prefix[k], `Staging · PO ${po} · ETA ${rit} · ${what[k]}`);
       // Server: update baris PO+RIT yang ada atau insert baru; inspected_by digabung dengan user yang login
       await api('/api/scanner/monitoring', {
         method: 'POST',

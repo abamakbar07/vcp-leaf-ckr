@@ -16,9 +16,11 @@ interface Props {
   disabled?: boolean;
   notify: Notify;
   onChange: (a: ArrivalDetail) => void;
+  /** konteks yang di-burn ke foto, mis. "Antrian A-01 · B 1234 XY" */
+  stampContext?: string;
 }
 
-export default function PhotoChecklist({ arrivalId, categories, photos, missing = [], disabled, notify, onChange }: Props) {
+export default function PhotoChecklist({ arrivalId, categories, photos, missing = [], disabled, notify, onChange, stampContext }: Props) {
   const [busyCat, setBusyCat] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
 
@@ -28,7 +30,8 @@ export default function PhotoChecklist({ arrivalId, categories, photos, missing 
     try {
       let last: ArrivalDetail | null = null;
       for (const file of Array.from(files)) {
-        const url = await uploadDockPhoto(file, arrivalId, category);
+        const label = categories.find(c => c.key === category)?.label || category;
+        const url = await uploadDockPhoto(file, arrivalId, category, [stampContext, label].filter(Boolean).join(' · '));
         last = (await api<{ arrival: ArrivalDetail }>(`/api/dock/arrivals/${arrivalId}/photos`, { method: 'POST', json: { category, url } })).arrival;
       }
       if (last) onChange(last);

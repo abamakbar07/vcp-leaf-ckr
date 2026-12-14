@@ -1,39 +1,16 @@
-// lib/storage.ts - upload foto evidence dari browser. Server (POST /api/uploads/evidence) yang menentukan path
-// dan memberi signed upload URL; browser mengompres foto lalu PUT langsung ke Supabase Storage (tanpa anon key).
+// lib/storage.ts - upload foto evidence dari browser. Server (POST /api/uploads/evidence) yang menentukan path,
+// memberi signed upload URL + jam server + nama operator; browser mengompres foto + burn timestamp
+// (lib/photoStamp.ts) lalu PUT langsung ke Supabase Storage (tanpa anon key, tanpa CPU server).
 import { api } from './apiClient';
+import { noteServerTime, stampEvidencePhoto } from './photoStamp';
 
-// Kompres foto: max lebar 1024px, JPEG kualitas 0.75 (sama seperti versi statis)
-export function compressImage(file: File, maxWidth = 1024, quality = 0.75): Promise<Blob> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      const scale = img.width > maxWidth ? maxWidth / img.width : 1;
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(img.width * scale);
-      canvas.height = Math.round(img.height * scale);
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return reject(new Error('Canvas tidak tersedia'));
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      canvas.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error('Gagal kompres foto'))),
-        'image/jpeg',
-        quality
-      );
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error('Foto tidak bisa dibaca'));
-    };
-    img.src = url;
-  });
-}
+type SignedEvidence = { signedUrl: string; publicUrl: string; serverNow?: number; operator?: string };
 
-type SignedEvidence = { signedUrl: string; publicUrl: string };
-
-async function putSigned(target: Record<string, unknown>, blob: Blob): Promise<string> {
-  const { signedUrl, publicUrl } = await api<SignedEvidence>('/api/uploads/evidence', { method: 'POST', json: target });
+async function uploadStamped(target: Record<string, unknown>, file: Blob, context?: string): Promise<string> {
+  // Minta URL dulu supaya jam server & nama operator sudah ada saat foto di-stamp
+  const { signedUrl, publicUrl, serverNow, operator } = await api<SignedEvidence>('/api/uploads/evidence', { method: 'POST', json: target });
+  noteServerTime(serverNow);
+  const blob = await stampEvidencePhoto(file, { context, operator });
   // Format sama dengan supabase-js uploadToSignedUrl: FormData (cacheControl + file dengan key '')
   const form = new FormData();
   form.append('cacheControl', '3600');
@@ -43,20 +20,20 @@ async function putSigned(target: Record<string, unknown>, blob: Blob): Promise<s
   return publicUrl;
 }
 
-// Upload ke bucket staging-evidence (folder/prefix disanitasi server), return public URL
+// Upload ke bucket staging-evidence (folder/prefix disanitasi server), return public URL.
+// context = teks konteks yang di-burn ke foto (PO/ETA/jenis foto).
 export async function uploadPhoto(
   file: File | null | undefined,
   folder: string,
-  prefix: string
+  prefix: string,
+  context?: string
 ): Promise<string | null> {
   if (!file) return null;
-  const blob = await compressImage(file);
-  return putSigned({ scope: 'scanner', folder, prefix }, blob);
+  return uploadStamped({ scope: 'scanner', folder, prefix }, file, context);
 }
 
 // Foto Timeslot Loading Dock: staging-evidence/dock/<arrivalId>/<KATEGORI>_<epoch ms>.jpg
 // (folder bertingkat; API /api/dock/arrivals/:id/photos hanya menerima URL dengan pola ini)
-export async function uploadDockPhoto(file: File, arrivalId: number, category: string): Promise<string> {
-  const blob = await compressImage(file, 1280, 0.75);
-  return putSigned({ scope: 'dock', arrivalId, category }, blob);
+export async function uploadDockPhoto(file: File, arrivalId: number, category: string, context?: string): Promise<string> {
+  return uploadStamped({ scope: 'dock', arrivalId, category }, file, context);
 }
