@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
-import { MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MutableRefObject, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/apiClient';
 import { parseHMSBarcode, getISOWeek } from '@/lib/utils';
 import PickingLogsModal from './PickingLogsModal';
@@ -21,7 +21,7 @@ interface Props {
 const whOf = (o: Order) => o.wh_id || 'WH01';
 type RowStatus = 'OPEN' | 'PARTIAL' | 'DONE' | 'OVER' | 'DI LUAR ORDER';
 
-export default function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify }: Props) {
+function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify }: Props) {
   const [wh, setWh] = useState('');
   const [week, setWeek] = useState('');
   const [date, setDate] = useState('');
@@ -143,6 +143,20 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
       (sortBy === 'type' ? typeKey(a.type).localeCompare(typeKey(b.type)) : 0) ||
       a.lot.localeCompare(b.lot));
   }, [targets, pickedKg, boxes, manual, skuRef, typeMap, sortBy]);
+
+  // Stok IB + acuan FFFO per LOT: loop semua baris IB tiap LOT, jadi dihitung sekali per perubahan data, bukan tiap render.
+  // pickedSnRef / ibRef berubah bersama ibTick (load) atau pickedKg -> rows (scan), jadi memo ini tidak basi.
+  const ibByLot = useMemo(() => {
+    const m = new Map<string, { st: ReturnType<IbCache['stock']> | null; fffoRef: ReturnType<typeof oldestAvailable> }>();
+    rows.forEach(r => {
+      const st = ibMeta && date ? ibRef.current.stock(r.lot, date, fumLimit) : null;
+      const fffoRef = ibMeta && date && r.inOrder && r.status !== 'DONE' && r.status !== 'OVER'
+        ? oldestAvailable(ibRef.current.rowsOfLot(r.lot), date, fumLimit, pickedSnRef.current) : null;
+      m.set(r.lot, { st, fffoRef });
+    });
+    return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, ibMeta, date, fumLimit, ibTick]);
 
   const totalTarget = rows.reduce((s, r) => s + r.target, 0);
   const fulfilled = rows.filter(r => r.inOrder).reduce((s, r) => s + Math.min(r.picked, r.target), 0);
@@ -407,9 +421,7 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
               )}
               {rows.map(r => {
                 const sisa = +(r.target - r.picked).toFixed(2);
-                const st = ibMeta && date ? ibRef.current.stock(r.lot, date, fumLimit) : null;
-                const fffoRef = ibMeta && date && r.inOrder && r.status !== 'DONE' && r.status !== 'OVER'
-                  ? oldestAvailable(ibRef.current.rowsOfLot(r.lot), date, fumLimit, pickedSnRef.current) : null;
+                const { st, fffoRef } = ibByLot.get(r.lot) ?? { st: null, fffoRef: null };
                 const need = r.inOrder ? Math.max(0, r.target - r.scanCt) : 0;
                 const draft = drafts[r.lot];
                 const commit = () => { if (draft !== undefined) { const n = parseFloat(draft); if (!isNaN(n)) commitManual(r.lot, n); else setDrafts(p => { const x = { ...p }; delete x[r.lot]; return x; }); } };
@@ -475,3 +487,6 @@ export default function PickingTab({ active, allOrders, whList, skuRef, typeMap,
     </div>
   );
 }
+
+// memo: tab ini tetap ter-mount (tersembunyi) saat scan di tab Monitoring; props-nya stabil, jadi tidak ikut render ulang
+export default memo(PickingTab);
