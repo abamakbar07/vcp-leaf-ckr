@@ -8,8 +8,8 @@ export interface StockCardItem {
   location: string;
   lot_code: string;
   stock_box: number;
-  /** Tanggal fumigasi unik (YYYY-MM-DD) stok di Zone + SKU ini */
-  fum_dates?: string[];
+  /** Warehousing date unik (YYYY-MM-DD) stok di Zone + SKU ini */
+  wh_dates?: string[];
 }
 
 interface StockCardPrintModalProps {
@@ -60,8 +60,8 @@ export default function StockCardPrintModal({
   const [mutationCount, setMutationCount] = useState<6 | 7>(7);
   const [blankRowCount, setBlankRowCount] = useState<number>(5);
   const [locationSearch, setLocationSearch] = useState<string>('');
-  const [fumFrom, setFumFrom] = useState<string>('');
-  const [fumTo, setFumTo] = useState<string>('');
+  const [whFrom, setWhFrom] = useState<string>('');
+  const [whTo, setWhTo] = useState<string>('');
   const [selectedLocations, setSelectedLocations] = useState<string[]>([]);
   const [generatedAt, setGeneratedAt] = useState<string>(() =>
     formatGeneratedTimestamp(new Date())
@@ -97,47 +97,47 @@ export default function StockCardPrintModal({
     [groupedByLocation]
   );
 
-  // Tanggal fumigasi yang ada di stok (terbaru dulu) untuk pilihan cepat
-  const availableFumDates = useMemo(() => {
+  // Warehousing date yang ada di stok (terbaru dulu) untuk pilihan cepat
+  const availableWhDates = useMemo(() => {
     const set = new Set<string>();
-    items.forEach((item) => item.fum_dates?.forEach((d) => set.add(d)));
+    items.forEach((item) => item.wh_dates?.forEach((d) => set.add(d)));
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [items]);
 
-  const isFumFilterActive = Boolean(fumFrom || fumTo);
+  const isWhFilterActive = Boolean(whFrom || whTo);
 
-  // Lokasi yang punya minimal 1 lot dengan tanggal fumigasi dalam rentang
-  const fumMatchedLocations = useMemo(() => {
-    if (!isFumFilterActive) return null;
-    const from = fumFrom && fumTo && fumFrom > fumTo ? fumTo : fumFrom;
-    const to = fumFrom && fumTo && fumFrom > fumTo ? fumFrom : fumTo;
+  // Lokasi yang punya minimal 1 lot dengan warehousing date dalam rentang
+  const whMatchedLocations = useMemo(() => {
+    if (!isWhFilterActive) return null;
+    const from = whFrom && whTo && whFrom > whTo ? whTo : whFrom;
+    const to = whFrom && whTo && whFrom > whTo ? whFrom : whTo;
     const set = new Set<string>();
     groupedByLocation.forEach((locItems, loc) => {
       const hit = locItems.some((item) =>
-        (item.fum_dates || []).some((d) => (!from || d >= from) && (!to || d <= to))
+        (item.wh_dates || []).some((d) => (!from || d >= from) && (!to || d <= to))
       );
       if (hit) set.add(loc);
     });
     return set;
-  }, [groupedByLocation, isFumFilterActive, fumFrom, fumTo]);
+  }, [groupedByLocation, isWhFilterActive, whFrom, whTo]);
 
   const filteredLocations = useMemo(() => {
     const q = locationSearch.trim().toLowerCase();
     return allLocations.filter(
       (loc) =>
         (!q || loc.toLowerCase().includes(q)) &&
-        (!fumMatchedLocations || fumMatchedLocations.has(loc))
+        (!whMatchedLocations || whMatchedLocations.has(loc))
     );
-  }, [allLocations, locationSearch, fumMatchedLocations]);
+  }, [allLocations, locationSearch, whMatchedLocations]);
 
-  const handlePickFumDate = (value: string) => {
-    setFumFrom(value);
-    setFumTo(value);
+  const handlePickWhDate = (value: string) => {
+    setWhFrom(value);
+    setWhTo(value);
   };
 
-  const handleClearFumFilter = () => {
-    setFumFrom('');
-    setFumTo('');
+  const handleClearWhFilter = () => {
+    setWhFrom('');
+    setWhTo('');
   };
 
   const toggleLocation = (loc: string) => {
@@ -377,12 +377,12 @@ export default function StockCardPrintModal({
                 <div>
                     <div className="mb-1 flex items-center justify-between">
                     <label className="block text-xs font-bold uppercase text-slate-600">
-                        4. Tanggal Fumigasi
+                        4. Warehousing Date
                     </label>
-                    {isFumFilterActive && (
+                    {isWhFilterActive && (
                         <button
                         type="button"
-                        onClick={handleClearFumFilter}
+                        onClick={handleClearWhFilter}
                         className="text-xs font-semibold text-rose-600 hover:underline"
                         >
                         Hapus
@@ -390,14 +390,14 @@ export default function StockCardPrintModal({
                     )}
                     </div>
                     <select
-                    value={fumFrom && fumFrom === fumTo ? fumFrom : ''}
-                    onChange={(e) => handlePickFumDate(e.target.value)}
+                    value={whFrom && whFrom === whTo ? whFrom : ''}
+                    onChange={(e) => handlePickWhDate(e.target.value)}
                     className="mb-1.5 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
                     >
                     <option value="">
-                        {isFumFilterActive && fumFrom !== fumTo ? 'Rentang tanggal' : 'Semua tanggal'}
+                        {isWhFilterActive && whFrom !== whTo ? 'Rentang tanggal' : 'Semua tanggal'}
                     </option>
-                    {availableFumDates.map((d) => (
+                    {availableWhDates.map((d) => (
                         <option key={d} value={d}>
                         {formatYmd(d)}
                         </option>
@@ -406,24 +406,24 @@ export default function StockCardPrintModal({
                     <div className="grid grid-cols-2 gap-2">
                     <input
                         type="date"
-                        value={fumFrom}
-                        onChange={(e) => setFumFrom(e.target.value)}
-                        aria-label="Fumigasi dari"
-                        title="Fumigasi dari"
+                        value={whFrom}
+                        onChange={(e) => setWhFrom(e.target.value)}
+                        aria-label="Warehousing date dari"
+                        title="Warehousing date dari"
                         className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
                     />
                     <input
                         type="date"
-                        value={fumTo}
-                        onChange={(e) => setFumTo(e.target.value)}
-                        aria-label="Fumigasi sampai"
-                        title="Fumigasi sampai"
+                        value={whTo}
+                        onChange={(e) => setWhTo(e.target.value)}
+                        aria-label="Warehousing date sampai"
+                        title="Warehousing date sampai"
                         className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
                     />
                     </div>
-                    {isFumFilterActive && (
+                    {isWhFilterActive && (
                     <p className="mt-1 text-[11px] text-slate-500">
-                        {fumMatchedLocations?.size ?? 0} lokasi punya stok dengan tanggal fumigasi ini. Klik &quot;Semua&quot; untuk memilih semuanya.
+                        {whMatchedLocations?.size ?? 0} lokasi punya stok dengan warehousing date ini. Klik &quot;Semua&quot; untuk memilih semuanya.
                     </p>
                     )}
                 </div>
@@ -468,8 +468,8 @@ export default function StockCardPrintModal({
                 <div className="flex-1 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1.5">
                     {filteredLocations.length === 0 ? (
                     <p className="py-6 text-center text-xs text-slate-400">
-                        {isFumFilterActive
-                        ? 'Tidak ada lokasi dengan tanggal fumigasi ini'
+                        {isWhFilterActive
+                        ? 'Tidak ada lokasi dengan warehousing date ini'
                         : 'Lokasi tidak ditemukan'}
                     </p>
                     ) : (
