@@ -119,17 +119,21 @@ export async function ibBySerial(sn: string) {
 
 /** Kartu stok: total qty tersedia per Zone + SKU (diagregasi di server supaya respons kecil) */
 export async function ibStockCard() {
-  const rows = await fetchPaged<any>((f, t) => db.from(V_IB).select('id, zone_id, sku, qty_availed').gt('qty_availed', 0).order('id').range(f, t));
-  const agg = new Map<string, { id: string; location: string; lot_code: string; stock_box: number }>();
+  const rows = await fetchPaged<any>((f, t) => db.from(V_IB).select('id, zone_id, sku, qty_availed, fumigation_date_eff').gt('qty_availed', 0).order('id').range(f, t));
+  const agg = new Map<string, { id: string; location: string; lot_code: string; stock_box: number; fum_dates: string[] }>();
   for (const r of rows) {
     const qty = Number(r.qty_availed) || 0;
     if (qty <= 0) continue;
     const location = String(r.zone_id ?? '').trim().toUpperCase() || 'UNASSIGNED';
     const lot = String(r.sku ?? '').trim() || '-';
+    const fum = String(r.fumigation_date_eff ?? '').slice(0, 10);
     const key = `${location}::${lot}`;
-    const cur = agg.get(key);
+    let cur = agg.get(key);
     if (cur) cur.stock_box += qty;
-    else agg.set(key, { id: key, location, lot_code: lot, stock_box: qty });
+    else agg.set(key, (cur = { id: key, location, lot_code: lot, stock_box: qty, fum_dates: [] }));
+    // Tanggal fumigasi unik per Zone + SKU, dipakai filter fumigasi di modal print
+    if (/^\d{4}-\d{2}-\d{2}$/.test(fum) && !cur.fum_dates.includes(fum)) cur.fum_dates.push(fum);
   }
+  for (const v of agg.values()) v.fum_dates.sort();
   return Array.from(agg.values()).sort((a, b) => a.location.localeCompare(b.location) || a.lot_code.localeCompare(b.lot_code));
 }

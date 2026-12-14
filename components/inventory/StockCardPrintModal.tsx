@@ -8,6 +8,8 @@ export interface StockCardItem {
   location: string;
   lot_code: string;
   stock_box: number;
+  /** Tanggal fumigasi unik (YYYY-MM-DD) stok di Zone + SKU ini */
+  fum_dates?: string[];
 }
 
 interface StockCardPrintModalProps {
@@ -29,6 +31,11 @@ function formatMonthLabel(yyyyMm: string): string {
     return `${MONTH_SHORT[monthIdx]}-${shortYear}`;
   }
   return yyyyMm;
+}
+
+function formatYmd(ymd: string): string {
+  const [y, m, d] = ymd.split('-');
+  return y && m && d ? `${d}/${m}/${y}` : ymd;
 }
 
 function formatGeneratedTimestamp(date: Date): string {
@@ -53,6 +60,8 @@ export default function StockCardPrintModal({
   const [mutationCount, setMutationCount] = useState<6 | 7>(7);
   const [blankRowCount, setBlankRowCount] = useState<number>(5);
   const [locationSearch, setLocationSearch] = useState<string>('');
+  const [fumFrom, setFumFrom] = useState<string>('');
+  const [fumTo, setFumTo] = useState<string>('');
   const [selectedLocations, setSelectedLocations] = useState<string[]>([]);
   const [generatedAt, setGeneratedAt] = useState<string>(() =>
     formatGeneratedTimestamp(new Date())
@@ -88,11 +97,48 @@ export default function StockCardPrintModal({
     [groupedByLocation]
   );
 
+  // Tanggal fumigasi yang ada di stok (terbaru dulu) untuk pilihan cepat
+  const availableFumDates = useMemo(() => {
+    const set = new Set<string>();
+    items.forEach((item) => item.fum_dates?.forEach((d) => set.add(d)));
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [items]);
+
+  const isFumFilterActive = Boolean(fumFrom || fumTo);
+
+  // Lokasi yang punya minimal 1 lot dengan tanggal fumigasi dalam rentang
+  const fumMatchedLocations = useMemo(() => {
+    if (!isFumFilterActive) return null;
+    const from = fumFrom && fumTo && fumFrom > fumTo ? fumTo : fumFrom;
+    const to = fumFrom && fumTo && fumFrom > fumTo ? fumFrom : fumTo;
+    const set = new Set<string>();
+    groupedByLocation.forEach((locItems, loc) => {
+      const hit = locItems.some((item) =>
+        (item.fum_dates || []).some((d) => (!from || d >= from) && (!to || d <= to))
+      );
+      if (hit) set.add(loc);
+    });
+    return set;
+  }, [groupedByLocation, isFumFilterActive, fumFrom, fumTo]);
+
   const filteredLocations = useMemo(() => {
     const q = locationSearch.trim().toLowerCase();
-    if (!q) return allLocations;
-    return allLocations.filter((loc) => loc.toLowerCase().includes(q));
-  }, [allLocations, locationSearch]);
+    return allLocations.filter(
+      (loc) =>
+        (!q || loc.toLowerCase().includes(q)) &&
+        (!fumMatchedLocations || fumMatchedLocations.has(loc))
+    );
+  }, [allLocations, locationSearch, fumMatchedLocations]);
+
+  const handlePickFumDate = (value: string) => {
+    setFumFrom(value);
+    setFumTo(value);
+  };
+
+  const handleClearFumFilter = () => {
+    setFumFrom('');
+    setFumTo('');
+  };
 
   const toggleLocation = (loc: string) => {
     setSelectedLocations((prev) =>
@@ -327,13 +373,67 @@ export default function StockCardPrintModal({
                     />
                     </div>
                 </div>
+
+                <div>
+                    <div className="mb-1 flex items-center justify-between">
+                    <label className="block text-xs font-bold uppercase text-slate-600">
+                        4. Tanggal Fumigasi
+                    </label>
+                    {isFumFilterActive && (
+                        <button
+                        type="button"
+                        onClick={handleClearFumFilter}
+                        className="text-xs font-semibold text-rose-600 hover:underline"
+                        >
+                        Hapus
+                        </button>
+                    )}
+                    </div>
+                    <select
+                    value={fumFrom && fumFrom === fumTo ? fumFrom : ''}
+                    onChange={(e) => handlePickFumDate(e.target.value)}
+                    className="mb-1.5 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                    >
+                    <option value="">
+                        {isFumFilterActive && fumFrom !== fumTo ? 'Rentang tanggal' : 'Semua tanggal'}
+                    </option>
+                    {availableFumDates.map((d) => (
+                        <option key={d} value={d}>
+                        {formatYmd(d)}
+                        </option>
+                    ))}
+                    </select>
+                    <div className="grid grid-cols-2 gap-2">
+                    <input
+                        type="date"
+                        value={fumFrom}
+                        onChange={(e) => setFumFrom(e.target.value)}
+                        aria-label="Fumigasi dari"
+                        title="Fumigasi dari"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                    />
+                    <input
+                        type="date"
+                        value={fumTo}
+                        onChange={(e) => setFumTo(e.target.value)}
+                        aria-label="Fumigasi sampai"
+                        title="Fumigasi sampai"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                    />
+                    </div>
+                    {isFumFilterActive && (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                        {fumMatchedLocations?.size ?? 0} lokasi punya stok dengan tanggal fumigasi ini. Klik &quot;Semua&quot; untuk memilih semuanya.
+                    </p>
+                    )}
+                </div>
                 </div>
 
                 {/* Pemilih Multiple Location */}
                 <div className="mt-3 flex flex-1 flex-col overflow-hidden">
                 <div className="mb-1.5 flex items-center justify-between">
                     <span className="text-xs font-bold uppercase text-slate-600">
-                    4. Pilih Lokasi ({selectedLocations.length}/{allLocations.length})
+                    5. Pilih Lokasi ({selectedLocations.length}/{allLocations.length})
                     </span>
                     <div className="flex gap-2 text-xs font-semibold">
                     <button
@@ -368,7 +468,9 @@ export default function StockCardPrintModal({
                 <div className="flex-1 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1.5">
                     {filteredLocations.length === 0 ? (
                     <p className="py-6 text-center text-xs text-slate-400">
-                        Lokasi tidak ditemukan
+                        {isFumFilterActive
+                        ? 'Tidak ada lokasi dengan tanggal fumigasi ini'
+                        : 'Lokasi tidak ditemukan'}
                     </p>
                     ) : (
                     filteredLocations.map((loc) => {

@@ -1,4 +1,4 @@
-// GET /api/inventory/stock-card -> { items: [{ id, location, lot_code, stock_box }] }  stok tersedia per Zone + SKU
+// GET /api/inventory/stock-card -> { items: [{ id, location, lot_code, stock_box, fum_dates }] }  stok tersedia per Zone + SKU
 import { NextResponse } from 'next/server';
 import { requireApiAuth } from '@/lib/auth/session';
 import { handleApiError } from '@/lib/apiError';
