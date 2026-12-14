@@ -2,7 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client'; // Wajib untuk interaksi klien dan hooks di App Router
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { api } from '@/lib/apiClient';
 import { loadSkuMaps } from '@/lib/sku';
 import { fetchOrders, findOrdersByPo } from '@/lib/orders';
@@ -151,7 +151,7 @@ export default function ScannerApp() {
       const ibKey = `${po}|${rit}`;
       if (ibKeyRef.current !== ibKey) {
         ibKeyRef.current = ibKey;
-        try { await ibRef.current.ensureLots(processed.map(i => i.lot_code)); setIbTick(t => t + 1); }
+        try { await ibRef.current.ensureLots(processed.map(i => i.lot_code), false); setIbTick(t => t + 1); }
         catch (e) { console.error('Load IB:', e); ibKeyRef.current = ''; }
       }
 
@@ -273,7 +273,7 @@ export default function ScannerApp() {
     // Aturan fumigasi: umur fumigasi sampai tanggal pengiriman (arrival_date PO) tidak boleh melebihi batas
     let fum: FumCheck | null = null;
     if (ibRef.current.meta) {
-      try { await ibRef.current.ensureLots([parsed.lotCode]); } catch (e) { console.error('ensure IB:', e); }
+      try { await ibRef.current.ensureLots([parsed.lotCode], false); } catch (e) { console.error('ensure IB:', e); }
       const order = allOrders.find(o => o.po_number === po && ritOf(o) === rit);
       if (order?.arrival_date) fum = checkFumigation(ibRef.current.lookup(parsed.serialNumber), order.arrival_date, fumLimitRef.current);
     }
@@ -374,11 +374,12 @@ _Reported via VCP-OP RF Scanner App_`;
   };
 
   // --- DROPDOWN TURUNAN (fallback WH01 dan '-' sama seperti versi statis) ---
-  const byWH = allOrders.filter(o => whOf(o) === activeWH);
-  const filteredWeeks = Array.from(new Set(byWH.map(o => getISOWeek(o.arrival_date))));
-  const filteredDates = Array.from(new Set(byWH.filter(o => getISOWeek(o.arrival_date) === activeWeek).map(o => o.arrival_date)));
-  const filteredRits = Array.from(new Set(byWH.filter(o => o.arrival_date === activeDate).map(ritOf)));
-  const filteredPOs = byWH.filter(o => o.arrival_date === activeDate && ritOf(o) === activeRit);
+  // Dihitung ulang hanya kalau order / pilihan berubah (bukan di setiap render toast / flash saat scan)
+  const byWH = useMemo(() => allOrders.filter(o => whOf(o) === activeWH), [allOrders, activeWH]);
+  const filteredWeeks = useMemo(() => Array.from(new Set(byWH.map(o => getISOWeek(o.arrival_date)))), [byWH]);
+  const filteredDates = useMemo(() => Array.from(new Set(byWH.filter(o => getISOWeek(o.arrival_date) === activeWeek).map(o => o.arrival_date))), [byWH, activeWeek]);
+  const filteredRits = useMemo(() => Array.from(new Set(byWH.filter(o => o.arrival_date === activeDate).map(ritOf))), [byWH, activeDate]);
+  const filteredPOs = useMemo(() => byWH.filter(o => o.arrival_date === activeDate && ritOf(o) === activeRit), [byWH, activeDate, activeRit]);
 
   const poHeader = allOrders.find(o => o.po_number === activePO && ritOf(o) === activeRit);
   const ibArrivalDate = poHeader?.arrival_date;

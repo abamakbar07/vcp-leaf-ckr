@@ -205,13 +205,15 @@ export class IbCache {
     return score(b) > score(a) ? b : a;
   }
 
-  async ensureLots(lots: string[]) {
+  /** picked=false: tidak minta SN ter-picking (hanya dipakai FFFO di Picking), hemat query di server */
+  async ensureLots(lots: string[], picked = true) {
     const need = Array.from(new Set(lots)).filter(l => l && !this.lots.has(l));
     for (let i = 0; i < need.length; i += 40) {
       const chunk = need.slice(i, i + 40);
-      const { rows, picked } = await api<{ rows: IbRow[]; picked?: string[] }>('/api/inventory/balance', { method: 'POST', json: { lots: chunk, picked: true } });
+      const res = await api<{ rows: IbRow[]; picked?: string[] }>('/api/inventory/balance', { method: 'POST', json: picked ? { lots: chunk, picked: true } : { lots: chunk } });
+      const { rows } = res;
       this.addRows(rows, chunk);
-      (picked || []).forEach(sn => this.picked.add(sn));
+      (res.picked || []).forEach(sn => this.picked.add(sn));
     }
   }
 

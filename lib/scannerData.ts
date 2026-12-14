@@ -150,7 +150,12 @@ export async function poDetails(po: string, rit: string, wh: string) {
   ]);
   if (items.error) throw items.error;
   if (st.error) console.error('[api] po_status:', st.error); // tabel opsional: scan tetap jalan
-  return { items: items.data || [], logs, status: st.error ? null : st.data || null };
+  // Total berat per LOT (urutan id, sama dengan penjumlahan di browser sebelumnya): payload 1 baris per LOT,
+  // bukan semua box, supaya reload setelah tiap scan tidak makin berat seiring jumlah scan.
+  const perLot = new Map<string, number>();
+  for (const l of logs) perLot.set(l.lot_code, (perLot.get(l.lot_code) ?? 0) + Number(l.net_weight_kg));
+  const sums = Array.from(perLot, ([lot_code, net_weight_kg]) => ({ lot_code, net_weight_kg }));
+  return { items: items.data || [], logs: sums, status: st.error ? null : st.data || null };
 }
 
 /** PO + RIT lain tempat SN ini sudah pernah di-scan */
@@ -164,11 +169,13 @@ export async function insertScan(body: any, by: string) {
   const po = reqStr(body?.po, 'PO');
   const rit = reqRit(body?.rit);
   const scan = scanFields(body?.scan);
-  await orderExists(po, rit);
-
-  const [lot, dup] = await Promise.all([
+  // Semua query baca jalan paralel (1 round trip DB, bukan 3 berurutan); urutan cek error tetap: PO -> LOT -> duplikat.
+  // Lokasi IB box ini (untuk report Outbound HMS); kolom dari migration 20261216_scan_location.sql
+  const [, lot, dup, loc] = await Promise.all([
+    orderExists(po, rit),
     db.from(T_ITEMS).select('lot_code').eq('po_number', po).eq('arrival_time', rit).eq('lot_code', scan.lot_code).limit(1),
     db.from(T_SCAN).select('id').eq('po_number', po).eq('arrival_time', rit).eq('serial_number', scan.serial_number).limit(1),
+    ibLocationOf(scan.serial_number),
   ]);
   if (lot.error) throw lot.error;
   if (dup.error) throw dup.error;
@@ -177,8 +184,6 @@ export async function insertScan(body: any, by: string) {
 
   const base = { po_number: po, arrival_time: rit, ...scan, is_bypassed: body?.is_bypassed === true, scanned_by: by };
   const fum = fumFields(body?.fum);
-  // Lokasi IB box ini (untuk report Outbound HMS); kolom dari migration 20261216_scan_location.sql
-  const loc = await ibLocationOf(scan.serial_number);
   if (loc) {
     const { error } = await db.from(T_SCAN).insert([{ ...base, ...fum, ...loc }]);
     if (!error) return { sqlMissing: false };
