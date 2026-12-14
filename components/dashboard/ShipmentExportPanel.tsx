@@ -55,7 +55,8 @@ export default function ShipmentExportPanel({ defaultDate, whs, defaultWh, notif
     <section className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 mb-4">
       <h2 className="font-bold text-gray-900 mb-0.5">📥 Export Rekap Pengiriman (Excel)</h2>
       <p className="text-xs text-gray-500 mb-3">
-        1 baris per PO + RIT: status, waktu tiap tahapan, jumlah foto evidence, dan link report evidence publik (bisa diklik).
+        Sheet <b>Outbound Report</b> (format HMS, 1 baris per box dengan lokasi & aging fumigasi) dan <b>Validation Order</b> (order vs scan per LOT),
+        plus rekap 1 baris per PO + RIT: status, waktu tiap tahapan, jumlah foto evidence, dan link report evidence publik (bisa diklik).
         Rentang maksimal {EXPORT_MAX_RANGE_DAYS} hari.
       </p>
       <div className="grid grid-cols-2 md:grid-cols-5 gap-2">

@@ -15,6 +15,11 @@ export const PUBLIC_REFRESH_SECONDS = 60;
 // Batas rentang tanggal export Excel rekap pengiriman
 export const EXPORT_MAX_RANGE_DAYS = 92;
 
+// Sheet "Outbound Report" (format report harian HMS). Box tanpa lokasi di scan maupun IB diisi lokasi default ini
+// (Zone Group dikosongkan untuk baris default).
+export const OUTBOUND_REPORT_OWNER = 'HMS';
+export const DEFAULT_OUT_LOCATION = 'STAGING-OUT';
+
 /** Per PO + RIT. Placeholder: no_po, tanggal, eta, rit, no_polisi, wh, blend, status_terakhir, tanggal_jam, jumlah_foto, link_report */
 export const WA_TEMPLATE_ORDER = `*UPDATE MONITORING PENGIRIMAN*
 PO      : {no_po}

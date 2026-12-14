@@ -6,10 +6,12 @@ import ExcelJS from 'exceljs';
 import { NextResponse } from 'next/server';
 import { requireApiAuth } from '@/lib/auth/session';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
-import { EXPORT_MAX_RANGE_DAYS, MIN_EVIDENCE_PHOTOS, REPORT_TIMEZONE, fmtEta } from '@/config/reportShare';
+import { DEFAULT_OUT_LOCATION, EXPORT_MAX_RANGE_DAYS, MIN_EVIDENCE_PHOTOS, OUTBOUND_REPORT_OWNER, REPORT_TIMEZONE, fmtEta } from '@/config/reportShare';
 import { STAGE_LABEL, STAGE_ORDER, type Stage } from '@/lib/stage';
 import { ORDER_COLUMNS, loadDispatchSessions, loadShipments, type DispatchInfo, type OrderRef } from '@/lib/reports/shipmentData';
 import { ensureLinksBulk, reportUrl } from '@/lib/reports/shareLinks';
+import { loadOutboundReport, type BoxRow, type ValidationRow } from '@/lib/reports/outboundReport';
+import { fetchPaged } from '@/lib/db';
 import { serverError } from '@/lib/apiError';
 
 const CHUNK = 500;
@@ -51,6 +53,36 @@ const COLUMNS: Partial<ExcelJS.Column>[] = [
 const DATETIME_KEYS = ['groupingAt', 'qcAt', 'firstScanAt', 'lastScanAt', 'firstLoadedAt', 'lastLoadedAt', 'dispatchAt'];
 COLUMNS.forEach(c => { if (DATETIME_KEYS.includes(c.key as string)) c.style = { numFmt: 'yyyy-mm-dd hh:mm' }; });
 
+// ---- Sheet "Outbound Report": layout sama dengan report outbound harian HMS (header 4 baris, tabel mulai baris 6) ----
+const OB_COLUMNS: Partial<ExcelJS.Column>[] = [
+  { key: 'eta', width: 10 }, { key: 'rit', width: 6 }, { key: 'po', width: 14 }, { key: 'serial', width: 36 },
+  { key: 'item', width: 9 }, { key: 'caseNo', width: 9 }, { key: 'pmRun', width: 8 }, { key: 'grade', width: 11 },
+  { key: 'gross', width: 9 }, { key: 'net', width: 9 }, { key: 'moisture', width: 9 }, { key: 'zoneGroup', width: 10 },
+  { key: 'zoneId', width: 13 }, { key: 'location', width: 20 }, { key: 'fumDate', width: 13, style: { numFmt: 'mm/dd/yyyy' } },
+  { key: 'aging', width: 10 }, { key: 'qtyOrder', width: 8 }, { key: 'qtyBox', width: 8 },
+  // Kolom tambahan (di luar format HMS) supaya export rentang banyak hari tetap bisa dibaca
+  { key: 'date', width: 12, style: { numFmt: 'yyyy-mm-dd' } }, { key: 'wh', width: 7 }, { key: 'locSource', width: 13 }, { key: 'loaded', width: 10 },
+];
+const OB_HEADERS = ['ETA', 'RIT', 'PO No', 'Serial No', 'Item', 'Case No', 'PM Run', 'Grade Code', 'Gross Weight', 'Net Weight', 'Moisture',
+  'Zone Group', 'Zone Id', 'Location', 'Fumigation Date', 'Aging Fumigation', 'Qty\nOrder', 'QTY\nBOX',
+  'Tanggal Kirim', 'WH', 'Sumber Lokasi', 'Status Muat'];
+const OB_HEADER_ROW = 6;
+
+const VO_COLUMNS: Partial<ExcelJS.Column>[] = [
+  { header: 'Tanggal', key: 'date', width: 12, style: { numFmt: 'yyyy-mm-dd' } }, { header: 'WH', key: 'wh', width: 7 },
+  { header: 'UNIQUE', key: 'unique', width: 18 }, { header: 'PO', key: 'po', width: 14 }, { header: 'LOT/ SKU', key: 'lot', width: 10 },
+  { header: 'ETA', key: 'eta', width: 8 }, { header: 'RIT', key: 'rit', width: 6 }, { header: 'DESC', key: 'desc', width: 12 },
+  { header: 'QTY ORDER (CT)', key: 'orderCt', width: 12 }, { header: 'QTY SCAN (CT)', key: 'scanCt', width: 12 },
+  { header: 'BOX SCAN', key: 'boxes', width: 9 }, { header: 'GAP (CT)', key: 'gap', width: 9 }, { header: 'STATUS', key: 'status', width: 12 },
+  { header: 'AGING-FUMIGATION (TERLAMA)', key: 'aging', width: 14 },
+];
+
+const DARK_HEADER = (row: ExcelJS.Row) => {
+  row.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F2937' } };
+  row.alignment = { vertical: 'middle', wrapText: true };
+};
+
 // Excel tidak punya timezone: simpan jam dinding WIB sebagai tanggal Excel
 const wibDate = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() + WIB_OFFSET_MS) : null);
 const ymdDate = (ymd: string) => (YMD.test(ymd) ? new Date(`${ymd}T00:00:00Z`) : ymd);
@@ -82,12 +114,39 @@ export async function GET(request: Request) {
   const first = await ordersQuery(0);
   if (first.error) return serverError(first.error, 'Gagal memuat data export.');
 
+  // RIT HMS = urutan ETA dalam 1 hari per WH (06:15 = 1, 07:00 = 2, ...), dihitung dari semua order (tanpa filter status)
+  const ritRank = new Map<string, number>();
+  try {
+    const all = await fetchPaged<any>((f, t) => {
+      let q: any = supabaseAdmin.from('vcp-op-orders').select('arrival_date, arrival_time, wh_id').gte('arrival_date', from).lte('arrival_date', to);
+      if (wh !== 'ALL') q = wh === 'WH01' ? q.or('wh_id.eq.WH01,wh_id.is.null') : q.eq('wh_id', wh);
+      return q.order('arrival_date').order('arrival_time').order('po_number').range(f, t);
+    });
+    const times = new Map<string, Set<string>>();
+    all.forEach(o => {
+      const k = `${o.arrival_date}|${o.wh_id || 'WH01'}`;
+      if (!times.has(k)) times.set(k, new Set());
+      times.get(k)!.add(String(o.arrival_time || ''));
+    });
+    times.forEach((set, k) => Array.from(set).sort().forEach((t, i) => ritRank.set(`${k}|${t}`, i + 1)));
+  } catch (e) {
+    return serverError(e, 'Gagal memuat data export.');
+  }
+  const ritOf = (date: string, whId: string, time: string) => ritRank.get(`${date}|${whId}|${time}`) ?? '';
+
   const out = new PassThrough();
   const wb = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: out, useStyles: true, useSharedStrings: false });
   wb.creator = 'ASSA VCP';
   wb.created = new Date();
 
   const produce = async () => {
+    // Urutan tab: Outbound Report, Validation Order, Rekap Pengiriman, Filter.
+    // Dua sheet pertama baru diisi setelah semua data terkumpul (total box di header harus diketahui lebih dulu).
+    const obs = wb.addWorksheet('Outbound Report', { views: [{ state: 'frozen', ySplit: OB_HEADER_ROW }] });
+    const vos = wb.addWorksheet('Validation Order', { views: [{ state: 'frozen', ySplit: 1 }] });
+    const boxes: BoxRow[] = [];
+    const validation: ValidationRow[] = [];
+
     const ws = wb.addWorksheet('Rekap Pengiriman', { views: [{ state: 'frozen', ySplit: 1 }] });
     ws.columns = COLUMNS;
     ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: COLUMNS.length } };
@@ -108,6 +167,10 @@ export async function GET(request: Request) {
       (await loadDispatchSessions(supabaseAdmin, needIds)).forEach((v, k) => dispatchCache.set(k, v));
 
       const picked = status === 'ALL' ? rows : rows.filter(r => r.stage === status);
+      const pickedKeys = new Set(picked.map(r => `${r.po}|${r.arrivalTime}`));
+      const ob = await loadOutboundReport(supabaseAdmin, page.filter(o => pickedKeys.has(`${o.po_number}|${o.arrival_time}`)));
+      boxes.push(...ob.boxes);
+      validation.push(...ob.validation);
       const dispOf = (r: (typeof rows)[number]) => (r.dispatchId ? dispatchCache.get(r.dispatchId) || null : null);
 
       // Link hanya untuk baris yang sudah punya evidence (sama dengan syarat tombol Generate Report)
@@ -157,15 +220,35 @@ export async function GET(request: Request) {
     }
     ws.commit();
 
+    writeOutboundSheet(obs, boxes, from, to, ritOf);
+    vos.columns = VO_COLUMNS;
+    vos.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: VO_COLUMNS.length } };
+    DARK_HEADER(vos.getRow(1));
+    vos.getRow(1).commit();
+    for (const v of validation) {
+      const row = vos.addRow({
+        date: ymdDate(v.date), wh: v.wh, unique: `${v.po}${v.lot}`, po: v.po, lot: v.lot, eta: fmtEta(v.arrivalTime),
+        rit: ritOf(v.date, v.wh, v.arrivalTime), desc: v.desc, orderCt: v.orderCt, scanCt: v.scanCt, boxes: v.boxes,
+        gap: v.gap, status: v.status, aging: v.maxAging ?? '',
+      });
+      row.getCell('status').font = { bold: true, color: { argb: v.status === 'MATCH' ? 'FF15803D' : 'FFB91C1C' } };
+      row.commit();
+    }
+    vos.commit();
+
     const info = wb.addWorksheet('Filter');
     info.columns = [{ header: 'Parameter', key: 'k', width: 22 }, { header: 'Nilai', key: 'v', width: 40 }];
     info.getRow(1).font = { bold: true };
     [
       ['Tanggal dari', from], ['Tanggal sampai', to], ['Warehouse', wh], ['Status', status === 'ALL' ? 'Semua' : STAGE_LABEL[status as Stage]],
       ['Jumlah baris', total],
+      ['Jumlah box (Outbound Report)', boxes.length],
       ['Diexport oleh', auth.user.full_name || auth.user.user_id],
       ['Waktu export', new Date().toLocaleString('id-ID', { timeZone: REPORT_TIMEZONE }) + ' WIB'],
       ['Catatan', `Waktu dalam WIB. Link report dibuat otomatis untuk baris yang punya minimal ${MIN_EVIDENCE_PHOTOS} foto evidence.`],
+      ['Lokasi (Outbound Report)', `Urutan sumber: lokasi IB tersimpan saat scan, IB aktif, snapshot IB terakhir yang memuat SN, lalu default ${DEFAULT_OUT_LOCATION}.`],
+      ['Aging Fumigation', 'Selisih hari tanggal kirim terhadap tanggal fumigasi.'],
+      ['Validation Order', 'Qty order vs qty scan dalam CT (net scan / net standar SKU Master) per PO + RIT + LOT.'],
     ].forEach(([k, v]) => info.addRow({ k, v }).commit());
     info.commit();
     await wb.commit();
@@ -184,4 +267,38 @@ export async function GET(request: Request) {
       'Cache-Control': 'no-store',
     },
   });
+}
+
+/** Tulis sheet Outbound Report (format HMS) sekaligus, setelah total box diketahui */
+function writeOutboundSheet(
+  ws: ExcelJS.Worksheet, boxes: BoxRow[], from: string, to: string,
+  ritOf: (date: string, wh: string, time: string) => number | string,
+) {
+  ws.columns = OB_COLUMNS;
+  const label = (r: ExcelJS.Row) => { r.getCell(1).font = { bold: true }; };
+  const r1 = ws.addRow(['Report Name', 'Outbound Report']); label(r1); r1.commit();
+  const r2 = ws.addRow(['Owner', OUTBOUND_REPORT_OWNER]); label(r2); r2.commit();
+  const r3 = ws.addRow(['Report Date', from === to ? ymdDate(from) : `${from} s/d ${to}`]); label(r3);
+  r3.getCell(2).numFmt = 'mm/dd/yyyy'; r3.getCell(2).alignment = { horizontal: 'left' }; r3.commit();
+  const r4 = ws.addRow(['Total', `${boxes.length} BOX`]); label(r4); r4.getCell(2).font = { bold: true }; r4.commit();
+  const r5 = ws.addRow([]);
+  r5.getCell('qtyOrder').value = boxes.length; r5.getCell('qtyBox').value = boxes.length; r5.commit();
+  const head = ws.addRow(OB_HEADERS);
+  DARK_HEADER(head);
+  head.height = 30;
+  head.commit();
+  ws.autoFilter = { from: { row: OB_HEADER_ROW, column: 1 }, to: { row: OB_HEADER_ROW, column: OB_HEADERS.length } };
+
+  for (const b of boxes) {
+    const row = ws.addRow({
+      eta: b.arrivalTime ? `${fmtEta(b.arrivalTime)}:00` : '', rit: ritOf(b.date, b.wh, b.arrivalTime), po: b.po, serial: b.serial,
+      item: b.item, caseNo: b.caseNo, pmRun: b.pmRun, grade: b.grade, gross: b.gross, net: b.net, moisture: b.moisture,
+      zoneGroup: b.zoneGroup, zoneId: b.zoneId, location: b.location,
+      fumDate: b.fumDate ? new Date(`${b.fumDate}T00:00:00Z`) : '', aging: b.agingDays ?? '',
+      qtyOrder: 1, qtyBox: 1, date: ymdDate(b.date), wh: b.wh, locSource: b.locationSource, loaded: b.loaded ? 'Sudah muat' : 'Belum muat',
+    });
+    if (b.locationSource === 'Default') row.getCell('location').font = { italic: true, color: { argb: 'FF9CA3AF' } };
+    row.commit();
+  }
+  ws.commit();
 }

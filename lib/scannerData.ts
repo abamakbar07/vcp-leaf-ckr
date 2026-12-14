@@ -176,9 +176,28 @@ export async function insertScan(body: any, by: string) {
   if ((dup.data || []).length) throw new ScannerError('DUPLICATE SN! Barcode sudah di-scan pada PO/RIT ini.', 409);
 
   const base = { po_number: po, arrival_time: rit, ...scan, is_bypassed: body?.is_bypassed === true, scanned_by: by };
-  const { error, sqlMissing } = await insertWithFum(T_SCAN, base, fumFields(body?.fum));
+  const fum = fumFields(body?.fum);
+  // Lokasi IB box ini (untuk report Outbound HMS); kolom dari migration 20261216_scan_location.sql
+  const loc = await ibLocationOf(scan.serial_number);
+  if (loc) {
+    const { error } = await db.from(T_SCAN).insert([{ ...base, ...fum, ...loc }]);
+    if (!error) return { sqlMissing: false };
+    if (!LOC_COLS_RE.test(error.message) && !FUM_COLS_RE.test(error.message)) throw error;
+  }
+  const { error, sqlMissing } = await insertWithFum(T_SCAN, base, fum);
   if (error) throw error;
   return { sqlMissing };
+}
+
+const LOC_COLS_RE = /location_id|zone_id|zone_group/;
+
+/** Lokasi box di IB aktif berdasarkan SN. Gagal / tidak ketemu -> null (scan tetap jalan, export mencari lagi). */
+async function ibLocationOf(sn: string): Promise<{ location_id: string | null; zone_id: string | null; zone_group: string | null } | null> {
+  const values = Array.from(new Set([sn, sn.toUpperCase()]));
+  const { data, error } = await db.from('inventory_balance_current').select('location_id, zone_id, zone_group').in('serial_no', values).limit(1);
+  if (error || !data?.[0]?.location_id) return null;
+  const r = data[0] as any;
+  return { location_id: r.location_id || null, zone_id: r.zone_id || null, zone_group: r.zone_group || null };
 }
 
 export async function listScans(po: string, rit: string) {
