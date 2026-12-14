@@ -20,6 +20,8 @@ export interface DockVehicleRow {
   vehicle: string; driver: string; container: string | null; seal: string | null; dn: string | null; trip: number | null;
   chamber: Chamber | null; dock: string | null; status: DockStatus;
   gateAt: string | null; dockedAt: string | null; startAt: string | null; doneAt: string | null; departedAt: string | null;
+  /** total koli bongkar/muat (null = belum diisi) */
+  totalKoli: number | null;
   photoCount: number; gateMissing: number;
   planned: boolean; planSlot: string | null;
   /** kedatangan tanggal sebelumnya yang belum selesai */
@@ -76,6 +78,8 @@ export interface DockSummary {
   onSite: number;
   plans: number; planArrived: number; planPending: number; planNoShow: number;
   gateIncomplete: number;
+  /** jumlah total koli yang sudah diisi + kendaraan selesai yang belum mengisi */
+  totalKoli: number; koliMissing: number;
 }
 
 export function summarizeDock(vehicles: DockVehicleRow[], plans: DockPlanRow[]): DockSummary {
@@ -93,6 +97,8 @@ export function summarizeDock(vehicles: DockVehicleRow[], plans: DockPlanRow[]):
     planPending: plans.filter(p => p.status === 'PENDING').length,
     planNoShow: plans.filter(p => p.status === 'NO_SHOW').length,
     gateIncomplete: active.filter(v => v.gateMissing > 0 && v.status !== 'DEPARTED').length,
+    totalKoli: active.reduce((n, v) => n + (v.totalKoli ?? 0), 0),
+    koliMissing: active.filter(v => (v.status === 'DONE' || v.status === 'DEPARTED') && v.totalKoli === null).length,
   };
 }
 

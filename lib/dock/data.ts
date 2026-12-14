@@ -212,6 +212,8 @@ export interface ArrivalPatch {
   direction?: Direction; material?: Material;
   /** number = hubungkan ke plan, null = lepas */
   plan_id?: number | null;
+  /** total koli bongkar/muat, null = kosongkan */
+  total_koli?: number | null;
 }
 
 export class DockError extends Error {
@@ -230,6 +232,10 @@ export async function updateArrival(id: number, patch: ArrivalPatch, action: Doc
   const now = new Date().toISOString();
   const upd: Record<string, any> = { ...patch };
   delete upd.plan_id;
+  delete upd.total_koli;
+  if (patch.total_koli !== undefined && patch.total_koli !== (current.total_koli ?? null)) {
+    Object.assign(upd, koliFields(patch.total_koli, actorName));
+  }
 
   if (patch.plan_id !== undefined) {
     if (patch.plan_id === null) {
@@ -272,6 +278,11 @@ export async function updateArrival(id: number, patch: ArrivalPatch, action: Doc
   // Kontainer / DN baru diisi security -> coba hubungkan otomatis
   if (!row.plan_id && patch.plan_id === undefined && (patch.container_no || patch.dn_no)) row = await tryAutoLink(row);
   return row;
+}
+
+/** Kolom yang diubah saat total koli diisi / dikoreksi */
+function koliFields(n: number | null, by: string) {
+  return { total_koli: n, total_koli_at: n === null ? null : new Date().toISOString(), total_koli_by: n === null ? null : by };
 }
 
 export async function addPhoto(
@@ -329,7 +340,8 @@ export async function driverView(a: DockArrival): Promise<DriverArrivalView> {
   return {
     queue_no: a.queue_no, arrival_date: a.arrival_date, vendor_name: a.vendor_name, direction: a.direction,
     material: a.material, vehicle_no: a.vehicle_no, driver_name: a.driver_name, container_no: a.container_no,
-    chamber: a.chamber, dock_no: a.dock_no, status: a.status, open: !DRIVER_LINK_CLOSED.includes(a.status),
+    chamber: a.chamber, dock_no: a.dock_no, status: a.status, total_koli: a.total_koli ?? null,
+    open: !DRIVER_LINK_CLOSED.includes(a.status),
     photos: photos.map(({ id, category, url, taken_at, source }) => ({ id, category, url, taken_at, source })),
   };
 }
@@ -341,6 +353,16 @@ export async function uploadDriverPhoto(arrivalId: number, category: string, bod
   const { error } = await db().storage.from(EVIDENCE_BUCKET).upload(path, body, { contentType: 'image/jpeg' });
   fail(error);
   return db().storage.from(EVIDENCE_BUCKET).getPublicUrl(path).data.publicUrl;
+}
+
+/** Total koli diisi driver / kerani lewat link evidence */
+export async function setDriverKoli(a: DockArrival, n: number | null): Promise<DockArrival> {
+  if (n === (a.total_koli ?? null)) return a;
+  const { data, error } = await db().from(T_ARRIVALS)
+    .update({ ...koliFields(n, `Driver: ${a.driver_name}`), updated_at: new Date().toISOString() })
+    .eq('id', a.id).select('*').single();
+  fail(error);
+  return data as DockArrival;
 }
 
 /** Hapus foto yang diupload driver sendiri (foto staff tidak bisa dihapus dari link publik) */

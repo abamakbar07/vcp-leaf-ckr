@@ -3,6 +3,7 @@ import {
   WA_TEMPLATE_DISPATCH, WA_TEMPLATE_DOCK, WA_TEMPLATE_ORDER, buildWaShareUrl, fmtDate, fmtDateTime, fmtEta, renderWaMessage,
   type WaVars,
 } from '@/config/reportShare';
+import { fmtKoli } from '@/config/dockTimeslot';
 import type { DockReport } from './dockReport';
 import type { ShareableReport } from './shareTarget';
 
@@ -24,6 +25,7 @@ export function dockWaVars(r: DockReport, url: string): WaVars {
     no_seal: r.sealNo,
     no_dn: r.dnNo,
     trip: r.trip,
+    total_koli: r.totalKoli === null ? 'belum diisi' : fmtKoli(r.totalKoli),
     status: r.stageLabel,
     tanggal_jam: fmtDateTime(r.lastUpdated || new Date()),
     jumlah_foto: r.photoCount,
