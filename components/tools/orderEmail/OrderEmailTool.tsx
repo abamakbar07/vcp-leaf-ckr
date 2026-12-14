@@ -12,6 +12,7 @@ import {
 } from '@/lib/tools/orderEmail';
 import { parseMsgFile } from '@/lib/tools/orderEmailMsg';
 import { getDirHandle, loadState, saveState, setDirHandle, type OrderEmailState } from '@/lib/tools/orderEmailStore';
+import { syncDnLinks, uploadEmailPdfs, type ServerDnCache } from '@/lib/tools/orderDnClient';
 
 const WH_KEY = 'order_email_wh_id';
 const DAYS = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
@@ -36,7 +37,7 @@ const badge = (tone: 'amber' | 'green' | 'blue' | 'red' | 'gray') => ({
   red: 'bg-red-100 text-red-800', gray: 'bg-gray-100 text-gray-600',
 }[tone]) + ' inline-block rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap';
 
-const EMPTY: OrderEmailState = { emails: {}, acks: {}, seenFiles: {} };
+const EMPTY: OrderEmailState = { emails: {}, acks: {}, seenFiles: {}, dnSynced: {} };
 
 export default function OrderEmailTool() {
   const { notify, toast } = useToast();
@@ -51,6 +52,7 @@ export default function OrderEmailTool() {
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const stateRef = useRef(state);
+  const dnCache = useRef<ServerDnCache>(new Map());
   useEffect(() => { stateRef.current = state; }, [state]);
 
   useEffect(() => {
@@ -68,27 +70,62 @@ export default function OrderEmailTool() {
   const lastSent = Object.values(state.emails).map(e => e.sent).sort().pop();
 
   // ---------- baca email ----------
+  // Email baru: dibaca + PDF DN diupload ke server. Email lama yang PDF-nya belum pernah terupload dibaca ulang sekali.
+  // Setelah itu nomor DN per order (PO + ETA) dari versi terbaru disinkron ke server untuk halaman Surat Jalan.
   const ingest = useCallback(async (list: File[]) => {
     const files = list.filter(f => /\.msg$/i.test(f.name));
     if (!files.length) { notify('Tidak ada file .msg', 'warning'); return; }
-    const next: OrderEmailState = { emails: { ...stateRef.current.emails }, acks: { ...stateRef.current.acks }, seenFiles: { ...stateRef.current.seenFiles } };
+    const cur = stateRef.current;
+    const next: OrderEmailState = { emails: { ...cur.emails }, acks: { ...cur.acks }, seenFiles: { ...cur.seenFiles }, dnSynced: { ...cur.dnSynced } };
     let added = 0, dup = 0, fail = 0;
+    const pdf = { uploaded: 0, failed: 0 };
+    const touched = new Set<string>();
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
       const sig = `${f.name}|${f.size}|${f.lastModified}`;
-      if (next.seenFiles[sig]) { dup++; continue; }
+      const seenId = next.seenFiles[sig];
+      if (seenId && next.dnSynced[seenId]) { dup++; continue; }
       setBusy(`Membaca ${i + 1}/${files.length}: ${f.name}`);
       await new Promise(r => setTimeout(r, 15)); // beri kesempatan UI menggambar
       try {
-        const e = await parseMsgFile(f);
-        if (next.emails[e.id]) dup++; else { next.emails[e.id] = e; added++; }
+        const { email: e, pdfFiles } = await parseMsgFile(f);
+        if (next.emails[e.id]) dup++;
+        else {
+          next.emails[e.id] = e; added++;
+          e.sheets.forEach(s => touched.add(`${s.category}|${s.sendDate}`));
+        }
         next.seenFiles[sig] = e.id;
+        if (!next.dnSynced[e.id]) {
+          if (pdfFiles.length) setBusy(`Upload PDF DN ${i + 1}/${files.length}: ${f.name}`);
+          try {
+            const r = await uploadEmailPdfs(next.emails[e.id], pdfFiles, dnCache.current);
+            pdf.uploaded += r.uploaded; pdf.failed += r.failed;
+            if (!r.failed) next.dnSynced[e.id] = true;
+          } catch (err) { console.error('PDF DN', f.name, err); pdf.failed += pdfFiles.length || 1; }
+        }
       } catch (err) { console.error(f.name, err); fail++; }
+    }
+    let linkErr = '';
+    if (touched.size) {
+      setBusy('Sinkron DN per order ke server...');
+      const gs = buildModel(Object.values(next.emails), next.acks).filter(g => touched.has(g.key));
+      await syncDnLinks(gs).catch(err => { linkErr = err.message || String(err); });
     }
     setBusy('');
     await commit(next);
-    notify(`${added} email baru, ${dup} sudah ada${fail ? `, ${fail} gagal dibaca` : ''}`, fail ? 'warning' : 'success');
+    const pdfMsg = pdf.uploaded || pdf.failed ? `, PDF DN: ${pdf.uploaded} terupload${pdf.failed ? `, ${pdf.failed} gagal (ulangi scan)` : ''}` : '';
+    const bad = fail > 0 || pdf.failed > 0 || !!linkErr;
+    notify(`${added} email baru, ${dup} sudah ada${fail ? `, ${fail} gagal dibaca` : ''}${pdfMsg}${linkErr ? `. ⚠️ Sinkron DN gagal: ${linkErr}` : ''}`, bad ? 'warning' : 'success');
   }, [commit, notify]);
+
+  const syncAllDn = async () => {
+    setBusy('Sinkron DN per order ke server...');
+    try {
+      const n = await syncDnLinks(model);
+      notify(`☁ ${n} DN order tersinkron ke server (${model.length} tanggal kirim × kategori)`, 'success');
+    } catch (err: any) { notify(`❌ Sinkron DN gagal: ${err.message || err}`, 'error'); }
+    finally { setBusy(''); }
+  };
 
   const scanFolder = async () => {
     const w: any = window;
@@ -111,7 +148,7 @@ export default function OrderEmailTool() {
     ack(model.flatMap(g => g.versions.map(v => v.ackKey)));
   };
   const clearAll = () => {
-    if (!confirm('Hapus semua data yang tersimpan di browser ini? (file .msg aslimu tidak terhapus)')) return;
+    if (!confirm('Hapus semua data yang tersimpan di browser ini? (file .msg aslimu dan PDF DN di server tidak terhapus)')) return;
     commit(EMPTY);
   };
 
@@ -172,12 +209,13 @@ export default function OrderEmailTool() {
           {busy || (emailCount
             ? `${emailCount} email dimuat · email terakhir ${lastSent ? fmtSent(lastSent) : '-'}`
             : 'Simpan email order (.msg) ke satu folder lalu klik Scan folder inbox, atau drag & drop file .msg ke halaman ini.')}
-          {' '}Data hanya dibaca di browser ini; tidak dikirim ke database.
+          {' '}Rekap order disimpan di browser ini. PDF DN dan nomor DN per PO + ETA dikirim ke server supaya bisa dicetak bareng Surat Jalan.
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
           <label className="flex items-center gap-1.5 font-semibold text-gray-700">
             <input type="checkbox" checked={hidePast} onChange={e => setHidePast(e.target.checked)} /> Sembunyikan tanggal kirim yang sudah lewat
           </label>
+          <button onClick={syncAllDn} disabled={!emailCount || !!busy} className="font-bold text-blue-700 underline disabled:opacity-40">☁ Sinkron ulang DN ke server</button>
           <button onClick={ackAll} disabled={!emailCount} className="font-bold text-blue-700 underline disabled:opacity-40">Tandai semua sudah dicek</button>
           <button onClick={clearAll} disabled={!emailCount} className="font-bold text-red-700 underline disabled:opacity-40">Hapus data</button>
         </div>

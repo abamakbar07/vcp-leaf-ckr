@@ -44,7 +44,14 @@
 .sj-sign .sj-who i { font-style: normal; }
 .sj-sign .sj-who span { flex: 1; border-bottom: 1px solid #000; min-height: 1.2em; padding: 0 1mm; }
 
+/* Halaman PDF DN (gambar hasil render) dicetak setelah surat jalan, satu halaman A4 per halaman DN */
+.sj-dn-page { width: 190mm; margin: 6mm auto 0; background: #fff; }
+.sj-dn-page img { display: block; width: 100%; height: auto; }
+@media screen { .sj-dn-page { box-shadow: 0 1px 3px rgba(0,0,0,.25), 0 8px 24px rgba(0,0,0,.18); } }
+
 @media print {
+  .sj-dn-page { width: 100%; margin: 0; break-before: page; page-break-before: always; box-shadow: none !important; }
+  .sj-dn-page img { max-height: 277mm; object-fit: contain; }
   .sj-no-print { display: none !important; }
   #sj-print-root, #sj-print-root * { visibility: visible; }
   #sj-print-root { position: absolute; left: 0; top: 0; width: 100%; background: #fff !important; }

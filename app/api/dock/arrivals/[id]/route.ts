@@ -1,8 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // GET   /api/dock/arrivals/:id - detail kedatangan + foto + saran plan
-// PATCH /api/dock/arrivals/:id - lengkapi data (kontainer/seal/DN/trip/chamber/dock), link plan, ubah status (action)
+// PATCH /api/dock/arrivals/:id - lengkapi data (kontainer/seal/DN/trip/chamber/dock/total koli), link plan, ubah status (action)
 import { NextResponse } from 'next/server';
-import { DOCK_ACTIONS, type DockAction } from '@/config/dockTimeslot';
+import { DOCK_ACTIONS, parseKoli, type DockAction } from '@/config/dockTimeslot';
 import { logAuditEvent, requireApiAuth } from '@/lib/auth/session';
 import { canAccessModule } from '@/lib/auth/rbac';
 import { getArrivalDetail, updateArrival, type ArrivalPatch } from '@/lib/dock/data';
@@ -50,6 +50,11 @@ function parsePatch(body: any): Parsed {
   if (has('driver_phone')) { const v = normPhone(body.driver_phone); if (!v) return { ok: false, error: 'No. HP tidak valid.' }; patch.driver_phone = v; }
   if (has('direction')) { const v = asDirection(body.direction); if (!v) return { ok: false, error: 'Kegiatan tidak valid.' }; patch.direction = v; }
   if (has('material')) { const v = asMaterial(body.material); if (!v) return { ok: false, error: 'Jenis tidak valid.' }; patch.material = v; }
+  if (has('total_koli')) {
+    const v = parseKoli(body.total_koli);
+    if (v === undefined) return { ok: false, error: 'Total koli harus angka bulat 0 - 100.000.' };
+    patch.total_koli = v;
+  }
   if (has('plan_id')) {
     if (body.plan_id === null || str(body.plan_id) === '') patch.plan_id = null;
     else { const v = parseId(str(body.plan_id)); if (!v) return { ok: false, error: 'Plan tidak valid.' }; patch.plan_id = v; }

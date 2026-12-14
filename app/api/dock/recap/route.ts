@@ -3,7 +3,7 @@
 // dan kembalikan seluruh foto (untuk download ZIP & export Excel di browser).
 import { NextResponse } from 'next/server';
 import {
-  DIRECTION_SHORT, DOCK_STATUS_LABEL, MATERIAL_LABEL, planDiffLabel, wibDate,
+  DIRECTION_SHORT, DOCK_STATUS_LABEL, MATERIAL_LABEL, fmtKoli, planDiffLabel, wibDate,
 } from '@/config/dockTimeslot';
 import {
   MIN_EVIDENCE_PHOTOS, WA_TEMPLATE_DOCK_DAILY, WA_TEMPLATE_DOCK_DAILY_ITEM, fmtDate, fmtDateTime, fmtEta, renderWaMessage,
@@ -37,11 +37,19 @@ export async function POST(request: Request) {
       no_kontainer: a.container_no,
       no_dn: a.dn_no,
       trip: a.trip_no,
+      total_koli: a.total_koli !== null && a.total_koli !== undefined ? fmtKoli(a.total_koli) : 'belum diisi',
       status: DOCK_STATUS_LABEL[a.status],
       tgl_plan: a.plan ? fmtDate(a.plan.plan_date) : 'belum terhubung',
       selisih_plan: a.plan ? `(${planDiffLabel(a.planDayDiff)})` : '',
       link_report: urlOf(a.id) || '(belum ada foto)',
     }).replace(/ +$/gm, '')).join('\n\n');
+
+    const koliSum = (dir: 'LOADING' | 'UNLOADING') => {
+      const list = arrivals.filter(a => a.direction === dir);
+      const sum = list.reduce((n, a) => n + (a.total_koli ?? 0), 0);
+      const missing = list.filter(a => a.total_koli === null || a.total_koli === undefined).length;
+      return `${fmtKoli(sum)}${missing ? ` (${missing} belum diisi)` : ''}`;
+    };
 
     const tidakDatang = notArrived.length
       ? notArrived.map(p => `- ${p.slot_time ? `${fmtEta(p.slot_time)} ` : ''}${p.vendor_name || '-'} · Kont ${p.container_no || '-'} · DN ${p.dn_no || '-'} · Trip ${p.trip_no}`).join('\n')
@@ -52,6 +60,8 @@ export async function POST(request: Request) {
       jumlah: arrivals.length,
       jumlah_bongkar: arrivals.filter(a => a.direction === 'UNLOADING').length,
       jumlah_muat: arrivals.filter(a => a.direction === 'LOADING').length,
+      koli_bongkar: koliSum('UNLOADING'),
+      koli_muat: koliSum('LOADING'),
       daftar: daftar || '(belum ada kedatangan)',
       tidak_datang: tidakDatang,
       tanggal_jam: fmtDateTime(new Date()),

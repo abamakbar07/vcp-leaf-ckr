@@ -9,6 +9,7 @@ import {
 import { fmtDate } from '@/config/reportShare';
 import { noteServerTime, stampEvidencePhoto } from '@/lib/photoStamp';
 import type { DriverArrivalView } from '@/lib/dock/types';
+import TotalKoliField from './TotalKoliField';
 
 type Photo = DriverArrivalView['photos'][number];
 
@@ -86,6 +87,23 @@ export default function DriverEvidence({ token }: { token: string }) {
     } catch (e) {
       setMsg({ text: `❌ ${e instanceof Error ? e.message : 'Upload gagal'}. Coba lagi.`, ok: false });
     } finally { setBusyCat(null); }
+  };
+
+  const saveKoli = async (n: number | null) => {
+    setMsg(null);
+    try {
+      const res = await fetch(`/api/dock/e/${encodeURIComponent(token)}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ total_koli: n }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || `Gagal (${res.status})`);
+      setA(j.arrival);
+      setMsg({ text: '✅ Total koli tersimpan.', ok: true });
+      return true;
+    } catch (e) {
+      setMsg({ text: `❌ ${e instanceof Error ? e.message : 'Gagal menyimpan'}. Coba lagi.`, ok: false });
+      return false;
+    }
   };
 
   const remove = async (p: Photo) => {
@@ -187,11 +205,15 @@ export default function DriverEvidence({ token }: { token: string }) {
           onShoot={openCamera} onRemove={remove} onPreview={setPreview} />
       )}
 
-      <details className="mb-4 bg-white rounded-xl border border-gray-200" open={PROCESS_PHOTOS.some(c => byCat.has(c.key))}>
+      <details className="mb-4 bg-white rounded-xl border border-gray-200" open={PROCESS_PHOTOS.some(c => byCat.has(c.key)) || a.total_koli !== null}>
         <summary className="cursor-pointer select-none p-3 text-sm font-extrabold">
-          Foto proses {DIRECTION_SHORT[a.direction].toLowerCase()} <span className="font-semibold text-gray-500">(opsional, kerani)</span>
+          Foto proses {DIRECTION_SHORT[a.direction].toLowerCase()} & total koli <span className="font-semibold text-gray-500">(kerani)</span>
         </summary>
         <div className="px-3 pb-1">
+          <div className="pb-3 border-b border-gray-100">
+            <TotalKoliField value={a.total_koli} verb={DIRECTION_SHORT[a.direction]} size="lg" disabled={!open} onSave={saveKoli} />
+            <p className="text-[11px] text-gray-500 mt-1">Isi jumlah koli setelah {DIRECTION_SHORT[a.direction].toLowerCase()} selesai, sesuai hitungan di lapangan.</p>
+          </div>
           <PhotoList cats={PROCESS_PHOTOS} byCat={byCat} open={open} busyCat={busyCat}
             onShoot={openCamera} onRemove={remove} onPreview={setPreview} bare />
         </div>

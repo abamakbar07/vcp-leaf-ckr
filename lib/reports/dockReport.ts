@@ -2,7 +2,7 @@
 // Aman untuk publik: no. HP driver di-mask, tanpa nama user internal (security/checker).
 import { MIN_EVIDENCE_PHOTOS } from '@/config/reportShare';
 import {
-  DIRECTION_SHORT, DOCK_STATUS_LABEL, GATE_PHOTOS, MATERIAL_LABEL, PHOTO_LABEL, PROCESS_PHOTOS, isGateCategory, maskPhone,
+  DIRECTION_SHORT, DOCK_STATUS_LABEL, fmtKoli, GATE_PHOTOS, MATERIAL_LABEL, PHOTO_LABEL, PROCESS_PHOTOS, isGateCategory, maskPhone,
   missingGatePhotos, planDiffLabel, requiredGatePhotos, type DockStatus,
 } from '@/config/dockTimeslot';
 import { getArrivalDetail } from '@/lib/dock/data';
@@ -29,6 +29,8 @@ export interface DockReport {
   sealNo: string;
   dnNo: string;
   trip: string;
+  /** total koli bongkar/muat, null = belum diisi */
+  totalKoli: number | null;
   chamber: string;
   dock: string;
   status: DockStatus;
@@ -78,7 +80,10 @@ export async function loadDockReport(arrivalId: number): Promise<DockReport | nu
       at: latest(['LOAD_QUARTER', 'LOAD_HALF', 'LOAD_FULL'].map(first)),
       detail: ['LOAD_QUARTER', 'LOAD_HALF', 'LOAD_FULL'].map(k => `${PHOTO_LABEL[k].replace('Muatan ', '')} ${first(k) ? '✓' : '–'}`).join(' · '),
     },
-    { key: 'finish', label: `Selesai ${verb}`, done: !!a.process_done_at, at: a.process_done_at },
+    {
+      key: 'finish', label: `Selesai ${verb}`, done: !!a.process_done_at, at: a.process_done_at,
+      detail: a.total_koli !== null && a.total_koli !== undefined ? `Total ${fmtKoli(a.total_koli)}` : a.process_done_at ? 'Total koli belum diisi' : undefined,
+    },
     { key: 'after', label: 'Foto kontainer sesudah', done: !!first('CONTAINER_AFTER'), at: first('CONTAINER_AFTER') },
     { key: 'depart', label: 'Armada keluar', done: !!a.departed_at, at: a.departed_at },
   ];
@@ -103,6 +108,7 @@ export async function loadDockReport(arrivalId: number): Promise<DockReport | nu
     sealNo: a.seal_no || '',
     dnNo: a.dn_no || '',
     trip: a.trip_no ? String(a.trip_no) : '',
+    totalKoli: a.total_koli ?? null,
     chamber: a.chamber || '',
     dock: a.dock_no || '',
     status: a.status,
@@ -112,7 +118,7 @@ export async function loadDockReport(arrivalId: number): Promise<DockReport | nu
     photoCount: photos.length,
     gateDone: required - missing.length,
     gateRequired: required,
-    lastUpdated: latest([a.updated_at, a.registered_at, ...photos.map(p => p.takenAt)]),
+    lastUpdated: latest([a.updated_at, a.total_koli_at, a.registered_at, ...photos.map(p => p.takenAt)]),
     eligible: photos.length >= MIN_EVIDENCE_PHOTOS,
   };
 }

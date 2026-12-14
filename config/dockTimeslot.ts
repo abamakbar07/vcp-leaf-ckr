@@ -108,6 +108,24 @@ export const DRIVER_UPLOAD_MAX_BYTES = 4 * 1024 * 1024;
 
 export type PhotoSource = 'STAFF' | 'DRIVER';
 
+/** Total koli (jumlah kemasan) yang dibongkar / dimuat. Kosong = belum diisi. */
+export const TOTAL_KOLI_MAX = 100000;
+export const TOTAL_KOLI_LABEL = 'Total koli';
+
+/** "1.250 koli" / '' kalau belum diisi */
+export function fmtKoli(n: number | null | undefined): string {
+  return n === null || n === undefined ? '' : `${n.toLocaleString('id-ID')} koli`;
+}
+
+/** Parse input total koli: '' -> null (kosongkan), angka bulat 0..MAX, selain itu undefined (tidak valid) */
+export function parseKoli(v: unknown): number | null | undefined {
+  const s = v === null || v === undefined ? '' : String(v).trim().replace(/[.,\s]/g, '');
+  if (s === '') return null;
+  if (!/^\d{1,6}$/.test(s)) return undefined;
+  const n = Number(s);
+  return n <= TOTAL_KOLI_MAX ? n : undefined;
+}
+
 export const DOCK_PHOTO_FOLDER = (arrivalId: number) => `dock/${arrivalId}`;
 
 // ---- tanggal WIB ----

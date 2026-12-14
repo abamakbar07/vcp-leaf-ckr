@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // lib/tools/orderEmailStore.ts - penyimpanan lokal tool "Order Email" (IndexedDB di browser admin).
-// Hanya hasil baca (baris order per email), BUKAN file .msg / PDF. Tidak ada yang dikirim ke server atau database.
+// Hanya hasil baca (baris order per email), BUKAN file .msg / PDF. PDF DN + nomor DN per order dikirim ke server
+// terpisah (lib/tools/orderDnClient.ts) untuk halaman Surat Jalan.
 import type { Acks, StoredEmail } from './orderEmail';
 
 const DB_NAME = 'vcp_order_email';
@@ -43,17 +44,20 @@ export interface OrderEmailState {
   acks: Acks;
   /** nama|ukuran|lastModified file .msg yang sudah dibaca -> id email (supaya scan ulang tidak membaca ulang) */
   seenFiles: Record<string, string>;
+  /** id email yang lampiran PDF DN-nya sudah terupload ke server (email lama dibaca ulang sekali kalau belum) */
+  dnSynced: Record<string, boolean>;
 }
 
 export async function loadState(): Promise<OrderEmailState> {
-  const [emails, acks, seenFiles] = await Promise.all([
+  const [emails, acks, seenFiles, dnSynced] = await Promise.all([
     kvGet<Record<string, StoredEmail>>('emails'), kvGet<Acks>('acks'), kvGet<Record<string, string>>('seenFiles'),
+    kvGet<Record<string, boolean>>('dnSynced'),
   ]);
-  return { emails: emails || {}, acks: acks || {}, seenFiles: seenFiles || {} };
+  return { emails: emails || {}, acks: acks || {}, seenFiles: seenFiles || {}, dnSynced: dnSynced || {} };
 }
 
 export async function saveState(s: OrderEmailState): Promise<void> {
-  await Promise.all([kvSet('emails', s.emails), kvSet('acks', s.acks), kvSet('seenFiles', s.seenFiles)]);
+  await Promise.all([kvSet('emails', s.emails), kvSet('acks', s.acks), kvSet('seenFiles', s.seenFiles), kvSet('dnSynced', s.dnSynced)]);
 }
 
 /** Handle folder inbox (File System Access API, Chrome/Edge) supaya cukup pilih folder sekali */

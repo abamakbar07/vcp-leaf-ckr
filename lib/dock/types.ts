@@ -46,6 +46,10 @@ export interface DockArrival {
   cancelled_at: string | null;
   driver_token?: string | null;
   driver_token_created_at?: string | null;
+  /** Total koli bongkar/muat (null = belum diisi). Opsional: kolom dari migration 20261217_dock_total_koli.sql */
+  total_koli?: number | null;
+  total_koli_at?: string | null;
+  total_koli_by?: string | null;
   updated_at: string;
 }
 
@@ -102,6 +106,7 @@ export interface DriverArrivalView {
   chamber: Chamber | null;
   dock_no: string | null;
   status: DockStatus;
+  total_koli: number | null;
   /** false = link sudah tidak menerima foto (armada keluar / batal) */
   open: boolean;
   photos: Pick<DockPhoto, 'id' | 'category' | 'url' | 'taken_at' | 'source'>[];

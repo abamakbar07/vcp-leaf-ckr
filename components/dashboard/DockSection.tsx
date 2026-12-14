@@ -51,6 +51,12 @@ function VehicleTable({ rows }: { rows: DockVehicleRow[] }) {
       id: 'tat', header: 'Total di Area', meta: { filter: 'range', label: 'Total di area (menit)' },
       cell: ({ row: { original: v } }) => fmtDuration(minutesBetween(v.registeredAt, v.departedAt)),
     }),
+    col.accessor(v => v.totalKoli ?? -1, {
+      id: 'koli', header: 'Total Koli', meta: { filter: 'range', align: 'right', label: 'Total koli' },
+      cell: ({ row: { original: v } }) => (v.totalKoli === null
+        ? <span className={(v.status === 'DONE' || v.status === 'DEPARTED') ? 'font-bold text-orange-700' : 'text-gray-400'}>{(v.status === 'DONE' || v.status === 'DEPARTED') ? 'belum diisi' : '-'}</span>
+        : <span className="font-bold tabular-nums">{v.totalKoli.toLocaleString('id-ID')}</span>),
+    }),
     col.accessor('photoCount', {
       header: 'Foto', meta: { filter: 'range', align: 'right' },
       cell: ({ row: { original: v } }) => <span className={v.gateMissing > 0 && v.status !== 'CANCELLED' ? 'font-bold text-orange-700' : ''} title={v.gateMissing > 0 ? `${v.gateMissing} foto gate belum ada` : undefined}>📷 {v.photoCount}{v.gateMissing > 0 && v.status !== 'CANCELLED' ? ` (−${v.gateMissing})` : ''}</span>,
@@ -106,7 +112,7 @@ export default function DockSection({ vehicles, plans, error }: { vehicles: Dock
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
         <StatCard title="Kendaraan Teregistrasi" sub={`${s.onSite} masih di area${s.byStatus.CANCELLED ? ` · ${s.byStatus.CANCELLED} batal` : ''}`} value={`${s.total}`} color="#3182ce" />
         <StatCard title="Sedang Proses" sub="di dock / sedang bongkar-muat" value={`${s.byStatus.AT_DOCK + s.byStatus.IN_PROCESS}`} color="#d97706" />
-        <StatCard title="Selesai" sub="selesai proses + sudah keluar" value={`${s.byStatus.DONE + s.byStatus.DEPARTED}`} total={`${s.total}`} pct={pctOf(s.byStatus.DONE + s.byStatus.DEPARTED, s.total)} color="#2f855a"
+        <StatCard title="Selesai" sub={`selesai proses + sudah keluar · ${s.totalKoli.toLocaleString('id-ID')} koli${s.koliMissing ? ` (${s.koliMissing} belum isi koli)` : ''}`} value={`${s.byStatus.DONE + s.byStatus.DEPARTED}`} total={`${s.total}`} pct={pctOf(s.byStatus.DONE + s.byStatus.DEPARTED, s.total)} color="#2f855a"
           note={s.gateIncomplete > 0 ? `${s.gateIncomplete} kendaraan foto gate belum lengkap` : undefined} />
         <StatCard title="Plan Kedatangan" sub={`${s.planPending} belum datang${s.planNoShow ? ` · ${s.planNoShow} tidak datang` : ''}`} value={`${s.planArrived}`} total={`${s.plans} plan`} pct={pctOf(s.planArrived, s.plans)} color="#6366f1" />
       </div>
