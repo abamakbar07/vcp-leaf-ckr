@@ -109,6 +109,7 @@ export default function DockRecap({ notify }: { notify: Notify }) {
         'Chamber': a.chamber || '-', 'Dock': a.dock_no || '-', 'Status': DOCK_STATUS_LABEL[a.status],
         'Registrasi': t(a.registered_at), 'Gate OK': t(a.gate_checked_at), 'Gate oleh': a.gate_checked_by || '-',
         'Di Dock': t(a.docked_at), 'Mulai': t(a.process_started_at), 'Selesai': t(a.process_done_at), 'Keluar': t(a.departed_at),
+        'Total Koli': a.total_koli ?? '-', 'Koli diisi oleh': a.total_koli_by || '-',
         'Foto Gate Kurang': a.gateMissing.map(k => PHOTO_LABEL[k]).join(', ') || '-', 'Jumlah Foto': a.photos.length,
         'Link Report': a.reportUrl || '-',
       }));
@@ -173,7 +174,7 @@ export default function DockRecap({ notify }: { notify: Notify }) {
                 <li key={a.id} className="py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div>
                     <div className="font-bold text-sm">{a.vehicle_no} <span className="text-gray-500 font-normal">{a.queue_no} · {timeWib(a.registered_at)}</span></div>
-                    <div className="text-gray-600">{DIRECTION_SHORT[a.direction]} · {a.vendor_name} · {a.chamber || '-'} Dock {a.dock_no || '-'} · 📷 {a.photos.length}</div>
+                    <div className="text-gray-600">{DIRECTION_SHORT[a.direction]} · {a.vendor_name} · {a.chamber || '-'} Dock {a.dock_no || '-'} · 📦 {a.total_koli ?? '–'} koli · 📷 {a.photos.length}</div>
                   </div>
                   <div className="flex items-center gap-2">
                     {a.plan ? <PlanDiffBadge diff={a.planDayDiff} /> : <span className="text-[10px] text-orange-700 font-bold">tanpa plan</span>}

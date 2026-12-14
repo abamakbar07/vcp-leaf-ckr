@@ -38,6 +38,7 @@ async function dock(date: string): Promise<OpsOverview['dock']> {
       vehicle: a.vehicle_no, driver: a.driver_name, container: a.container_no, seal: a.seal_no, dn: a.dn_no, trip: a.trip_no,
       chamber: a.chamber, dock: a.dock_no, status: a.status,
       gateAt: a.gate_checked_at, dockedAt: a.docked_at, startAt: a.process_started_at, doneAt: a.process_done_at, departedAt: a.departed_at,
+      totalKoli: a.total_koli ?? null,
       photoCount: a.photoCount, gateMissing: a.gateMissing.length,
       planned: !!a.plan, planSlot: a.plan?.slot_time ?? null,
       carryOver: a.arrival_date !== date,

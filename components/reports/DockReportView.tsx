@@ -1,6 +1,6 @@
 // Report evidence publik untuk 1 kedatangan di loading dock (dirender oleh app/r/[token]/page.tsx, server component)
 import { PUBLIC_REFRESH_SECONDS, fmtDate, fmtDateTime } from '@/config/reportShare';
-import { DOCK_STATUS_BADGE_CLS, GATE_PHOTOS, PROCESS_PHOTOS, planDiffCls } from '@/config/dockTimeslot';
+import { DOCK_STATUS_BADGE_CLS, fmtKoli, GATE_PHOTOS, PROCESS_PHOTOS, planDiffCls } from '@/config/dockTimeslot';
 import type { DockReport, DockReportPhoto } from '@/lib/reports/dockReport';
 import PhotoGallery, { type GalleryGroup } from '@/components/reports/PhotoGallery';
 import AutoRefresh from '@/components/reports/AutoRefresh';
@@ -38,6 +38,7 @@ export default function DockReportView({ r }: { r: DockReport }) {
     ['No. Seal', r.sealNo || '-'],
     ['No. DN', r.dnNo || '-'],
     ['Trip ke-', r.trip || '-'],
+    ['Total koli', r.totalKoli === null ? 'Belum diisi' : fmtKoli(r.totalKoli)],
   ];
   const place = [r.chamber, r.dock && `Dock ${r.dock}`].filter(Boolean).join(' · ');
 
@@ -53,7 +54,7 @@ export default function DockReportView({ r }: { r: DockReport }) {
             <span className={`flex-none px-2 py-0.5 rounded-md text-[11px] font-extrabold ${DOCK_STATUS_BADGE_CLS[r.status]}`}>{r.stageLabel}</span>
           </div>
           <div className="text-[11px] text-gray-600 truncate tabular-nums mt-0.5">
-            {[place, `📷 ${r.photoCount}`, r.lastUpdated ? `upd ${fmtDateTime(r.lastUpdated)}` : ''].filter(Boolean).join(' · ')}
+            {[place, r.totalKoli !== null && `📦 ${fmtKoli(r.totalKoli)}`, `📷 ${r.photoCount}`, r.lastUpdated ? `upd ${fmtDateTime(r.lastUpdated)}` : ''].filter(Boolean).join(' · ')}
           </div>
           <SectionNav items={[['timeline', 'Timeline'], ['foto', `Foto (${r.photoCount})`]]} />
         </>

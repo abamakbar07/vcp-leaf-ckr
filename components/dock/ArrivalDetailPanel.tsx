@@ -10,6 +10,7 @@ import type { ArrivalDetail, PlanItem, PlanSuggestion } from '@/lib/dock/types';
 import GenerateReportButton from '@/components/reports/GenerateReportButton';
 import DriverLinkCard from './DriverLinkCard';
 import PhotoChecklist from './PhotoChecklist';
+import TotalKoliField from './TotalKoliField';
 import { BTN, INPUT, PlanDiffBadge, StatusBadge, api, type Notify } from './ui';
 
 interface Props {
@@ -97,6 +98,19 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
     if (action === 'cancel' && !confirm('Batalkan kedatangan ini?')) return;
     // Simpan isian yang belum disimpan bersamaan dengan aksi
     await patch({ ...(dirty && form ? form : {}), action }, `✅ ${DOCK_ACTIONS[action].label.replace(/^\S+\s/, '')}`);
+  };
+
+  // Simpan total koli tanpa menimpa isian form kontainer yang belum disimpan
+  const saveKoli = async (n: number | null) => {
+    try {
+      const { arrival } = await api<{ arrival: ArrivalDetail }>(`/api/dock/arrivals/${arrivalId}`, { method: 'PATCH', json: { total_koli: n } });
+      setA(arrival); onChanged();
+      notify(n === null ? 'Total koli dikosongkan.' : '✅ Total koli tersimpan.', 'success');
+      return true;
+    } catch (e) {
+      notify(`❌ ${e instanceof Error ? e.message : e}`, 'error');
+      return false;
+    }
   };
 
   const link = (planId: number | null) => patch({ plan_id: planId }, planId ? '✅ Terhubung ke plan.' : 'Link plan dilepas.');
@@ -233,12 +247,18 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
 
       {/* Foto proses */}
       <Card title={`Foto proses ${DIRECTION_SHORT[a.direction].toLowerCase()} (security / checker)`}>
+        <div className="mb-3">
+          <TotalKoliField value={a.total_koli ?? null} verb={DIRECTION_SHORT[a.direction]} disabled={a.status === 'CANCELLED'}
+            meta={[a.total_koli_by, a.total_koli_at && fmtDateTime(a.total_koli_at)].filter(Boolean).join(' · ')}
+            onSave={saveKoli} />
+          {a.status === 'DONE' && (a.total_koli ?? null) === null && <p className="text-[11px] text-orange-700 font-semibold mt-1">Proses sudah selesai tapi total koli belum diisi.</p>}
+        </div>
         <PhotoChecklist arrivalId={a.id} categories={PROCESS_PHOTOS} photos={a.photos} disabled={a.status === 'CANCELLED'} notify={notify} onChange={apply} />
       </Card>
 
       {/* Report WA */}
       <Card title="Report WhatsApp">
-        <GenerateReportButton target={{ scope: 'dock', dock_arrival_id: a.id }} notify={notify} refreshKey={`${a.photos.length}-${a.status}`} />
+        <GenerateReportButton target={{ scope: 'dock', dock_arrival_id: a.id }} notify={notify} refreshKey={`${a.photos.length}-${a.status}-${a.total_koli ?? ''}`} />
       </Card>
     </Shell>
   );
