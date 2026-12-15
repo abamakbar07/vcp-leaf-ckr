@@ -12,7 +12,7 @@ import {
 } from '@/lib/tools/orderEmail';
 import { parseMsgFile } from '@/lib/tools/orderEmailMsg';
 import { getDirHandle, loadState, saveState, setDirHandle, type OrderEmailState } from '@/lib/tools/orderEmailStore';
-import { syncDnLinks, uploadEmailPdfs, type ServerDnCache } from '@/lib/tools/orderDnClient';
+import { syncDnLinks, uploadEmailPdfs, type DnUploadState, type ServerDnCache } from '@/lib/tools/orderDnClient';
 
 const WH_KEY = 'order_email_wh_id';
 const DAYS = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
@@ -37,6 +37,32 @@ const badge = (tone: 'amber' | 'green' | 'blue' | 'red' | 'gray') => ({
   red: 'bg-red-100 text-red-800', gray: 'bg-gray-100 text-gray-600',
 }[tone]) + ' inline-block rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap';
 
+/** Progress scan email + upload PDF DN + sinkron DN (ditampilkan di panel progress) */
+interface IngestProgress {
+  running: boolean;
+  phase: 'read' | 'upload' | 'sync' | 'done';
+  fileIdx: number;
+  fileTotal: number;
+  fileName: string;
+  dn: string;
+  dnIdx: number;
+  dnTotal: number;
+  dnState: DnUploadState | '';
+  emailsNew: number;
+  emailsDup: number;
+  readFail: number;
+  uploaded: number;
+  skipped: number;
+  failed: number;
+  failedDns: string[];
+  links: number | null;
+  linkErr: string;
+}
+const PROG0: IngestProgress = {
+  running: true, phase: 'read', fileIdx: 0, fileTotal: 0, fileName: '', dn: '', dnIdx: 0, dnTotal: 0, dnState: '',
+  emailsNew: 0, emailsDup: 0, readFail: 0, uploaded: 0, skipped: 0, failed: 0, failedDns: [], links: null, linkErr: '',
+};
+
 const EMPTY: OrderEmailState = { emails: {}, acks: {}, seenFiles: {}, dnSynced: {} };
 
 export default function OrderEmailTool() {
@@ -44,6 +70,7 @@ export default function OrderEmailTool() {
   const [state, setState] = useState<OrderEmailState>(EMPTY);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState('');
+  const [prog, setProg] = useState<IngestProgress | null>(null);
   const [hidePast, setHidePast] = useState(true);
   const [whId, setWhId] = useState('WH01');
   const [today, setToday] = useState(''); // diisi di browser saja (new Date() tidak boleh dihitung saat prerender)
@@ -54,6 +81,15 @@ export default function OrderEmailTool() {
   const stateRef = useRef(state);
   const dnCache = useRef<ServerDnCache>(new Map());
   useEffect(() => { stateRef.current = state; }, [state]);
+
+  // Jangan sampai tab ditutup saat upload DN berjalan
+  const running = !!prog?.running;
+  useEffect(() => {
+    if (!running) return;
+    const h = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', h);
+    return () => window.removeEventListener('beforeunload', h);
+  }, [running]);
 
   useEffect(() => {
     setToday(ymd(new Date()));
@@ -77,45 +113,55 @@ export default function OrderEmailTool() {
     if (!files.length) { notify('Tidak ada file .msg', 'warning'); return; }
     const cur = stateRef.current;
     const next: OrderEmailState = { emails: { ...cur.emails }, acks: { ...cur.acks }, seenFiles: { ...cur.seenFiles }, dnSynced: { ...cur.dnSynced } };
-    let added = 0, dup = 0, fail = 0;
-    const pdf = { uploaded: 0, failed: 0 };
+    const pg: IngestProgress = { ...PROG0, fileTotal: files.length, failedDns: [] };
+    const show = (patch: Partial<IngestProgress> = {}) => { Object.assign(pg, patch); setProg({ ...pg, failedDns: [...pg.failedDns] }); };
+    const paint = () => new Promise(r => setTimeout(r, 15)); // beri kesempatan UI menggambar
     const touched = new Set<string>();
+    setBusy('Memproses email...');
+    show();
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
       const sig = `${f.name}|${f.size}|${f.lastModified}`;
       const seenId = next.seenFiles[sig];
-      if (seenId && next.dnSynced[seenId]) { dup++; continue; }
-      setBusy(`Membaca ${i + 1}/${files.length}: ${f.name}`);
-      await new Promise(r => setTimeout(r, 15)); // beri kesempatan UI menggambar
+      if (seenId && next.dnSynced[seenId]) { pg.emailsDup++; pg.fileIdx = i + 1; continue; }
+      show({ phase: 'read', fileIdx: i + 1, fileName: f.name, dn: '', dnIdx: 0, dnTotal: 0, dnState: '' });
+      await paint();
       try {
         const { email: e, pdfFiles } = await parseMsgFile(f);
-        if (next.emails[e.id]) dup++;
+        if (next.emails[e.id]) pg.emailsDup++;
         else {
-          next.emails[e.id] = e; added++;
+          next.emails[e.id] = e; pg.emailsNew++;
           e.sheets.forEach(s => touched.add(`${s.category}|${s.sendDate}`));
         }
         next.seenFiles[sig] = e.id;
         if (!next.dnSynced[e.id]) {
-          if (pdfFiles.length) setBusy(`Upload PDF DN ${i + 1}/${files.length}: ${f.name}`);
+          if (pdfFiles.length) show({ phase: 'upload', dnTotal: pdfFiles.length });
           try {
-            const r = await uploadEmailPdfs(next.emails[e.id], pdfFiles, dnCache.current);
-            pdf.uploaded += r.uploaded; pdf.failed += r.failed;
+            const r = await uploadEmailPdfs(next.emails[e.id], pdfFiles, dnCache.current, ev => {
+              if (ev.state === 'uploaded') pg.uploaded++;
+              if (ev.state === 'skipped') pg.skipped++;
+              if (ev.state === 'failed') { pg.failed++; pg.failedDns.push(ev.dn); }
+              show({ phase: 'upload', dn: ev.dn, dnIdx: ev.index, dnTotal: ev.total, dnState: ev.state });
+            });
             if (!r.failed) next.dnSynced[e.id] = true;
-          } catch (err) { console.error('PDF DN', f.name, err); pdf.failed += pdfFiles.length || 1; }
+          } catch (err) {
+            console.error('PDF DN', f.name, err);
+            show({ failed: pg.failed + (pdfFiles.length || 1), failedDns: [...pg.failedDns, `${f.name} (cek DN di server gagal)`] });
+          }
         }
-      } catch (err) { console.error(f.name, err); fail++; }
+      } catch (err) { console.error(f.name, err); pg.readFail++; }
     }
-    let linkErr = '';
     if (touched.size) {
-      setBusy('Sinkron DN per order ke server...');
+      show({ phase: 'sync', dn: '', dnState: '' });
       const gs = buildModel(Object.values(next.emails), next.acks).filter(g => touched.has(g.key));
-      await syncDnLinks(gs).catch(err => { linkErr = err.message || String(err); });
+      try { pg.links = await syncDnLinks(gs); } catch (err: any) { pg.linkErr = err?.message || String(err); }
     }
+    show({ running: false, phase: 'done', fileIdx: files.length });
     setBusy('');
     await commit(next);
-    const pdfMsg = pdf.uploaded || pdf.failed ? `, PDF DN: ${pdf.uploaded} terupload${pdf.failed ? `, ${pdf.failed} gagal (ulangi scan)` : ''}` : '';
-    const bad = fail > 0 || pdf.failed > 0 || !!linkErr;
-    notify(`${added} email baru, ${dup} sudah ada${fail ? `, ${fail} gagal dibaca` : ''}${pdfMsg}${linkErr ? `. ⚠️ Sinkron DN gagal: ${linkErr}` : ''}`, bad ? 'warning' : 'success');
+    const pdfMsg = pg.uploaded || pg.failed ? `, PDF DN: ${pg.uploaded} terupload${pg.failed ? `, ${pg.failed} gagal (ulangi scan)` : ''}` : '';
+    const bad = pg.readFail > 0 || pg.failed > 0 || !!pg.linkErr;
+    notify(`${pg.emailsNew} email baru, ${pg.emailsDup} sudah ada${pg.readFail ? `, ${pg.readFail} gagal dibaca` : ''}${pdfMsg}${pg.linkErr ? `. ⚠️ Sinkron DN gagal: ${pg.linkErr}` : ''}`, bad ? 'warning' : 'success');
   }, [commit, notify]);
 
   const syncAllDn = async () => {
@@ -221,6 +267,8 @@ export default function OrderEmailTool() {
         </div>
       </section>
 
+      {prog && <IngestPanel p={prog} onClose={() => setProg(null)} />}
+
       {/* ---- perlu dicek ---- */}
       {emailCount > 0 && (
         <section className={`bg-white rounded-lg shadow-sm border border-gray-200 border-l-4 p-4 mb-4 ${pending.length ? 'border-l-amber-500' : 'border-l-green-600'}`}>
@@ -269,6 +317,81 @@ export default function OrderEmailTool() {
 }
 
 // ---------------------------------------------------------------------------------------------
+
+const DN_STATE_LABEL: Record<DnUploadState, string> = {
+  uploading: '⏫ mengupload', uploaded: '✓ terupload', skipped: '↷ sudah ada di server', failed: '✗ gagal',
+};
+
+function IngestPanel({ p, onClose }: { p: IngestProgress; onClose: () => void }) {
+  const steps: { key: IngestProgress['phase']; label: string }[] = [
+    { key: 'read', label: 'Baca email' }, { key: 'upload', label: 'Upload PDF DN' }, { key: 'sync', label: 'Sinkron DN per order' },
+  ];
+  const order = ['read', 'upload', 'sync', 'done'];
+  const at = order.indexOf(p.phase);
+  const pct = p.fileTotal ? Math.round((100 * (p.running ? Math.max(p.fileIdx - 1, 0) : p.fileIdx)) / p.fileTotal) : 0;
+  const dnPct = p.dnTotal ? Math.round((100 * p.dnIdx) / p.dnTotal) : 0;
+  const bad = p.failed > 0 || p.readFail > 0 || !!p.linkErr;
+  const tone = p.running ? 'border-l-blue-500' : bad ? 'border-l-amber-500' : 'border-l-green-600';
+
+  return (
+    <section className={`bg-white rounded-lg shadow-sm border border-gray-200 border-l-4 ${tone} p-4 mb-4`} aria-live="polite">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <h2 className="font-bold text-sm text-gray-900 flex items-center gap-2">
+          {p.running && <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />}
+          {p.running ? 'Memproses email order...' : bad ? '⚠ Selesai dengan catatan' : '✓ Selesai'}
+        </h2>
+        {!p.running && <button onClick={onClose} className="text-xs font-bold text-gray-500 underline">Tutup</button>}
+      </div>
+
+      <ol className="mb-3 flex flex-wrap gap-1.5 text-[11px] font-bold">
+        {steps.map((st, i) => {
+          const done = at > i || (!p.running);
+          const now = p.running && at === i;
+          return (
+            <li key={st.key} className={`rounded-full px-2 py-0.5 ${now ? 'bg-blue-600 text-white' : done ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-500'}`}>
+              {done && !now ? '✓ ' : `${i + 1}. `}{st.label}
+            </li>
+          );
+        })}
+      </ol>
+
+      <div className="mb-2">
+        <div className="flex justify-between gap-2 text-xs text-gray-500">
+          <span className="truncate">{p.running && p.fileName ? `Email ${p.fileIdx}/${p.fileTotal}: ${p.fileName}` : `Email ${p.fileIdx}/${p.fileTotal}`}</span>
+          <span>{pct}%</span>
+        </div>
+        <div className="mt-0.5 h-2 overflow-hidden rounded bg-gray-200"><i className="block h-full bg-blue-600 transition-all" style={{ width: `${pct}%` }} /></div>
+      </div>
+
+      {p.running && p.phase === 'upload' && p.dnTotal > 0 && (
+        <div className="mb-2">
+          <div className="flex justify-between gap-2 text-xs text-gray-500">
+            <span className="truncate">PDF DN {p.dnIdx}/{p.dnTotal}{p.dn ? `: ${p.dn}` : ''}{p.dnState ? ` · ${DN_STATE_LABEL[p.dnState]}` : ''}</span>
+            <span>{dnPct}%</span>
+          </div>
+          <div className="mt-0.5 h-1.5 overflow-hidden rounded bg-gray-200"><i className="block h-full bg-green-600 transition-all" style={{ width: `${dnPct}%` }} /></div>
+        </div>
+      )}
+      {p.running && p.phase === 'sync' && <p className="mb-2 text-xs text-gray-500">Menyimpan nomor DN per PO + ETA ke server...</p>}
+
+      <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
+        <span className="rounded-full bg-gray-100 px-2 py-0.5 text-gray-700">Email baru {p.emailsNew}</span>
+        <span className="rounded-full bg-gray-100 px-2 py-0.5 text-gray-700">Email sudah ada {p.emailsDup}</span>
+        <span className="rounded-full bg-green-100 px-2 py-0.5 text-green-800">PDF DN terupload {p.uploaded}</span>
+        <span className="rounded-full bg-gray-100 px-2 py-0.5 text-gray-700">PDF sudah ada {p.skipped}</span>
+        {p.failed > 0 && <span className="rounded-full bg-red-100 px-2 py-0.5 text-red-800">PDF gagal {p.failed}</span>}
+        {p.readFail > 0 && <span className="rounded-full bg-red-100 px-2 py-0.5 text-red-800">Email gagal dibaca {p.readFail}</span>}
+        {p.links !== null && <span className="rounded-full bg-blue-100 px-2 py-0.5 text-blue-800">DN order tersinkron {p.links}</span>}
+      </div>
+
+      {!p.running && p.failedDns.length > 0 && (
+        <p className="mt-2 text-xs text-red-700">Gagal upload: {p.failedDns.slice(0, 20).join(', ')}{p.failedDns.length > 20 ? ` (+${p.failedDns.length - 20})` : ''}. Scan ulang untuk mencoba lagi; yang sudah berhasil tidak diupload ulang.</p>
+      )}
+      {!p.running && p.linkErr && <p className="mt-2 text-xs text-red-700">Sinkron DN gagal: {p.linkErr}. Klik &quot;☁ Sinkron ulang DN ke server&quot;.</p>}
+      {p.running && <p className="mt-2 text-[11px] text-gray-500">Jangan tutup tab ini sampai selesai.</p>}
+    </section>
+  );
+}
 
 function CategoryCard({ g, tab, onTab, open, onToggle, onAck, onAckGroup, onDownload }: {
   g: OrderGroup; tab: 'isi' | 'riwayat'; onTab: (t: 'isi' | 'riwayat') => void;
