@@ -254,7 +254,7 @@ function preloadPhotosOf(m: any): EvidencePhoto[] {
 }
 
 /** Data monitoring pre-loading. Tabel belum ada (migration 20261208 belum dijalankan) -> anggap kosong supaya report tetap jalan. */
-async function fetchPreloads(db: SupabaseClient, poList: string[]): Promise<any[]> {
+export async function fetchPreloads(db: SupabaseClient, poList: string[]): Promise<any[]> {
   try {
     return await fetchByPo<any>(PRELOAD_TABLE, '*', poList, ['po_number', 'arrival_time'], undefined, db);
   } catch (e: any) {
