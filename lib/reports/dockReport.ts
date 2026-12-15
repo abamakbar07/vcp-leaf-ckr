@@ -75,7 +75,7 @@ export async function loadDockReport(arrivalId: number): Promise<DockReport | nu
     { key: 'before', label: 'Foto kontainer sebelum', done: !!first('CONTAINER_BEFORE'), at: first('CONTAINER_BEFORE') },
     { key: 'start', label: `Mulai ${verb}`, done: !!a.process_started_at, at: a.process_started_at },
     {
-      key: 'progress', label: 'Progres muatan (1/4 · 1/2 · full)',
+      key: 'progress', label: 'Progres muatan (1/4 · 1/2 · penuh)',
       done: ['LOAD_QUARTER', 'LOAD_HALF', 'LOAD_FULL'].every(k => first(k)),
       at: latest(['LOAD_QUARTER', 'LOAD_HALF', 'LOAD_FULL'].map(first)),
       detail: ['LOAD_QUARTER', 'LOAD_HALF', 'LOAD_FULL'].map(k => `${PHOTO_LABEL[k].replace('Muatan ', '')} ${first(k) ? '✓' : '–'}`).join(' · '),

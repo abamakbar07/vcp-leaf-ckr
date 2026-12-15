@@ -26,7 +26,7 @@ const COLUMNS: Partial<ExcelJS.Column>[] = [
   { header: 'ETA / RIT', key: 'eta', width: 9 },
   { header: 'RIT Armada', key: 'ritLabel', width: 12 },
   { header: 'No. Polisi', key: 'vehicle', width: 14 },
-  { header: 'No. Container', key: 'container', width: 15 },
+  { header: 'No. Kontainer', key: 'container', width: 15 },
   { header: 'Status', key: 'status', width: 15 },
   { header: 'Grouping', key: 'groupingAt', width: 17 },
   { header: 'QC', key: 'qcAt', width: 17 },
@@ -38,8 +38,8 @@ const COLUMNS: Partial<ExcelJS.Column>[] = [
   { header: 'Target (CT)', key: 'target', width: 11 },
   { header: 'Scan (CT)', key: 'scanned', width: 10 },
   { header: 'Muat (CT)', key: 'loaded', width: 10 },
-  { header: 'Box Scan', key: 'boxes', width: 9 },
-  { header: 'Box Muat', key: 'loadedBoxes', width: 9 },
+  { header: 'Boks Scan', key: 'boxes', width: 9 },
+  { header: 'Boks Muat', key: 'loadedBoxes', width: 9 },
   { header: 'Foto Monitoring', key: 'monPhotos', width: 10 },
   { header: 'Pre-Loading', key: 'preloadStatus', width: 12 },
   { header: 'Kain Mori Pre-Loading', key: 'preloadMori', width: 14 },
@@ -47,8 +47,8 @@ const COLUMNS: Partial<ExcelJS.Column>[] = [
   { header: 'Foto Pre-Loading', key: 'preloadPhotos', width: 10 },
   { header: 'Foto Armada', key: 'trapPhotos', width: 10 },
   { header: 'Total Foto', key: 'totalPhotos', width: 10 },
-  { header: 'Link Report PO', key: 'linkOrder', width: 18 },
-  { header: 'Link Report Armada', key: 'linkDispatch', width: 18 },
+  { header: 'Link Laporan PO', key: 'linkOrder', width: 18 },
+  { header: 'Link Laporan Armada', key: 'linkDispatch', width: 18 },
 ];
 const DATETIME_KEYS = ['groupingAt', 'qcAt', 'firstScanAt', 'lastScanAt', 'firstLoadedAt', 'lastLoadedAt', 'dispatchAt'];
 COLUMNS.forEach(c => { if (DATETIME_KEYS.includes(c.key as string)) c.style = { numFmt: 'yyyy-mm-dd hh:mm' }; });
@@ -86,7 +86,7 @@ const DARK_HEADER = (row: ExcelJS.Row) => {
 // Excel tidak punya timezone: simpan jam dinding WIB sebagai tanggal Excel
 const wibDate = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() + WIB_OFFSET_MS) : null);
 const ymdDate = (ymd: string) => (YMD.test(ymd) ? new Date(`${ymd}T00:00:00Z`) : ymd);
-const link = (url: string | null, empty: string) => (url ? { text: 'Buka report', hyperlink: url, tooltip: url } : empty);
+const link = (url: string | null, empty: string) => (url ? { text: 'Buka laporan', hyperlink: url, tooltip: url } : empty);
 
 export async function GET(request: Request) {
   const auth = await requireApiAuth('dashboard');
@@ -200,8 +200,8 @@ export async function GET(request: Request) {
           preloadMori: r.preload?.kainMori || '', beetle: r.preload ? r.preload.beetle : '',
           preloadPhotos: r.preloadPhotos.length,
           totalPhotos: r.monitoringPhotos.length + r.preloadPhotos.length + (d?.photos.length || 0),
-          linkOrder: link(oTok ? reportUrl(oTok, request.url) : null, 'Belum ada evidence'),
-          linkDispatch: link(dTok ? reportUrl(dTok, request.url) : null, d ? 'Belum ada evidence' : 'Armada belum dicatat'),
+          linkOrder: link(oTok ? reportUrl(oTok, request.url) : null, 'Belum ada foto bukti'),
+          linkDispatch: link(dTok ? reportUrl(dTok, request.url) : null, d ? 'Belum ada foto bukti' : 'Armada belum dicatat'),
         });
         for (const key of ['linkOrder', 'linkDispatch']) {
           const cell = row.getCell(key);
@@ -240,12 +240,12 @@ export async function GET(request: Request) {
     info.columns = [{ header: 'Parameter', key: 'k', width: 22 }, { header: 'Nilai', key: 'v', width: 40 }];
     info.getRow(1).font = { bold: true };
     [
-      ['Tanggal dari', from], ['Tanggal sampai', to], ['Warehouse', wh], ['Status', status === 'ALL' ? 'Semua' : STAGE_LABEL[status as Stage]],
+      ['Tanggal dari', from], ['Tanggal sampai', to], ['WH', wh === 'ALL' ? 'Semua' : wh], ['Status', status === 'ALL' ? 'Semua' : STAGE_LABEL[status as Stage]],
       ['Jumlah baris', total],
       ['Jumlah box (Outbound Report)', boxes.length],
       ['Diexport oleh', auth.user.full_name || auth.user.user_id],
       ['Waktu export', new Date().toLocaleString('id-ID', { timeZone: REPORT_TIMEZONE }) + ' WIB'],
-      ['Catatan', `Waktu dalam WIB. Link report dibuat otomatis untuk baris yang punya minimal ${MIN_EVIDENCE_PHOTOS} foto evidence.`],
+      ['Catatan', `Waktu dalam WIB. Link laporan dibuat otomatis untuk baris yang punya minimal ${MIN_EVIDENCE_PHOTOS} foto bukti. Sheet Outbound Report & Validation Order sengaja mengikuti format (bahasa) report HMS.`],
       ['Lokasi (Outbound Report)', `Urutan sumber: lokasi IB tersimpan saat scan, IB aktif, snapshot IB terakhir yang memuat SN, lalu default ${DEFAULT_OUT_LOCATION}.`],
       ['Aging Fumigation', 'Selisih hari tanggal kirim terhadap tanggal fumigasi.'],
       ['Validation Order', 'Qty order vs qty scan dalam CT (net scan / net standar SKU Master) per PO + RIT + LOT.'],

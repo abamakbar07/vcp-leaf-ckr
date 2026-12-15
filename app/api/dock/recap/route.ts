@@ -39,9 +39,9 @@ export async function POST(request: Request) {
       trip: a.trip_no,
       total_koli: a.total_koli !== null && a.total_koli !== undefined ? fmtKoli(a.total_koli) : 'belum diisi',
       status: DOCK_STATUS_LABEL[a.status],
-      tgl_plan: a.plan ? fmtDate(a.plan.plan_date) : 'belum terhubung',
+      tgl_plan: a.plan ? fmtDate(a.plan.plan_date) : 'belum terhubung ke rencana',
       selisih_plan: a.plan ? `(${planDiffLabel(a.planDayDiff)})` : '',
-      link_report: urlOf(a.id) || '(belum ada foto)',
+      link_report: urlOf(a.id) || '(belum ada foto bukti)',
     }).replace(/ +$/gm, '')).join('\n\n');
 
     const koliSum = (dir: 'LOADING' | 'UNLOADING') => {
@@ -52,7 +52,7 @@ export async function POST(request: Request) {
     };
 
     const tidakDatang = notArrived.length
-      ? notArrived.map(p => `- ${p.slot_time ? `${fmtEta(p.slot_time)} ` : ''}${p.vendor_name || '-'} · Kont ${p.container_no || '-'} · DN ${p.dn_no || '-'} · Trip ${p.trip_no}`).join('\n')
+      ? notArrived.map(p => `- ${p.slot_time ? `${fmtEta(p.slot_time)} ` : ''}${p.vendor_name || '-'} · Kontainer ${p.container_no || '-'} · DN ${p.dn_no || '-'} · Rit ke-${p.trip_no}`).join('\n')
       : '-';
 
     const message = renderWaMessage(WA_TEMPLATE_DOCK_DAILY, {

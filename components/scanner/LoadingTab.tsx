@@ -242,7 +242,7 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
             <GenerateReportButton
               target={{ scope: 'dispatch', wh_id: wh, arrival_date: date, arrival_time: rit }}
               refreshKey={dispatchTick}
-              label="📤 Generate Report Armada"
+              label="📤 Buat Laporan Armada"
               notify={(m, t) => notify(m, t, true)}
             />
           </div>

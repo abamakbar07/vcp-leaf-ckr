@@ -43,7 +43,7 @@ export default function ShareLinksSection({ notify }: { notify: (msg: string, ty
 
   const revoke = async (l: LinkRow) => {
     const what = l.scope === 'order' ? `PO ${l.po_number} (RIT ${fmtEta(l.arrival_time)})` : `${titleOf(l)} (${subOf(l)})`;
-    if (!confirm(`Cabut link report ${what}?\n\nLink yang sudah dibagikan di WhatsApp tidak bisa dibuka lagi. Generate berikutnya akan membuat link baru.`)) return;
+    if (!confirm(`Cabut tautan laporan ${what}?\n\nTautan yang sudah dibagikan di WhatsApp tidak bisa dibuka lagi. Pembuatan laporan berikutnya akan membuat tautan baru.`)) return;
     setBusyId(l.id);
     try {
       const res = await fetch(`/api/reports/share/${l.id}`, { method: 'DELETE' });
@@ -93,8 +93,8 @@ export default function ShareLinksSection({ notify }: { notify: (msg: string, ty
 
   return (
     <section className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 mb-4">
-      <h2 className="font-bold text-base text-gray-900 mb-1">Link Report Evidence Publik</h2>
-      <p className="text-xs text-gray-500 mb-3">Link yang dibagikan ke WhatsApp (bisa dibuka tanpa login). Cabut link kalau tersebar ke pihak yang tidak berhak.</p>
+      <h2 className="font-bold text-base text-gray-900 mb-1">Tautan Laporan Bukti Publik</h2>
+      <p className="text-xs text-gray-500 mb-3">Tautan yang dibagikan ke WhatsApp (bisa dibuka tanpa login). Cabut tautan kalau tersebar ke pihak yang tidak berhak.</p>
 
       <form className="flex flex-wrap gap-2 mb-3" onSubmit={e => { e.preventDefault(); load(q, showRevoked); }}>
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="Cari No. PO / ID armada / ID dock di database (maks 200 link terbaru)"

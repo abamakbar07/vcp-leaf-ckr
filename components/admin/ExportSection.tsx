@@ -66,25 +66,29 @@ export default function ExportSection({ orders, notify }: Props) {
       logs.sort((a, b) => String(b.scanned_at).localeCompare(String(a.scanned_at)));
       if (logs.length === 0) return notify('⚠️ Tidak ada data scan untuk di-export.', 'warning');
 
-      const dateOf = (po: string, r: string) => orders.find(o => o.po_number === po && o.arrival_time === r)?.arrival_date || '-';
-      const rows = logs.map((l, i) => ({
-        'No': i + 1,
-        'PO Number': l.po_number,
-        'Arrival Date': dateOf(l.po_number, l.arrival_time),
-        'Arrival Time (RIT)': l.arrival_time,
-        'Serial Number': l.serial_number,
-        'LOT Code': l.lot_code,
-        'PMRUN': l.pmi_run_no,
-        'CASE ID': l.case_number,
-        'Gross Weight (kg)': l.gross_weight_kg,
-        'Net Weight (kg)': l.net_weight_kg,
-        'Is Bypassed': l.is_bypassed ? 'YES' : 'NO',
-        'Status Loading': l.is_loaded ? 'LOADED' : 'PENDING',
-        'Scanned By': l.scanned_by || 'Operator',
-        'Scanned Timestamp': new Date(l.scanned_at).toLocaleString('id-ID'),
-      }));
-      await writeWorkbook([{ name: 'Scan Details', rows }], `Scan_Report_${selectedLabel}_${new Date().toISOString().split('T')[0]}.xlsx`);
-      notify(`✅ Report Excel (${rows.length} scan) berhasil di-download!`, 'success');
+      const orderOf = (po: string, r: string) => orders.find(o => o.po_number === po && o.arrival_time === r);
+      const rows = logs.map((l, i) => {
+        const o = orderOf(l.po_number, l.arrival_time);
+        return {
+          'No': i + 1,
+          'No. PO': l.po_number,
+          'WH': o ? o.wh_id || 'WH01' : '-',
+          'Tanggal Kirim': o?.arrival_date || '-',
+          'RIT (ETA)': l.arrival_time,
+          'Serial Number': l.serial_number,
+          'Kode LOT': l.lot_code,
+          'PMRUN': l.pmi_run_no,
+          'CASE ID': l.case_number,
+          'Berat Gross (kg)': l.gross_weight_kg,
+          'Berat Net (kg)': l.net_weight_kg,
+          'Bypass': l.is_bypassed ? 'YA' : 'TIDAK',
+          'Status Muat': l.is_loaded ? 'SUDAH MUAT' : 'BELUM MUAT',
+          'Scan Oleh': l.scanned_by || 'Operator',
+          'Waktu Scan': new Date(l.scanned_at).toLocaleString('id-ID'),
+        };
+      });
+      await writeWorkbook([{ name: 'Detail Scan', rows }], `Laporan_Scan_${selectedLabel}_${new Date().toISOString().split('T')[0]}.xlsx`);
+      notify(`✅ Laporan Excel (${rows.length} scan) berhasil diunduh!`, 'success');
     } catch (err: any) { notify(`❌ Error Export: ${err.message}`, 'error'); }
     finally { setBusyXls(false); }
   };
@@ -135,7 +139,7 @@ export default function ExportSection({ orders, notify }: Props) {
                 <label key={keyOf(o)} className={`flex flex-wrap items-center gap-3 min-h-11 px-3 py-1 border-b border-gray-100 cursor-pointer ${selected.has(keyOf(o)) ? 'bg-amber-50' : ''}`}>
                   <input type="checkbox" checked={selected.has(keyOf(o))} onChange={e => toggleOne(keyOf(o), e.target.checked)} className="w-5 h-5 accent-gray-900" />
                   <span className="font-extrabold tabular-nums">{o.po_number}</span>
-                  <span className="ml-auto text-xs text-gray-500">{o.arrival_date} · {o.arrival_time} · {o.blend_code || '-'}</span>
+                  <span className="ml-auto text-xs text-gray-500">{o.wh_id || 'WH01'} · {o.arrival_date} · {o.arrival_time} · {o.blend_code || '-'}</span>
                 </label>
               ))}
             </div>
@@ -146,7 +150,7 @@ export default function ExportSection({ orders, notify }: Props) {
         )}
 
         <button onClick={exportExcel} disabled={busyXls} className="mt-3 w-full min-h-11 rounded-lg bg-amber-600 text-white font-bold text-sm disabled:opacity-60">
-          {busyXls ? '⏳ Menyiapkan...' : '📥 Download Excel'}
+          {busyXls ? '⏳ Menyiapkan...' : '📥 Unduh Excel'}
         </button>
       </div>
 

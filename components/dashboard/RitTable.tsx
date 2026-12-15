@@ -41,8 +41,8 @@ export default function RitTable({ rits, activeRit, notify }: { rits: RitRow[]; 
       cell: ({ row: { original: r } }) => (r.dispatch ? <span className={r.dispatch.photos === 4 ? 'text-green-700 font-bold' : 'text-orange-700 font-bold'}>📷 {r.dispatch.photos}/4</span> : <span className="text-gray-300">—</span>),
     }),
     col.display({
-      id: 'report', header: 'Report Armada', meta: { className: 'min-w-[180px] whitespace-normal' },
-      cell: ({ row: { original: r } }) => (r.dispatch ? <GenerateReportButton target={{ scope: 'dispatch', dispatch_id: r.dispatch.id }} label="📤 Generate" notify={notify} /> : <span className="text-gray-300">—</span>),
+      id: 'report', header: 'Laporan Armada', meta: { className: 'min-w-[180px] whitespace-normal' },
+      cell: ({ row: { original: r } }) => (r.dispatch ? <GenerateReportButton target={{ scope: 'dispatch', dispatch_id: r.dispatch.id }} label="📤 Buat Laporan" notify={notify} /> : <span className="text-gray-300">—</span>),
     }),
   ], [notify]);
   const table = useDataTable({ data: rits, columns, getRowId: r => `${r.wh}${r.rit}` });
