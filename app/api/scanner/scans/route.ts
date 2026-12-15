@@ -1,5 +1,6 @@
 // GET    /api/scanner/scans?po=&rit=  log scan staging satu PO + RIT
-// POST   /api/scanner/scans { po, rit, scan, is_bypassed, fum } -> { sqlMissing }  simpan 1 scan (scanned_by dari sesi)
+// POST   /api/scanner/scans { po, rit, scan, is_bypassed, fum, hold?, confirmed? } -> { saved, usage, sqlMissing }  simpan 1 scan (scanned_by dari sesi)
+//        saved=false: SN sudah di-scan di PO lain (usage) atau hold=true; operator konfirmasi lalu kirim ulang dengan confirmed=true
 // DELETE /api/scanner/scans?id=       hapus 1 scan (dicatat di audit log)
 import { NextResponse } from 'next/server';
 import { logAuditEvent, requireApiAuth } from '@/lib/auth/session';

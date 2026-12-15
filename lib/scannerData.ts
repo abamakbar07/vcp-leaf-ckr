@@ -158,27 +158,35 @@ export async function insertScan(body: any, by: string) {
   const scan = scanFields(body?.scan);
   // Semua query baca jalan paralel (1 round trip DB, bukan 3 berurutan); urutan cek error tetap: PO -> LOT -> duplikat.
   // Lokasi IB box ini (untuk report Outbound HMS); kolom dari migration 20261216_scan_location.sql
-  const [, lot, dup, loc] = await Promise.all([
+  // usage = semua PO/RIT tempat SN ini sudah di-scan (dulu request terpisah /api/scanner/serial sebelum simpan).
+  const [, lot, usage, loc] = await Promise.all([
     orderExists(po, rit),
     db.from(T_ITEMS).select('lot_code').eq('po_number', po).eq('arrival_time', rit).eq('lot_code', scan.lot_code).limit(1),
-    db.from(T_SCAN).select('id').eq('po_number', po).eq('arrival_time', rit).eq('serial_number', scan.serial_number).limit(1),
+    db.from(T_SCAN).select('po_number, arrival_time').eq('serial_number', scan.serial_number).limit(50),
     ibLocationOf(scan.serial_number),
   ]);
   if (lot.error) throw lot.error;
-  if (dup.error) throw dup.error;
+  if (usage.error) throw usage.error;
   if (!(lot.data || []).length) throw new ScannerError(`LOT ${scan.lot_code} tidak ada dalam PO ${po}.`, 409);
-  if ((dup.data || []).length) throw new ScannerError('DUPLICATE SN! Barcode sudah di-scan pada PO/RIT ini.', 409);
+  const used = (usage.data || []) as { po_number: string; arrival_time: string }[];
+  if (used.some(u => u.po_number === po && u.arrival_time === rit)) throw new ScannerError('DUPLICATE SN! Barcode sudah di-scan pada PO/RIT ini.', 409);
 
-  const base = { po_number: po, arrival_time: rit, ...scan, is_bypassed: body?.is_bypassed === true, scanned_by: by };
+  // Perlu konfirmasi operator dulu (tidak disimpan): SN sudah di-scan di PO lain, atau klien minta tahan (fumigasi > batas).
+  // Setelah operator setuju, klien kirim ulang dengan confirmed: true.
+  if (body?.confirmed !== true && (used.length > 0 || body?.hold === true)) {
+    return { saved: false as const, usage: used, sqlMissing: false };
+  }
+
+  const base = { po_number: po, arrival_time: rit, ...scan, is_bypassed: body?.is_bypassed === true || used.length > 0, scanned_by: by };
   const fum = fumFields(body?.fum);
   if (loc) {
     const { error } = await db.from(T_SCAN).insert([{ ...base, ...fum, ...loc }]);
-    if (!error) return { sqlMissing: false };
+    if (!error) return { saved: true as const, usage: used, sqlMissing: false };
     if (!LOC_COLS_RE.test(error.message) && !FUM_COLS_RE.test(error.message)) throw error;
   }
   const { error, sqlMissing } = await insertWithFum(T_SCAN, base, fum);
   if (error) throw error;
-  return { sqlMissing };
+  return { saved: true as const, usage: used, sqlMissing };
 }
 
 const LOC_COLS_RE = /location_id|zone_id|zone_group/;

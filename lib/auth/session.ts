@@ -59,7 +59,25 @@ export async function createUserSession(userUuid: string) {
   });
 }
 
+// ---- Cache sesi singkat (per instance server) ----
+// Tiap request API butuh 2 query (sesi + user). Scanner mengirim beberapa request per scan, jadi hasilnya disimpan
+// sebentar. Logout / revoke di instance yang sama langsung menghapus cache; di instance lain paling lama SESSION_CACHE_MS.
+const SESSION_CACHE_MS = 30_000;
+const SESSION_CACHE_MAX = 500;
+const sessionCache = new Map<string, { user: AuthenticatedUser; expiresAt: number; cachedAt: number }>();
+
+function dropCachedSessions(match: (user: AuthenticatedUser, tokenHash: string) => boolean) {
+  for (const [k, v] of sessionCache) if (match(v.user, k)) sessionCache.delete(k);
+}
+
+/** Hapus cache sesi (dipanggil setelah data user berubah: role, nonaktif, ganti PIN) */
+export function invalidateSessionCache(userUuid?: string) {
+  if (!userUuid) sessionCache.clear();
+  else dropCachedSessions((u) => u.id === userUuid);
+}
+
 export async function revokeAllUserSessions(userUuid: string) {
+  invalidateSessionCache(userUuid);
   await supabaseAdmin
     .from('user_sessions')
     .update({ revoked_at: new Date().toISOString() })
@@ -73,6 +91,7 @@ export async function destroyCurrentSession() {
 
   if (rawToken) {
     const tokenHash = hashSessionToken(rawToken);
+    sessionCache.delete(tokenHash);
     await supabaseAdmin
       .from('user_sessions')
       .update({ revoked_at: new Date().toISOString() })
@@ -88,6 +107,10 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
   if (!rawToken) return null;
 
   const tokenHash = hashSessionToken(rawToken);
+  const now = Date.now();
+  const hit = sessionCache.get(tokenHash);
+  if (hit && now - hit.cachedAt < SESSION_CACHE_MS && hit.expiresAt > now) return hit.user;
+  if (hit) sessionCache.delete(tokenHash);
 
   const { data: session } = await supabaseAdmin
     .from('user_sessions')
@@ -109,6 +132,11 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
     return null;
   }
 
+  if (sessionCache.size >= SESSION_CACHE_MAX) {
+    for (const [k, v] of sessionCache) if (now - v.cachedAt >= SESSION_CACHE_MS) sessionCache.delete(k);
+    if (sessionCache.size >= SESSION_CACHE_MAX) sessionCache.clear();
+  }
+  sessionCache.set(tokenHash, { user: user as AuthenticatedUser, expiresAt: new Date(session.expires_at).getTime(), cachedAt: now });
   return user as AuthenticatedUser;
 }
 

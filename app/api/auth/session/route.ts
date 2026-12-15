@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createUserSession, getCurrentUser, logAuditEvent, revokeAllUserSessions } from '@/lib/auth/session';
+import { createUserSession, getCurrentUser, logAuditEvent, revokeAllUserSessions, invalidateSessionCache } from '@/lib/auth/session';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { hashPin, isValidPinFormat, isWeakPin, verifyPinHash } from '@/lib/auth/crypto';
 
@@ -87,6 +87,7 @@ export async function PATCH(request: Request) {
       .from('app_users')
       .update({ full_name: fullName })
       .eq('id', user.id);
+    invalidateSessionCache(user.id);
 
     await logAuditEvent({
       actorUserId: user.user_id,

@@ -2,7 +2,7 @@
 // DELETE /api/admin/users/:id  hapus permanen (sesi ikut terhapus lewat ON DELETE CASCADE)
 // Khusus Administrator; aturan per target ada di canManageTargetUser (lib/auth/rbac.ts).
 import { NextResponse } from 'next/server';
-import { requireApiAuth, logAuditEvent, revokeAllUserSessions } from '@/lib/auth/session';
+import { requireApiAuth, logAuditEvent, revokeAllUserSessions, invalidateSessionCache } from '@/lib/auth/session';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { generateSecurePin, hashPin } from '@/lib/auth/crypto';
 import { ALL_ROLES, canManageTargetUser, UserRole } from '@/lib/auth/rbac';
@@ -143,6 +143,7 @@ export async function PATCH(request: Request, context: RouteCtx) {
 
   const { error } = await supabaseAdmin.from('app_users').update(updates).eq('id', target.id);
   if (error) return NextResponse.json({ error: 'Update failed.' }, { status: 500 });
+  invalidateSessionCache(target.id);
 
   // Cabut sesi segera jika dinonaktifkan atau role berubah
   if (updates.is_active === false || updates.role) {
@@ -180,6 +181,7 @@ export async function DELETE(_request: Request, context: RouteCtx) {
 
   // FK lain ke app_users: user_sessions CASCADE, dock & report link SET NULL; data operasional menyimpan nama sebagai teks
   const { error } = await supabaseAdmin.from('app_users').delete().eq('id', target.id);
+  invalidateSessionCache(target.id);
   if (error) {
     // 23503 = masih direferensikan tabel lain tanpa ON DELETE: arahkan ke nonaktifkan saja
     if (error.code === '23503') {

@@ -69,7 +69,7 @@ export default function ScannerApp() {
   const [poStatus, setPoStatus] = useState<PoStatus | null>(null);
   const [statusConfirm, setStatusConfirm] = useState<{ field: 'grouping' | 'qc'; next: boolean } | null>(null);
   const [statusBusy, setStatusBusy] = useState(false);
-  const [pendingScan, setPendingScan] = useState<{ parsed: ValidBarcode; po: string; rit: string; title?: string; message: string; isBypassed: boolean; fum: FumCheck | null } | null>(null);
+  const [pendingScan, setPendingScan] = useState<{ parsed: ValidBarcode; po: string; rit: string; title?: string; message: string; fum: FumCheck | null } | null>(null);
   const queueRef = useRef<Promise<void>>(Promise.resolve());
 
   // --- FEEDBACK: suara + getar + flash + toast ---
@@ -130,13 +130,18 @@ export default function ScannerApp() {
   };
 
   // --- LOAD DETAIL PO (parameter eksplisit supaya tidak bergantung state yang belum ter-update) ---
-  const loadPODetails = useCallback(async (po: string, rit: string, whHint?: string) => {
+  // PO + RIT aktif, dibaca refresh latar belakang setelah scan
+  const poKeyRef = useRef('');
+  useEffect(() => { poKeyRef.current = activePO && activeRit ? `${activePO}|${activeRit}` : ''; }, [activePO, activeRit]);
+  const loadPODetails = useCallback(async (po: string, rit: string, whHint?: string, background = false) => {
     if (!po || !rit) { applyItems([]); setPoStatus(null); return; }
     try {
       // Item PO, hasil scan per LOT dan status Grouping/QC dalam 1 panggilan (status null kalau tabelnya belum ada)
       const hdr = allOrders.find(o => o.po_number === po && ritOf(o) === rit);
       const q = new URLSearchParams({ po, rit, wh: hdr ? whOf(hdr) : (whHint || 'WH01') });
       const { items, logs, status: st } = await api<{ items: any[]; logs: { lot_code: string; net_weight_kg: number }[]; status: PoStatus | null }>(`/api/scanner/po?${q}`);
+      // Refresh latar belakang setelah scan: abaikan kalau operator sudah pindah PO / RIT
+      if (background && poKeyRef.current !== `${po}|${rit}`) return;
 
       const processed = (items || []).map((item: any) => {
         const totalWeight = (logs || [])
@@ -157,9 +162,21 @@ export default function ScannerApp() {
 
       setPoStatus(st || null);
     } catch (err: any) {
-      notify(`Gagal Load PO Detail: ${err.message}`, 'error');
+      if (!background) notify(`Gagal Load PO Detail: ${err.message}`, 'error');
+      else console.error('Refresh PO:', err);
     }
   }, [allOrders, applyItems, notify]);
+
+  // Antrean refresh PO latar belakang: maksimal 1 berjalan + 1 menunggu
+  const refreshRef = useRef<{ running: boolean; again: boolean }>({ running: false, again: false });
+  const refreshPOInBackground = useCallback(async (po: string, rit: string) => {
+    const r = refreshRef.current;
+    if (r.running) { r.again = true; return; }
+    r.running = true;
+    try {
+      do { r.again = false; await loadPODetails(po, rit, undefined, true); } while (r.again);
+    } finally { r.running = false; }
+  }, [loadPODetails]);
 
   // --- HANDLER DROPDOWN (reset berjenjang, tabel LOT ikut dikosongkan) ---
   const resetPO = () => { setActivePO(''); applyItems([]); setPoStatus(null); ibKeyRef.current = ''; };
@@ -207,14 +224,16 @@ export default function ScannerApp() {
   };
 
   // --- SIMPAN SCAN ---
-  const executeSaveScan = useCallback(async (parsed: ValidBarcode, po: string, rit: string, isBypassed: boolean, fum: FumCheck | null) => {
+  // 1 request per scan: server cek PO/LOT/duplikat + SN di PO lain lalu simpan. Kalau perlu konfirmasi operator
+  // (SN sudah di-scan di PO lain / fumigasi > batas), server TIDAK menyimpan dan mengembalikan saved=false.
+  const executeSaveScan = useCallback(async (parsed: ValidBarcode, po: string, rit: string, fum: FumCheck | null, confirmed: boolean) => {
+    const expired = fum?.status === 'EXPIRED';
+    let res: { saved: boolean; usage: { po_number: string; arrival_time: string }[]; sqlMissing: boolean };
     try {
-      // Server cek ulang PO/LOT/duplikat SN; scanned_by = user yang login.
-      // sqlMissing: kolom fumigasi belum ada (SQL belum dijalankan), scan tetap tersimpan tanpa catatan fumigasi
-      const { sqlMissing } = await api<{ sqlMissing: boolean }>('/api/scanner/scans', {
+      res = await api('/api/scanner/scans', {
         method: 'POST',
         json: {
-          po, rit, is_bypassed: isBypassed,
+          po, rit, confirmed, hold: expired,
           scan: {
             serial_number: parsed.serialNumber, lot_code: parsed.lotCode, pmi_run_no: parsed.pmiRunNo, case_number: parsed.caseNo,
             gross_weight_kg: parsed.grossWeight, net_weight_kg: parsed.netWeight, moisture: parsed.moisture, grade_code: parsed.gradeCode,
@@ -222,16 +241,35 @@ export default function ScannerApp() {
           fum: { fumigation_date: fum?.fumDate ?? null, aging_days: fum?.ageDays ?? null, fum_status: fum?.status ?? null },
         },
       });
-
-      if (sqlMissing) notify(`⚠️ [${parsed.lotCode}] tersimpan, tapi kolom fumigasi belum ada di database (jalankan SQL inventory).`, 'warning');
-      else if (fum?.status === 'EXPIRED') notify(`⚠️ [${parsed.lotCode}] tersimpan: fumigasi > ${fumLimitRef.current} hari (${fum.ageDays} hr)`, 'warning');
-      else if (fum?.status === 'UNKNOWN' || fum?.status === 'NOT_IN_IB') notify(`⚠️ [${parsed.lotCode}] OK, tapi ${fum.message}`, 'warning');
-      else notify(`✅ [${parsed.lotCode}] SN OK!`, 'success');
-      await loadPODetails(po, rit);
     } catch (err: any) {
-      notify(`❌ DB Save Error: ${err.message}`, 'error');
+      return notify(`❌ ${err.message}`, 'error');
     }
-  }, [loadPODetails, notify]);
+
+    if (!res.saved) {
+      const reasons: string[] = [];
+      const other = res.usage[0];
+      if (other) reasons.push(`SN [${parsed.serialNumber}] SUDAH DI-SCAN di PO [${other.po_number}] Jam [${other.arrival_time}].`);
+      if (expired) reasons.push(`FUMIGASI MELEBIHI BATAS ${fumLimitRef.current} HARI\n${fum!.message}`);
+      notify(expired ? '⚠️ Fumigasi melebihi batas!' : '⚠️ SN sudah pernah di-scan di PO lain', 'warning');
+      setPendingScan({
+        parsed, po, rit, fum,
+        title: expired ? `⚠️ FUMIGASI > ${fumLimitRef.current} HARI` : undefined,
+        message: `${reasons.join('\n\n')}\n\nTetap masukkan?`,
+      });
+      return;
+    }
+
+    // Tampilan langsung diperbarui dari scan ini; total sebenarnya disegarkan di latar belakang (tidak menahan scan berikutnya)
+    const std = skuRef.current.get(parsed.lotCode) || 200.0;
+    applyItems(poItemsRef.current.map(i => i.lot_code === parsed.lotCode
+      ? { ...i, scanned_ct: parseFloat(((i.scanned_ct || 0) + parsed.netWeight / std).toFixed(2)) } : i));
+
+    if (res.sqlMissing) notify(`⚠️ [${parsed.lotCode}] tersimpan, tapi kolom fumigasi belum ada di database (jalankan SQL inventory).`, 'warning');
+    else if (expired) notify(`⚠️ [${parsed.lotCode}] tersimpan: fumigasi > ${fumLimitRef.current} hari (${fum!.ageDays} hr)`, 'warning');
+    else if (fum?.status === 'UNKNOWN' || fum?.status === 'NOT_IN_IB') notify(`⚠️ [${parsed.lotCode}] OK, tapi ${fum.message}`, 'warning');
+    else notify(`✅ [${parsed.lotCode}] SN OK!`, 'success');
+    refreshPOInBackground(po, rit);
+  }, [applyItems, notify, refreshPOInBackground]);
 
   // --- PROSES SCAN (urutan validasi sama dengan versi statis) ---
   const processScan = useCallback(async (raw: string, po: string, rit: string) => {
@@ -252,44 +290,16 @@ export default function ScannerApp() {
       return notify(`❌ OVER PICKING! LOT [${parsed.lotCode}] sudah FULFILLED!`, 'error');
     }
 
-    const reasons: string[] = [];
-    let isBypassed = false;
-    try {
-      const { usage: existing } = await api<{ usage: { po_number: string; arrival_time: string }[] }>(
-        `/api/scanner/serial?${new URLSearchParams({ sn: parsed.serialNumber })}`);
-
-      if (existing && existing.length > 0) {
-        if (existing.find(s => s.po_number === po && s.arrival_time === rit)) {
-          return notify('❌ DUPLICATE SN! Barcode SUDAH DI-SCAN pada PO/RIT ini!', 'error');
-        }
-        // SN ada di PO lain -> hanya peringatan, operator boleh bypass
-        reasons.push(`SN [${parsed.serialNumber}] SUDAH DI-SCAN di PO [${existing[0].po_number}] Jam [${existing[0].arrival_time}].`);
-        isBypassed = true;
-      }
-    } catch (err: any) {
-      return notify(`❌ DB Error: ${err.message}`, 'error');
-    }
-
-    // Aturan fumigasi: umur fumigasi sampai tanggal pengiriman (arrival_date PO) tidak boleh melebihi batas
+    // Aturan fumigasi: umur fumigasi sampai tanggal pengiriman (arrival_date PO) tidak boleh melebihi batas.
+    // IB per LOT PO ini sudah di-cache saat PO dibuka, jadi biasanya tanpa request.
     let fum: FumCheck | null = null;
     if (ibRef.current.meta) {
       try { await ibRef.current.ensureLots([parsed.lotCode]); } catch (e) { console.error('ensure IB:', e); }
       const order = allOrders.find(o => o.po_number === po && ritOf(o) === rit);
       if (order?.arrival_date) fum = checkFumigation(ibRef.current.lookup(parsed.serialNumber), order.arrival_date, fumLimitRef.current);
     }
-    if (fum?.status === 'EXPIRED') reasons.push(`FUMIGASI MELEBIHI BATAS ${fumLimitRef.current} HARI\n${fum.message}`);
 
-    if (reasons.length > 0) {
-      notify(fum?.status === 'EXPIRED' ? '⚠️ Fumigasi melebihi batas!' : '⚠️ SN sudah pernah di-scan di PO lain', 'warning');
-      setPendingScan({
-        parsed, po, rit, isBypassed, fum,
-        title: fum?.status === 'EXPIRED' ? `⚠️ FUMIGASI > ${fumLimitRef.current} HARI` : undefined,
-        message: `${reasons.join('\n\n')}\n\nTetap masukkan?`,
-      });
-      return;
-    }
-
-    await executeSaveScan(parsed, po, rit, false, fum);
+    await executeSaveScan(parsed, po, rit, fum, false);
   }, [allOrders, executeSaveScan, notify]);
 
   // Baca nilai langsung dari input (bukan state) + antrekan scan supaya tidak balapan
@@ -307,9 +317,9 @@ export default function ScannerApp() {
 
   const confirmBypass = useCallback(async () => {
     if (!pendingScan) return;
-    const { parsed, po, rit, isBypassed, fum } = pendingScan;
+    const { parsed, po, rit, fum } = pendingScan;
     setPendingScan(null);
-    await executeSaveScan(parsed, po, rit, isBypassed, fum);
+    await executeSaveScan(parsed, po, rit, fum, true);
     inputRef.current?.focus();
   }, [pendingScan, executeSaveScan]);
 
