@@ -8,14 +8,18 @@ import { DN_MAX_BYTES, dnFromFileName, isValidDn, normEta, type DnLinkGroup } fr
 /** Cache DN -> tanggal email asal PDF yang sudah ada di server (per sesi halaman) */
 export type ServerDnCache = Map<string, string | null>;
 
-export interface PdfUploadResult { uploaded: number; skipped: number; failed: number }
+export interface PdfUploadResult { uploaded: number; skipped: number; failed: number; failedDns: string[] }
+
+/** Status per PDF DN selama upload (untuk progress di UI) */
+export type DnUploadState = 'uploading' | 'uploaded' | 'skipped' | 'failed';
+export type DnProgress = (ev: { dn: string; state: DnUploadState; index: number; total: number; error?: string }) => void;
 
 /**
  * Upload lampiran PDF DN satu email. PDF yang sudah ada di server dilewati, kecuali email ini lebih baru
  * (DN dikirim ulang / direvisi) sehingga menimpa file lama.
  */
-export async function uploadEmailPdfs(email: StoredEmail, pdfs: MsgPdf[], cache: ServerDnCache): Promise<PdfUploadResult> {
-  const res: PdfUploadResult = { uploaded: 0, skipped: 0, failed: 0 };
+export async function uploadEmailPdfs(email: StoredEmail, pdfs: MsgPdf[], cache: ServerDnCache, onProgress?: DnProgress): Promise<PdfUploadResult> {
+  const res: PdfUploadResult = { uploaded: 0, skipped: 0, failed: 0, failedDns: [] };
   const items = pdfs
     .map(p => ({ ...p, dn: dnFromFileName(p.name) }))
     .filter(p => isValidDn(p.dn) && p.bytes.length > 0 && p.bytes.length <= DN_MAX_BYTES);
@@ -28,9 +32,14 @@ export async function uploadEmailPdfs(email: StoredEmail, pdfs: MsgPdf[], cache:
     dns.forEach(d => cache.set(d.dn, d.sent));
   }
 
-  for (const p of items) {
+  for (let i = 0; i < items.length; i++) {
+    const p = items[i];
+    const ev = { dn: p.dn, index: i + 1, total: items.length };
     const stored = cache.get(p.dn);
-    if (stored !== undefined && (!stored || new Date(stored).getTime() >= new Date(email.sent).getTime())) { res.skipped++; continue; }
+    if (stored !== undefined && (!stored || new Date(stored).getTime() >= new Date(email.sent).getTime())) {
+      res.skipped++; onProgress?.({ ...ev, state: 'skipped' }); continue;
+    }
+    onProgress?.({ ...ev, state: 'uploading' });
     try {
       const { signedUrl } = await api<{ signedUrl: string }>('/api/tools/order-dn/upload-url', {
         method: 'POST', json: { dn: p.dn, size_bytes: p.bytes.length },
@@ -46,9 +55,11 @@ export async function uploadEmailPdfs(email: StoredEmail, pdfs: MsgPdf[], cache:
       });
       cache.set(p.dn, email.sent);
       res.uploaded++;
+      onProgress?.({ ...ev, state: 'uploaded' });
     } catch (err) {
       console.error('Upload PDF DN', p.name, err);
-      res.failed++;
+      res.failed++; res.failedDns.push(p.dn);
+      onProgress?.({ ...ev, state: 'failed', error: err instanceof Error ? err.message : String(err) });
     }
   }
   return res;
