@@ -151,7 +151,7 @@ export default function ScannerApp() {
       const ibKey = `${po}|${rit}`;
       if (ibKeyRef.current !== ibKey) {
         ibKeyRef.current = ibKey;
-        try { await ibRef.current.ensureLots(processed.map(i => i.lot_code), false); setIbTick(t => t + 1); }
+        try { await ibRef.current.ensureLots(processed.map(i => i.lot_code)); setIbTick(t => t + 1); }
         catch (e) { console.error('Load IB:', e); ibKeyRef.current = ''; }
       }
 
@@ -273,7 +273,7 @@ export default function ScannerApp() {
     // Aturan fumigasi: umur fumigasi sampai tanggal pengiriman (arrival_date PO) tidak boleh melebihi batas
     let fum: FumCheck | null = null;
     if (ibRef.current.meta) {
-      try { await ibRef.current.ensureLots([parsed.lotCode], false); } catch (e) { console.error('ensure IB:', e); }
+      try { await ibRef.current.ensureLots([parsed.lotCode]); } catch (e) { console.error('ensure IB:', e); }
       const order = allOrders.find(o => o.po_number === po && ritOf(o) === rit);
       if (order?.arrival_date) fum = checkFumigation(ibRef.current.lookup(parsed.serialNumber), order.arrival_date, fumLimitRef.current);
     }
