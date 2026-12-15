@@ -9,6 +9,7 @@ import PoTable from '@/components/dashboard/PoTable';
 import LotTable from '@/components/dashboard/LotTable';
 import RitTable from '@/components/dashboard/RitTable';
 import ShipmentExportPanel from '@/components/dashboard/ShipmentExportPanel';
+import MonitoringReportPanel from '@/components/dashboard/MonitoringReportPanel';
 import { Section, StatCard, TableFallback, pctOf } from '@/components/dashboard/StatCard';
 import { buildAlerts, summarizeOutbound, type DashboardData } from '@/lib/dashboardData';
 import { exportDashboardExcel } from '@/lib/dashboardExport';
@@ -105,6 +106,9 @@ export default function OutboundSection({ data, date, wh, whs, skuMap, notify }:
       >
         <Suspense fallback={<TableFallback />}><PoTable rows={rows} notify={notify} /></Suspense>
       </Section>
+
+      {/* REPORT MONITORING TERPADU + ZIP FOTO (tanggal / WH / RIT dashboard) */}
+      <MonitoringReportPanel date={date} wh={wh} rit={rit} notify={notify} />
 
       {/* EXPORT REKAP PENGIRIMAN (rentang tanggal) */}
       <ShipmentExportPanel defaultDate={date} whs={whs} defaultWh={wh} notify={notify} />
