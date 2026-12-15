@@ -22,7 +22,7 @@ const SECTIONS = [
   { id: 'sku-master', label: 'SKU Master' },
   { id: 'import-order', label: 'Import Order' },
   { id: 'export-scan', label: 'Export Scan Log' },
-  { id: 'share-links', label: 'Link Report' },
+  { id: 'share-links', label: 'Tautan Laporan' },
   { id: 'master-orders', label: 'Master Order' },
 ] as const;
 

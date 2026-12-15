@@ -65,9 +65,9 @@ function buildTimeline(rows: ShipmentRow[], dispatch: DispatchInfo | null): Time
     { key: 'qc', label: 'QC', done: n > 0 && all(r => r.qcDone), at: latest(rows.map(r => r.qcAt)), detail: multi(count(r => r.qcDone)) },
     {
       key: 'scan', label: 'Scan monitoring', done: n > 0 && all(r => r.stage === 'READY' || r.stage === 'LOADED'),
-      at: earliest(rows.map(r => r.firstScanAt)), detail: `${p.boxes} box · ${p.scanned} / ${p.target} CT`,
+      at: earliest(rows.map(r => r.firstScanAt)), detail: `${p.boxes} boks · ${p.scanned} / ${p.target} CT`,
     },
-    { key: 'evidence', label: 'Foto evidence staging', done: monPhotos.length > 0, at: earliest(monPhotos.map(x => x.takenAt)), detail: `${monPhotos.length} foto` },
+    { key: 'evidence', label: 'Foto bukti staging', done: monPhotos.length > 0, at: earliest(monPhotos.map(x => x.takenAt)), detail: `${monPhotos.length} foto` },
     {
       key: 'preload', label: 'Monitoring kain mori sebelum muat', done: n > 0 && preDone === n,
       at: latest(rows.map(r => r.preload?.at || null)),
@@ -75,10 +75,10 @@ function buildTimeline(rows: ShipmentRow[], dispatch: DispatchInfo | null): Time
         preChecked ? `temuan beetle ${beetle}` : 'Belum dicek'].filter(Boolean).join(' · '),
     },
     { key: 'trap_before', label: 'Foto trap armada (sebelum muat)', done: before.length > 0, at: earliest(before.map(x => x.takenAt)), detail: dispatch ? `${before.length}/2 foto${plus(contBefore)}` : 'Armada belum dicatat' },
-    { key: 'load_start', label: 'Mulai muat ke truk', done: p.loadedBoxes > 0, at: earliest(rows.map(r => r.firstLoadedAt)), detail: `${p.loadedBoxes} / ${p.boxes} box` },
+    { key: 'load_start', label: 'Mulai muat ke truk', done: p.loadedBoxes > 0, at: earliest(rows.map(r => r.firstLoadedAt)), detail: `${p.loadedBoxes} / ${p.boxes} boks` },
     { key: 'load_done', label: 'Selesai muat', done: allLoaded, at: allLoaded ? latest(rows.map(r => r.lastLoadedAt)) : null, detail: `${p.loaded} / ${p.target} CT` },
     { key: 'trap_after', label: 'Foto trap armada (setelah muat)', done: after.length > 0, at: latest(after.map(x => x.takenAt)), detail: dispatch ? `${after.length}/2 foto${plus(contAfter)}` : undefined },
-    ...(docs.length > 0 ? [{ key: 'documents', label: 'Surat jalan & evidence lain', done: true, at: latest(docs.map(x => x.takenAt)), detail: `${docs.length} foto` }] : []),
+    ...(docs.length > 0 ? [{ key: 'documents', label: 'Surat jalan & bukti lain', done: true, at: latest(docs.map(x => x.takenAt)), detail: `${docs.length} foto` }] : []),
   ];
 }
 

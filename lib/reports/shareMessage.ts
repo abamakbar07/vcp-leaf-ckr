@@ -14,7 +14,7 @@ export function dockWaVars(r: DockReport, url: string): WaVars {
     chamber: r.chamber || 'CHAMBER -',
     dock: r.dock,
     tanggal: fmtDate(r.date),
-    tgl_plan: r.planDate ? fmtDate(r.planDate) : 'belum terhubung',
+    tgl_plan: r.planDate ? fmtDate(r.planDate) : 'belum terhubung ke rencana',
     selisih_plan: r.planDate ? `(${r.planDiffLabel})` : '',
     no_antrian: r.queueNo,
     vendor: r.vendor,

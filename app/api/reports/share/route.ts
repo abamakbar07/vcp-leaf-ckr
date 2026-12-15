@@ -10,7 +10,7 @@ import { serverError } from '@/lib/apiError';
 // Report dock dibuat Security (tanpa akses dashboard) -> cek modul 'dock'; scope lain tetap 'dashboard'
 const moduleFor = (scope: unknown) => (scope === 'dock' ? 'dock' : 'dashboard') as 'dock' | 'dashboard';
 
-const notEligibleMsg = `Belum bisa generate report: upload minimal ${MIN_EVIDENCE_PHOTOS} foto evidence dulu.`;
+const notEligibleMsg = `Belum bisa membuat laporan: unggah minimal ${MIN_EVIDENCE_PHOTOS} foto bukti dulu.`;
 
 // GET: status tombol "Generate Report" (aktif / tidak + link yang sudah ada). Semua role yang login.
 export async function GET(request: Request) {

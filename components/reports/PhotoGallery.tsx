@@ -47,7 +47,7 @@ export default function PhotoGallery({ groups }: { groups: GalleryGroup[] }) {
   };
 
   if (flat.length === 0) {
-    return <p className="text-sm text-gray-500 bg-gray-50 border border-dashed border-gray-300 rounded-lg p-4 text-center">Belum ada foto evidence.</p>;
+    return <p className="text-sm text-gray-500 bg-gray-50 border border-dashed border-gray-300 rounded-lg p-4 text-center">Belum ada foto bukti.</p>;
   }
 
   const cur = idx === null ? null : flat[idx];

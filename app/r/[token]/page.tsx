@@ -34,26 +34,27 @@ const getReport = cache(async (token: string) => {
 
 const titleOf = (r: EvidenceReport | DockReport) =>
   r.kind === 'dock'
-    ? `Evidence ${r.activity === 'BONGKAR' ? 'Bongkar' : 'Muat'} ${r.vehicle} · ${[r.chamber, r.dock && `Dock ${r.dock}`].filter(Boolean).join(' ') || r.queueNo}`
+    ? `Bukti ${r.activity === 'BONGKAR' ? 'Bongkar' : 'Muat'} ${r.vehicle} · ${[r.chamber, r.dock && `Dock ${r.dock}`].filter(Boolean).join(' ') || r.queueNo}`
     : r.kind === 'order'
-    ? `Evidence PO ${r.po} · ETA ${fmtEta(r.eta)}`
-    : `Evidence Armada ${[r.wh, fmtDate(r.date), `ETA ${fmtEta(r.eta)}`].filter(Boolean).join(' · ')}`;
+    ? `Bukti PO ${r.po}${r.wh ? ` · ${r.wh}` : ''} · ETA ${fmtEta(r.eta)}`
+    : `Bukti Armada ${[r.wh, fmtDate(r.date), `ETA ${fmtEta(r.eta)}`].filter(Boolean).join(' · ')}`;
 
 export async function generateMetadata({ params }: PageProps<'/r/[token]'>): Promise<Metadata> {
   const { token } = await params;
   const robots = { index: false, follow: false };
   const data = await getReport(token);
-  if (!data) return { title: 'Link report tidak tersedia', robots };
+  if (!data) return { title: 'Tautan laporan tidak tersedia', robots };
 
   const r = data.report;
   const title = titleOf(r);
   const description = [
     `Status: ${r.stageLabel}`,
+    r.kind !== 'dock' && r.wh && `WH ${r.wh}`,
     r.date && `Tgl ${fmtDate(r.date)}`,
     r.vehicle && `Armada ${r.vehicle}`,
-    r.kind === 'dock' && r.vendor && `Vendor ${r.vendor}`,
-    `${r.photoCount} foto evidence`,
-    r.lastUpdated && `Update ${fmtDateTime(r.lastUpdated)}`,
+    r.kind === 'dock' && r.vendor && `Pemasok ${r.vendor}`,
+    `${r.photoCount} foto bukti`,
+    r.lastUpdated && `Diperbarui ${fmtDateTime(r.lastUpdated)}`,
   ].filter(Boolean).join(' · ');
   const image = r.photos[0]?.url || '/assa-logo.jpg';
 
@@ -96,7 +97,7 @@ async function ReportContent({ token }: { token: string }) {
         {r.kind === 'dispatch' && <PoList r={r} />}
         {r.kind === 'order' && <div className="mt-3 pt-3 border-t border-gray-100"><PreloadLine p={r.preload} /></div>}
       </Section>
-      <Section id="timeline" title="Timeline">
+      <Section id="timeline" title="Riwayat Proses">
         <ol className="relative border-l-2 border-gray-200 ml-2">
           {r.timeline.map(t => (
             <li key={t.key} className="ml-4 pb-3 last:pb-0">
@@ -110,7 +111,7 @@ async function ReportContent({ token }: { token: string }) {
           ))}
         </ol>
       </Section>
-      <Section id="foto" title={`Foto Evidence (${r.photoCount})`}>
+      <Section id="foto" title={`Foto Bukti (${r.photoCount})`}>
         <PhotoGallery groups={galleryGroups(r)} />
       </Section>
       <footer className="text-center text-[11px] text-gray-400 py-4">
@@ -122,16 +123,16 @@ async function ReportContent({ token }: { token: string }) {
 
 function Header({ r }: { r: EvidenceReport }) {
   const rows: [string, string][] = r.kind === 'order'
-    ? [['No. PO', r.po], ['Tanggal', fmtDate(r.date)], ['ETA', fmtEta(r.eta)], ['Rit', r.ritLabel || fmtEta(r.eta)], ['Armada', r.vehicle || '-'], ...(r.container ? [['Container', r.container] as [string, string]] : []), ['Tujuan', [r.wh, r.blend].filter(Boolean).join(' · ') || '-']]
-    : [['Armada', r.vehicle || '-'], ...(r.container ? [['Container', r.container] as [string, string]] : []), ['Rit', r.ritLabel || fmtEta(r.eta)], ['Jumlah PO', String(r.orders.length)]];
-  // Report armada: WHID, tanggal & ETA jadi sorotan utama (bukan nomor mobil)
-  const highlight: [string, string][] = [['WHID', r.wh || '-'], ['Tanggal', fmtDate(r.date)], ['ETA', fmtEta(r.eta)]];
+    ? [['No. PO', r.po], ['WH', r.wh || '-'], ['Tanggal', fmtDate(r.date)], ['ETA', fmtEta(r.eta)], ['Rit', r.ritLabel || fmtEta(r.eta)], ['Armada', r.vehicle || '-'], ...(r.container ? [['Kontainer', r.container] as [string, string]] : []), ['Blend / Tujuan', r.blend || '-']]
+    : [['Armada', r.vehicle || '-'], ...(r.container ? [['Kontainer', r.container] as [string, string]] : []), ['Rit', r.ritLabel || fmtEta(r.eta)], ['Jumlah PO', String(r.orders.length)]];
+  // Laporan armada: WH, tanggal & ETA jadi sorotan utama (bukan nomor mobil)
+  const highlight: [string, string][] = [['WH', r.wh || '-'], ['Tanggal', fmtDate(r.date)], ['ETA', fmtEta(r.eta)]];
   return (
     <header className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-3">
       <div className="flex items-start justify-between gap-3 mb-3">
         <div>
-          <div className="text-[11px] font-bold uppercase tracking-wide text-gray-500">{r.kind === 'order' ? 'Report Evidence Pengiriman' : 'Report Evidence Armada'}</div>
-          {r.kind === 'order' && <h1 className="text-lg font-extrabold leading-tight">PO {r.po}</h1>}
+          <div className="text-[11px] font-bold uppercase tracking-wide text-gray-500">{r.kind === 'order' ? 'Laporan Bukti Pengiriman' : 'Laporan Bukti Armada'}</div>
+          {r.kind === 'order' && <h1 className="text-lg font-extrabold leading-tight">PO {r.po}{r.wh && <span className="ml-2 align-middle px-1.5 py-0.5 rounded bg-gray-900 text-white text-xs font-extrabold">{r.wh}</span>}</h1>}
         </div>
         <span className={`flex-none px-2.5 py-1 rounded-md text-xs font-extrabold ${STAGE_BADGE_CLS[r.stage]}`}>{r.stageLabel}</span>
       </div>
@@ -162,25 +163,25 @@ function Header({ r }: { r: EvidenceReport }) {
 }
 
 function CompactHeader({ r }: { r: EvidenceReport }) {
-  const title = r.kind === 'order' ? `PO ${r.po}` : [r.wh, fmtDate(r.date), `ETA ${fmtEta(r.eta)}`].filter(Boolean).join(' · ');
+  const title = r.kind === 'order' ? [`PO ${r.po}`, r.wh].filter(Boolean).join(' · ') : [r.wh, fmtDate(r.date), `ETA ${fmtEta(r.eta)}`].filter(Boolean).join(' · ');
   const info = [
     r.kind === 'order' ? `ETA ${fmtEta(r.eta)}` : '',
     r.kind === 'order' ? r.vehicle : r.kind === 'dispatch' ? [r.vehicle, `${r.orders.length} PO`].filter(Boolean).join(' · ') : '',
     r.container,
     `📷 ${r.photoCount}`,
-    r.lastUpdated ? `upd ${fmtDateTime(r.lastUpdated)}` : '',
+    r.lastUpdated ? `diperbarui ${fmtDateTime(r.lastUpdated)}` : '',
   ].filter(Boolean).join(' · ');
   return (
     <>
       <div className="flex items-center justify-between gap-2">
         <ScrollTopButton className="flex-1">
-          <span className="block text-[10px] font-bold uppercase tracking-wide text-gray-500 leading-none">{r.kind === 'order' ? 'Evidence Pengiriman' : 'Evidence Armada'}</span>
+          <span className="block text-[10px] font-bold uppercase tracking-wide text-gray-500 leading-none">{r.kind === 'order' ? 'Bukti Pengiriman' : 'Bukti Armada'}</span>
           <span className="block font-extrabold text-sm leading-tight truncate">{title}</span>
         </ScrollTopButton>
         <span className={`flex-none px-2 py-0.5 rounded-md text-[11px] font-extrabold ${STAGE_BADGE_CLS[r.stage]}`}>{r.stageLabel}</span>
       </div>
       <div className="text-[11px] text-gray-600 truncate tabular-nums mt-0.5">{info}</div>
-      <SectionNav items={[['progres', 'Progres'], ['timeline', 'Timeline'], ['foto', `Foto (${r.photoCount})`]]} />
+      <SectionNav items={[['progres', 'Progres'], ['timeline', 'Riwayat'], ['foto', `Foto (${r.photoCount})`]]} />
     </>
   );
 }
@@ -208,8 +209,8 @@ function Bar({ label, value, total, color, sub }: { label: string; value: number
 function ProgressBlock({ p }: { p: Progress }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      <Bar label="Scan monitoring" value={p.scanned} total={p.target} color="bg-gray-900" sub={`${p.scanned} / ${p.target} CT · ${p.boxes} box`} />
-      <Bar label="Muat ke truk" value={p.loaded} total={p.target} color="bg-orange-500" sub={`${p.loaded} / ${p.target} CT · ${p.loadedBoxes}/${p.boxes} box`} />
+      <Bar label="Scan monitoring" value={p.scanned} total={p.target} color="bg-gray-900" sub={`${p.scanned} / ${p.target} CT · ${p.boxes} boks`} />
+      <Bar label="Muat ke truk" value={p.loaded} total={p.target} color="bg-orange-500" sub={`${p.loaded} / ${p.target} CT · ${p.loadedBoxes}/${p.boxes} boks`} />
     </div>
   );
 }
@@ -250,17 +251,17 @@ function galleryGroups(r: EvidenceReport): GalleryGroup[] {
   });
   const by = (s: EvidencePhoto['stage']) => r.photos.filter(p => p.stage === s).map(toItem);
   return [
-    { title: '1. Evidence staging (monitoring)', photos: by('MONITORING') },
+    { title: '1. Bukti staging (monitoring)', photos: by('MONITORING') },
     { title: '2. Monitoring kain mori sebelum muat (per PO)', photos: by('PRELOAD') },
-    { title: '3. Armada sebelum muat (trap & kondisi container)', photos: [...by('TRAP_BEFORE'), ...by('CONTAINER_BEFORE')] },
-    { title: '4. Armada setelah muat (trap & kondisi container)', photos: [...by('TRAP_AFTER'), ...by('CONTAINER_AFTER')] },
-    { title: '5. Surat jalan & evidence lainnya', photos: by('DOCUMENT') },
+    { title: '3. Armada sebelum muat (trap & kondisi kontainer)', photos: [...by('TRAP_BEFORE'), ...by('CONTAINER_BEFORE')] },
+    { title: '4. Armada setelah muat (trap & kondisi kontainer)', photos: [...by('TRAP_AFTER'), ...by('CONTAINER_AFTER')] },
+    { title: '5. Surat jalan & bukti lainnya', photos: by('DOCUMENT') },
   ];
 }
 
 function Skeleton() {
   return (
-    <div className="animate-pulse space-y-3" aria-label="Memuat report">
+    <div className="animate-pulse space-y-3" aria-label="Memuat laporan">
       <div className="h-40 bg-white rounded-xl border border-gray-200" />
       <div className="h-24 bg-white rounded-xl border border-gray-200" />
       <div className="h-64 bg-white rounded-xl border border-gray-200" />

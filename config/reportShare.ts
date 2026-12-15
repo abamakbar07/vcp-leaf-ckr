@@ -6,7 +6,7 @@ export const REPORT_TIMEZONE = 'Asia/Jakarta';
 export const REPORT_TZ_LABEL = 'WIB';
 export const REPORT_PATH_PREFIX = '/r/';
 
-// Minimal foto evidence supaya tombol "Generate Report" aktif (cegah link kosong terkirim)
+// Minimal foto bukti (evidence) supaya tombol "Generate Report" aktif (cegah link kosong terkirim)
 export const MIN_EVIDENCE_PHOTOS = 1;
 
 // Halaman publik memuat ulang data otomatis tiap N detik selama tab terbuka
@@ -22,29 +22,31 @@ export const DEFAULT_OUT_LOCATION = 'STAGING-OUT';
 
 /** Per PO + RIT. Placeholder: no_po, tanggal, eta, rit, no_polisi, wh, blend, status_terakhir, tanggal_jam, jumlah_foto, link_report */
 export const WA_TEMPLATE_ORDER = `*UPDATE MONITORING PENGIRIMAN*
-PO      : {no_po}
-Tanggal : {tanggal}
-ETA     : {eta}
-Rit     : {rit}
-Armada  : {no_polisi}
-Status  : {status_terakhir}
-Update  : {tanggal_jam}
+No. PO     : {no_po}
+WH         : {wh}
+Tanggal    : {tanggal}
+ETA        : {eta}
+Rit        : {rit}
+Armada     : {no_polisi}
+Status     : {status_terakhir}
+Diperbarui : {tanggal_jam}
 
-Lihat evidence lengkap:
+Lihat foto bukti lengkap ({jumlah_foto} foto):
 {link_report}`;
 
 /** Per armada. Placeholder: tanggal, eta, rit, no_polisi, wh, jumlah_po, daftar_po, status_terakhir, tanggal_jam, jumlah_foto, link_report */
 export const WA_TEMPLATE_DISPATCH = `*UPDATE MONITORING PENGIRIMAN (ARMADA)*
-Tanggal : {tanggal}
-ETA     : {eta}
-Rit     : {rit}
-Armada  : {no_polisi}
-Jumlah  : {jumlah_po} PO
-PO      : {daftar_po}
-Status  : {status_terakhir}
-Update  : {tanggal_jam}
+WH         : {wh}
+Tanggal    : {tanggal}
+ETA        : {eta}
+Rit        : {rit}
+Armada     : {no_polisi}
+Jumlah     : {jumlah_po} PO
+No. PO     : {daftar_po}
+Status     : {status_terakhir}
+Diperbarui : {tanggal_jam}
 
-Lihat evidence lengkap:
+Lihat foto bukti lengkap ({jumlah_foto} foto):
 {link_report}`;
 
 /**
@@ -53,21 +55,21 @@ Lihat evidence lengkap:
  * no_kontainer, no_seal, no_dn, trip, status, tanggal_jam, jumlah_foto, link_report
  */
 export const WA_TEMPLATE_DOCK = `*UPDATE {kegiatan} – {chamber} DOCK {dock}*
-Tanggal  : {tanggal}
-Plan     : {tgl_plan} {selisih_plan}
-Antrian  : {no_antrian}
-Vendor   : {vendor}
-Jenis    : {material}
-Armada   : {no_polisi}
-Driver   : {driver}
-Kontainer: {no_kontainer} / Seal {no_seal}
-DN       : {no_dn}
-Trip ke- : {trip}
-Total    : {total_koli}
-Status   : {status}
-Update   : {tanggal_jam}
+Tanggal    : {tanggal}
+Rencana    : {tgl_plan} {selisih_plan}
+Antrian    : {no_antrian}
+Pemasok    : {vendor}
+Jenis      : {material}
+Armada     : {no_polisi}
+Sopir      : {driver}
+Kontainer  : {no_kontainer} / Segel {no_seal}
+No. DN     : {no_dn}
+Rit ke-    : {trip}
+Total      : {total_koli}
+Status     : {status}
+Diperbarui : {tanggal_jam}
 
-Lihat evidence lengkap ({jumlah_foto} foto):
+Lihat foto bukti lengkap ({jumlah_foto} foto):
 {link_report}`;
 
 /** Rekap harian loading dock. Placeholder: tanggal, jumlah, jumlah_bongkar, jumlah_muat, koli_bongkar, koli_muat, daftar, tidak_datang, tanggal_jam */
@@ -78,16 +80,16 @@ Koli    : Bongkar {koli_bongkar} · Muat {koli_muat}
 
 {daftar}
 
-Plan tidak datang:
+Rencana tidak datang:
 {tidak_datang}
 
-Update: {tanggal_jam}`;
+Diperbarui: {tanggal_jam}`;
 
 /** Satu baris di {daftar} rekap harian. Placeholder sama dengan WA_TEMPLATE_DOCK + no (urutan). */
 export const WA_TEMPLATE_DOCK_DAILY_ITEM = `{no}. *{no_polisi}* · {kegiatan} {material} · {vendor}
-   {chamber} Dock {dock} · Kont {no_kontainer} · DN {no_dn} · Trip {trip}
+   {chamber} Dock {dock} · Kontainer {no_kontainer} · DN {no_dn} · Rit ke-{trip}
    Total {total_koli}
-   Status {status} · Plan {tgl_plan} {selisih_plan}
+   Status {status} · Rencana {tgl_plan} {selisih_plan}
    {link_report}`;
 
 export type WaVars =Record<string, string | number | null | undefined>;

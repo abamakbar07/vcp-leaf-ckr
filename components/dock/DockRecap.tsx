@@ -88,7 +88,7 @@ export default function DockRecap({ notify }: { notify: Notify }) {
       };
       await Promise.all(Array.from({ length: Math.min(4, items.length) }, worker));
       triggerDownload(await zip.generateAsync({ type: 'blob' }), `Foto_LoadingDock_${date}.zip`);
-      notify(`✅ ${items.length} foto di-download.`, 'success');
+      notify(`✅ ${items.length} foto diunduh.`, 'success');
     } catch (e) {
       notify(`❌ Gagal membuat ZIP: ${e instanceof Error ? e.message : e}`, 'error');
     } finally { setBusy(false); setZipProgress(null); }
@@ -100,32 +100,32 @@ export default function DockRecap({ notify }: { notify: Notify }) {
       const r = await ensure();
       const t = (iso: string | null) => (iso ? fmtDateTime(iso) : '-');
       const rekap = r.arrivals.map((a, i) => ({
-        'No': i + 1, 'Antrian': a.queue_no, 'Tgl Aktual': a.arrival_date, 'Tgl Plan': a.plan?.plan_date || '-',
-        'Selisih (hari)': a.planDayDiff ?? '-', 'Keterangan Plan': a.plan ? planDiffLabel(a.planDayDiff) : 'Belum terhubung',
-        'Jam Slot Plan': a.plan?.slot_time ? fmtEta(a.plan.slot_time) : '-',
-        'Kegiatan': DIRECTION_SHORT[a.direction], 'Jenis': MATERIAL_LABEL[a.material], 'Vendor': a.vendor_name,
-        'No. Kendaraan': a.vehicle_no, 'Driver': a.driver_name, 'No. HP': a.driver_phone,
-        'No. Kontainer': a.container_no || '-', 'No. Seal': a.seal_no || '-', 'No. DN': a.dn_no || '-', 'Trip ke-': a.trip_no ?? '-',
+        'No': i + 1, 'Antrian': a.queue_no, 'Tgl Aktual': a.arrival_date, 'Tgl Rencana': a.plan?.plan_date || '-',
+        'Selisih (hari)': a.planDayDiff ?? '-', 'Keterangan Rencana': a.plan ? planDiffLabel(a.planDayDiff) : 'Belum terhubung',
+        'Jam Slot Rencana': a.plan?.slot_time ? fmtEta(a.plan.slot_time) : '-',
+        'Kegiatan': DIRECTION_SHORT[a.direction], 'Jenis': MATERIAL_LABEL[a.material], 'Pemasok': a.vendor_name,
+        'No. Kendaraan': a.vehicle_no, 'Sopir': a.driver_name, 'No. HP': a.driver_phone,
+        'No. Kontainer': a.container_no || '-', 'No. Segel': a.seal_no || '-', 'No. DN': a.dn_no || '-', 'Rit ke-': a.trip_no ?? '-',
         'Chamber': a.chamber || '-', 'Dock': a.dock_no || '-', 'Status': DOCK_STATUS_LABEL[a.status],
         'Registrasi': t(a.registered_at), 'Gate OK': t(a.gate_checked_at), 'Gate oleh': a.gate_checked_by || '-',
         'Di Dock': t(a.docked_at), 'Mulai': t(a.process_started_at), 'Selesai': t(a.process_done_at), 'Keluar': t(a.departed_at),
         'Total Koli': a.total_koli ?? '-', 'Koli diisi oleh': a.total_koli_by || '-',
         'Foto Gate Kurang': a.gateMissing.map(k => PHOTO_LABEL[k]).join(', ') || '-', 'Jumlah Foto': a.photos.length,
-        'Link Report': a.reportUrl || '-',
+        'Link Laporan': a.reportUrl || '-',
       }));
       const foto = r.arrivals.flatMap(a => a.photos.map(p => ({
         'Antrian': a.queue_no, 'No. Kendaraan': a.vehicle_no, 'Kategori': PHOTO_LABEL[p.category] || p.category,
         'Waktu': t(p.taken_at), 'Oleh': p.uploaded_by_name || '-', 'URL': p.url,
       })));
       const noShow = r.notArrived.map(p => ({
-        'Tgl Plan': p.plan_date, 'Jam': p.slot_time ? fmtEta(p.slot_time) : '-', 'Vendor': p.vendor_name, 'Kegiatan': DIRECTION_SHORT[p.direction],
-        'Jenis': MATERIAL_LABEL[p.material], 'No. Kontainer': p.container_no || '-', 'No. DN': p.dn_no || '-', 'Trip': p.trip_no,
+        'Tgl Rencana': p.plan_date, 'Jam': p.slot_time ? fmtEta(p.slot_time) : '-', 'Pemasok': p.vendor_name, 'Kegiatan': DIRECTION_SHORT[p.direction],
+        'Jenis': MATERIAL_LABEL[p.material], 'No. Kontainer': p.container_no || '-', 'No. DN': p.dn_no || '-', 'Rit ke-': p.trip_no,
         'Chamber': p.chamber || '-', 'Dock': p.dock_no || '-', 'Status': p.matchStatus === 'NO_SHOW' ? 'Tidak datang' : 'Belum datang',
       }));
       await writeWorkbook([
-        { name: 'Rekap Kedatangan', rows: rekap.length ? rekap : [{ Info: 'Tidak ada kedatangan' }] },
-        { name: 'Foto Evidence', rows: foto.length ? foto : [{ Info: 'Tidak ada foto' }] },
-        { name: 'Plan Belum Datang', rows: noShow.length ? noShow : [{ Info: 'Semua plan sudah datang' }] },
+        { name: 'Rekap Kedatangan', rows: rekap.length ? rekap : [{ Keterangan: 'Tidak ada kedatangan' }] },
+        { name: 'Foto Bukti', rows: foto.length ? foto : [{ Keterangan: 'Tidak ada foto' }] },
+        { name: 'Rencana Belum Datang', rows: noShow.length ? noShow : [{ Keterangan: 'Semua rencana sudah datang' }] },
       ], `Rekap_LoadingDock_${date}.xlsx`);
     } catch (e) {
       notify(`❌ Gagal export: ${e instanceof Error ? e.message : e}`, 'error');
@@ -143,9 +143,9 @@ export default function DockRecap({ notify }: { notify: Notify }) {
             <input type="date" value={date} onChange={e => e.target.value && setDate(e.target.value)} className={`${INPUT} w-40`} />
             <button type="button" onClick={() => setDate(d => addDays(d, 1))} className={`${BTN} border border-gray-300 bg-white`}>▶</button>
           </div>
-          <button type="button" disabled={busy} onClick={prepareAndCopy} className={`${BTN} bg-emerald-700 text-white`}>📋 Copy rekap harian (WA)</button>
+          <button type="button" disabled={busy} onClick={prepareAndCopy} className={`${BTN} bg-emerald-700 text-white`}>📋 Salin rekap harian (WA)</button>
           <button type="button" disabled={busy} onClick={downloadZip} className={`${BTN} bg-gray-900 text-white`}>
-            {zipProgress ? `⏳ ${zipProgress.done}/${zipProgress.total} foto` : '🗂️ Download semua foto (ZIP)'}
+            {zipProgress ? `⏳ ${zipProgress.done}/${zipProgress.total} foto` : '🗂️ Unduh semua foto (ZIP)'}
           </button>
           <button type="button" disabled={busy} onClick={exportExcel} className={`${BTN} bg-green-700 text-white`}>📊 Export Excel</button>
         </div>
@@ -177,9 +177,9 @@ export default function DockRecap({ notify }: { notify: Notify }) {
                     <div className="text-gray-600">{DIRECTION_SHORT[a.direction]} · {a.vendor_name} · {a.chamber || '-'} Dock {a.dock_no || '-'} · 📦 {a.total_koli ?? '–'} koli · 📷 {a.photos.length}</div>
                   </div>
                   <div className="flex items-center gap-2">
-                    {a.plan ? <PlanDiffBadge diff={a.planDayDiff} /> : <span className="text-[10px] text-orange-700 font-bold">tanpa plan</span>}
+                    {a.plan ? <PlanDiffBadge diff={a.planDayDiff} /> : <span className="text-[10px] text-orange-700 font-bold">tanpa rencana</span>}
                     <StatusBadge status={a.status} />
-                    {a.reportUrl && <a href={a.reportUrl} target="_blank" rel="noopener noreferrer" className="underline font-bold">report</a>}
+                    {a.reportUrl && <a href={a.reportUrl} target="_blank" rel="noopener noreferrer" className="underline font-bold">laporan</a>}
                   </div>
                 </li>
               ))}
@@ -188,7 +188,7 @@ export default function DockRecap({ notify }: { notify: Notify }) {
               <div className="mt-3 text-xs">
                 <div className="font-bold text-red-700 mb-1">Plan belum / tidak datang ({shown.notArrived.length})</div>
                 <ul className="list-disc ml-5 text-gray-700">
-                  {shown.notArrived.map(p => <li key={p.id}>{p.vendor_name || '-'} · Kont {p.container_no || '-'} · DN {p.dn_no || '-'} · Trip {p.trip_no}</li>)}
+                  {shown.notArrived.map(p => <li key={p.id}>{p.vendor_name || '-'} · Kontainer {p.container_no || '-'} · DN {p.dn_no || '-'} · Rit ke-{p.trip_no}</li>)}
                 </ul>
               </div>
             )}

@@ -55,7 +55,7 @@ export default function LoadingValidation() {
   return (
     // Halaman lama: alur utama loading sekarang di /scanner tab "3. LOADING". Route tetap ada sebagai cadangan.
     <PageContainer width="narrow">
-      <PageHeader title="Validasi Loading Outbound" description="Cek & batalkan scan loading per PO, lalu generate report per RIT." />
+      <PageHeader title="Validasi Loading Outbound" description="Cek & batalkan scan loading per PO, lalu buat laporan per RIT." />
       
       {/* Feedback Banner */}
       {feedback.message && (
@@ -116,7 +116,7 @@ export default function LoadingValidation() {
 
       {/* Generate Report (per RIT) */}
       {activePO && rits.length === 0 && !isLoading && (
-        <p className="text-sm text-slate-500">Tekan &quot;Load Data&quot; untuk menampilkan tombol Generate Report per RIT.</p>
+        <p className="text-sm text-slate-500">Tekan &quot;Load Data&quot; untuk menampilkan tombol Buat Laporan per RIT.</p>
       )}
       <div className="space-y-3">
         {rits.map(rit => (

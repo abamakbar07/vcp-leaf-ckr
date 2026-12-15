@@ -140,7 +140,7 @@ export default function OrderEditModal({ order, skuMap, onClose, onSaved, notify
           )}
           {ritChanged && (
             <p className="p-2 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold">
-              ♻️ RIT berubah {origRit} → {newRit}. Item & status PO dipindah ke RIT baru. Link report lama untuk RIT {origRit} tidak berlaku lagi (bisa di-revoke di seksi Link Report).
+              ♻️ RIT berubah {origRit} → {newRit}. Item & status PO dipindah ke RIT baru. Tautan laporan lama untuk RIT {origRit} tidak berlaku lagi (bisa dicabut di seksi Tautan Laporan).
             </p>
           )}
 

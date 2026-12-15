@@ -58,7 +58,7 @@ export default function DriverLinkCard({ arrivalId, hasLink, closed, driverName,
   if (!url) {
     return (
       <>
-        <p className="text-xs text-gray-600 mb-2">Driver / kerani bisa melengkapi foto evidence sendiri dari HP-nya. Security tinggal memeriksa, Gate OK, lalu generate report.</p>
+        <p className="text-xs text-gray-600 mb-2">Driver / kerani bisa melengkapi foto evidence sendiri dari HP-nya. Security tinggal memeriksa, Gate OK, lalu buat laporan.</p>
         <button type="button" disabled={busy} onClick={() => fetchLink()} className={`${BTN} w-full min-h-12 bg-indigo-700 text-white text-sm`}>
           {busy ? '⏳ Membuat link...' : '🔗 Buat link + QR untuk driver'}
         </button>

@@ -21,7 +21,7 @@ function groups(r: DockReport): GalleryGroup[] {
   const gate = r.photos.filter(p => p.group === 'GATE');
   const proc = r.photos.filter(p => p.group === 'PROCESS');
   return [
-    { title: `1. Evidence gate (${GATE_PHOTOS.length} kategori)`, photos: gate.map(toItem) },
+    { title: `1. Bukti pemeriksaan gate (${GATE_PHOTOS.length} kategori)`, photos: gate.map(toItem) },
     { title: `2. Proses ${r.activity.toLowerCase()} (${PROCESS_PHOTOS.length - 1} tahap)`, photos: proc.map(toItem) },
   ];
 }
@@ -31,13 +31,13 @@ export default function DockReportView({ r }: { r: DockReport }) {
     ['Antrian', r.queueNo],
     ['Tanggal datang', fmtDate(r.date)],
     ['Kegiatan', `${r.activity} · ${r.material}`],
-    ['Vendor', r.vendor || '-'],
+    ['Pemasok', r.vendor || '-'],
     ['No. Kendaraan', r.vehicle],
-    ['Driver', [r.driver, r.driverPhone].filter(Boolean).join(' · ')],
+    ['Sopir', [r.driver, r.driverPhone].filter(Boolean).join(' · ')],
     ['No. Kontainer', r.containerNo || '-'],
-    ['No. Seal', r.sealNo || '-'],
+    ['No. Segel', r.sealNo || '-'],
     ['No. DN', r.dnNo || '-'],
-    ['Trip ke-', r.trip || '-'],
+    ['Rit ke-', r.trip || '-'],
     ['Total koli', r.totalKoli === null ? 'Belum diisi' : fmtKoli(r.totalKoli)],
   ];
   const place = [r.chamber, r.dock && `Dock ${r.dock}`].filter(Boolean).join(' · ');
@@ -48,21 +48,21 @@ export default function DockReportView({ r }: { r: DockReport }) {
         <>
           <div className="flex items-center justify-between gap-2">
             <ScrollTopButton className="flex-1">
-              <span className="block text-[10px] font-bold uppercase tracking-wide text-gray-500 leading-none">Evidence {r.activity === 'BONGKAR' ? 'Bongkar' : 'Muat'} · Dock</span>
+              <span className="block text-[10px] font-bold uppercase tracking-wide text-gray-500 leading-none">Bukti {r.activity === 'BONGKAR' ? 'Bongkar' : 'Muat'} · Dock</span>
               <span className="block font-extrabold text-sm leading-tight truncate">{r.vehicle}</span>
             </ScrollTopButton>
             <span className={`flex-none px-2 py-0.5 rounded-md text-[11px] font-extrabold ${DOCK_STATUS_BADGE_CLS[r.status]}`}>{r.stageLabel}</span>
           </div>
           <div className="text-[11px] text-gray-600 truncate tabular-nums mt-0.5">
-            {[place, r.totalKoli !== null && `📦 ${fmtKoli(r.totalKoli)}`, `📷 ${r.photoCount}`, r.lastUpdated ? `upd ${fmtDateTime(r.lastUpdated)}` : ''].filter(Boolean).join(' · ')}
+            {[place, r.totalKoli !== null && `📦 ${fmtKoli(r.totalKoli)}`, `📷 ${r.photoCount}`, r.lastUpdated ? `diperbarui ${fmtDateTime(r.lastUpdated)}` : ''].filter(Boolean).join(' · ')}
           </div>
-          <SectionNav items={[['timeline', 'Timeline'], ['foto', `Foto (${r.photoCount})`]]} />
+          <SectionNav items={[['timeline', 'Riwayat'], ['foto', `Foto (${r.photoCount})`]]} />
         </>
       )} full={(
       <header className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-3">
         <div className="flex items-start justify-between gap-3 mb-3">
           <div>
-            <div className="text-[11px] font-bold uppercase tracking-wide text-gray-500">Report Evidence {r.activity === 'BONGKAR' ? 'Bongkar' : 'Muat'} · Loading Dock</div>
+            <div className="text-[11px] font-bold uppercase tracking-wide text-gray-500">Laporan Bukti {r.activity === 'BONGKAR' ? 'Bongkar' : 'Muat'} · Loading Dock</div>
             <h1 className="text-lg font-extrabold leading-tight">{r.vehicle}</h1>
             <div className="text-sm font-bold text-indigo-800">{place || 'Chamber / dock belum ditentukan'}</div>
           </div>
@@ -70,13 +70,13 @@ export default function DockReportView({ r }: { r: DockReport }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 mb-3 text-xs">
-          <span className="text-gray-500">Plan:</span>
+          <span className="text-gray-500">Rencana:</span>
           {r.planDate ? (
             <>
               <strong>{fmtDate(r.planDate)}</strong>
               <span className={`px-2 py-0.5 rounded font-bold ${planDiffCls(r.planDayDiff)}`}>{r.planDiffLabel}</span>
             </>
-          ) : <span className="text-gray-500">belum terhubung ke planning</span>}
+          ) : <span className="text-gray-500">belum terhubung ke rencana</span>}
         </div>
 
         <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
@@ -91,7 +91,7 @@ export default function DockReportView({ r }: { r: DockReport }) {
       </header>
       )} />
 
-      <Section id="timeline" title={`Timeline · foto gate wajib ${r.gateDone}/${r.gateRequired}`}>
+      <Section id="timeline" title={`Riwayat Proses · foto gate wajib ${r.gateDone}/${r.gateRequired}`}>
         <ol className="relative border-l-2 border-gray-200 ml-2">
           {r.timeline.map(t => (
             <li key={t.key} className="ml-4 pb-3 last:pb-0">
@@ -106,7 +106,7 @@ export default function DockReportView({ r }: { r: DockReport }) {
         </ol>
       </Section>
 
-      <Section id="foto" title={`Foto Evidence (${r.photoCount})`}>
+      <Section id="foto" title={`Foto Bukti (${r.photoCount})`}>
         <PhotoGallery groups={groups(r)} />
       </Section>
 

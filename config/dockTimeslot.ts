@@ -74,7 +74,7 @@ export const PROCESS_PHOTOS: PhotoCategory[] = [
   { key: 'CONTAINER_BEFORE', label: 'Kontainer sebelum bongkar/muat', hint: 'Kondisi kontainer / bak sebelum mulai.' },
   { key: 'LOAD_QUARTER', label: 'Muatan 1/4', hint: 'Muatan sekitar seperempat.' },
   { key: 'LOAD_HALF', label: 'Muatan 1/2', hint: 'Muatan sekitar setengah.' },
-  { key: 'LOAD_FULL', label: 'Muatan full', hint: 'Muatan penuh / selesai.' },
+  { key: 'LOAD_FULL', label: 'Muatan penuh', hint: 'Muatan penuh / selesai.' },
   { key: 'CONTAINER_AFTER', label: 'Kontainer sesudah bongkar/muat', hint: 'Kondisi kontainer / bak setelah selesai.' },
   { key: 'OTHER', label: 'Lainnya', hint: 'Foto lain yang perlu dilaporkan.' },
 ];
@@ -148,7 +148,7 @@ export function dayDiff(a: string, b: string): number {
 /** Label selisih tanggal aktual vs plan: 0 = sesuai, + = terlambat, - = lebih awal */
 export function planDiffLabel(diff: number | null | undefined): string {
   if (diff === null || diff === undefined) return '';
-  if (diff === 0) return 'Sesuai plan';
+  if (diff === 0) return 'Sesuai rencana';
   return diff > 0 ? `Terlambat H+${diff}` : `Lebih awal H${diff}`;
 }
 
