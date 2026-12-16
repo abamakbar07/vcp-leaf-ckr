@@ -1,5 +1,5 @@
 'use client';
-// Detail 1 kedatangan: arahan chamber/dock, link ke plan, data kontainer/seal/DN, foto gate, status, foto proses, report WA.
+// Detail 1 kedatangan: edit data registrasi, arahan chamber/dock, link ke plan, data kontainer/seal/DN, foto gate, status, foto proses, report WA.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CHAMBERS, DIRECTION_SHORT, DOCK_ACTIONS, GATE_PHOTOS, MATERIAL_LABEL, PROCESS_PHOTOS, planDiffLabel,
@@ -8,6 +8,7 @@ import {
 import { fmtDate, fmtDateTime, fmtEta } from '@/config/reportShare';
 import type { ArrivalDetail, PlanItem, PlanSuggestion } from '@/lib/dock/types';
 import GenerateReportButton from '@/components/reports/GenerateReportButton';
+import ArrivalEditForm from './ArrivalEditForm';
 import DriverLinkCard from './DriverLinkCard';
 import PhotoChecklist from './PhotoChecklist';
 import TotalKoliField from './TotalKoliField';
@@ -34,6 +35,7 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
   const [busy, setBusy] = useState(false);
   const [q, setQ] = useState('');
   const [found, setFound] = useState<PlanItem[] | null>(null);
+  const [editing, setEditing] = useState(false);
 
   const apply = useCallback((d: ArrivalDetail) => { setA(d); setForm(formOf(d)); onChanged(); }, [onChanged]);
 
@@ -127,6 +129,9 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
   }
 
   const closed = a.status === 'CANCELLED' || a.status === 'DEPARTED';
+  // Edit data: staf selama kedatangan masih berjalan; setelah BERANGKAT hanya Admin (koreksi); BATAL terkunci
+  const canEdit = a.status !== 'CANCELLED' && (a.status !== 'DEPARTED' || isAdmin);
+  const locked = !canEdit;
   const actions = (Object.keys(DOCK_ACTIONS) as DockAction[])
     .filter(k => (DOCK_ACTIONS[k].from as readonly string[]).includes(a.status))
     .filter(k => k !== 'cancel' || isAdmin);
@@ -143,7 +148,17 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
         <StatusBadge status={a.status} />
         <span className="text-xs font-bold">{DIRECTION_SHORT[a.direction]} · {MATERIAL_LABEL[a.material]}</span>
         <span className="text-xs text-gray-500">Registrasi {fmtDateTime(a.registered_at)}</span>
+        {canEdit && !editing && (
+          <button type="button" onClick={() => setEditing(true)} className="ml-auto min-h-9 px-3 rounded-md border border-amber-400 bg-white text-xs font-bold text-amber-800">
+            ✏️ Edit data
+          </button>
+        )}
       </div>
+      {editing && (
+        <ArrivalEditForm arrival={a} busy={busy} onCancel={() => setEditing(false)}
+          onSave={changes => patch({ ...(dirty && form ? form : {}), ...changes }, '✅ Data registrasi diperbarui.')} />
+      )}
+      {a.status === 'DEPARTED' && isAdmin && <p className="text-[11px] text-amber-800 font-semibold mb-2">Kedatangan sudah berangkat: perubahan data dianggap koreksi Admin dan tercatat di audit log.</p>}
       <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm mb-3">
         <div><dt className="text-[11px] text-gray-500">Vendor</dt><dd className="font-bold">{a.vendor_name}</dd></div>
         <div><dt className="text-[11px] text-gray-500">Driver</dt><dd className="font-bold">{a.driver_name} · <a href={`tel:${a.driver_phone}`} className="underline">{a.driver_phone}</a></dd></div>
@@ -199,19 +214,19 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
       {/* Data armada */}
       <Card title="Data kontainer & penempatan">
         <div className="grid grid-cols-2 gap-2">
-          <Labeled label="No. Kontainer"><input value={form.container_no} disabled={closed} onChange={e => setForm({ ...form, container_no: e.target.value.toUpperCase() })} className={`${INPUT} uppercase`} /></Labeled>
-          <Labeled label="No. Seal"><input value={form.seal_no} disabled={closed} onChange={e => setForm({ ...form, seal_no: e.target.value.toUpperCase() })} className={`${INPUT} uppercase`} /></Labeled>
-          <Labeled label="No. DN"><input value={form.dn_no} disabled={closed} onChange={e => setForm({ ...form, dn_no: e.target.value.toUpperCase() })} className={`${INPUT} uppercase`} /></Labeled>
-          <Labeled label="Trip ke-"><input value={form.trip_no} disabled={closed} inputMode="numeric" onChange={e => setForm({ ...form, trip_no: e.target.value.replace(/\D/g, '') })} className={INPUT} /></Labeled>
+          <Labeled label="No. Kontainer"><input value={form.container_no} disabled={locked} onChange={e => setForm({ ...form, container_no: e.target.value.toUpperCase() })} className={`${INPUT} uppercase`} /></Labeled>
+          <Labeled label="No. Seal"><input value={form.seal_no} disabled={locked} onChange={e => setForm({ ...form, seal_no: e.target.value.toUpperCase() })} className={`${INPUT} uppercase`} /></Labeled>
+          <Labeled label="No. DN"><input value={form.dn_no} disabled={locked} onChange={e => setForm({ ...form, dn_no: e.target.value.toUpperCase() })} className={`${INPUT} uppercase`} /></Labeled>
+          <Labeled label="Trip ke-"><input value={form.trip_no} disabled={locked} inputMode="numeric" onChange={e => setForm({ ...form, trip_no: e.target.value.replace(/\D/g, '') })} className={INPUT} /></Labeled>
           <Labeled label="Chamber WH">
-            <select value={form.chamber} disabled={closed} onChange={e => setForm({ ...form, chamber: e.target.value })} className={INPUT}>
+            <select value={form.chamber} disabled={locked} onChange={e => setForm({ ...form, chamber: e.target.value })} className={INPUT}>
               <option value="">-</option>
               {CHAMBERS.map(c => <option key={c} value={c}>{c}</option>)}
             </select>
           </Labeled>
-          <Labeled label="No. Loading Dock"><input value={form.dock_no} disabled={closed} maxLength={10} onChange={e => setForm({ ...form, dock_no: e.target.value })} className={INPUT} /></Labeled>
+          <Labeled label="No. Loading Dock"><input value={form.dock_no} disabled={locked} maxLength={10} onChange={e => setForm({ ...form, dock_no: e.target.value })} className={INPUT} /></Labeled>
         </div>
-        {!closed && (
+        {!locked && (
           <button type="button" disabled={busy || !dirty} onClick={saveForm} className={`${BTN} w-full mt-2 bg-amber-600 text-white`}>
             {busy ? '⏳ Menyimpan...' : dirty ? '💾 Simpan data' : 'Tersimpan'}
           </button>
