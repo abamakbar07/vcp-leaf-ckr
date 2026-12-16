@@ -1,11 +1,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // GET   /api/dock/arrivals/:id - detail kedatangan + foto + saran plan
-// PATCH /api/dock/arrivals/:id - lengkapi data (kontainer/seal/DN/trip/chamber/dock/total koli), link plan, ubah status (action)
+// PATCH /api/dock/arrivals/:id - lengkapi / edit data (registrasi, kontainer/seal/DN/trip/chamber/dock, total koli), link plan, ubah status (action)
+//   Edit data pada kedatangan yang sudah BERANGKAT hanya Admin (koreksi); kedatangan BATAL tidak bisa diedit.
 import { NextResponse } from 'next/server';
 import { DOCK_ACTIONS, parseKoli, type DockAction } from '@/config/dockTimeslot';
 import { logAuditEvent, requireApiAuth } from '@/lib/auth/session';
 import { canAccessModule } from '@/lib/auth/rbac';
-import { getArrivalDetail, updateArrival, type ArrivalPatch } from '@/lib/dock/data';
+import { getArrivalDetail, getArrivalRow, updateArrival, type ArrivalPatch } from '@/lib/dock/data';
 import {
   asChamber, asDirection, asMaterial, asTrip, normPhone, normRef, normSpaces, normVehicle, str,
 } from '@/lib/dock/validate';
@@ -45,7 +46,7 @@ function parsePatch(body: any): Parsed {
   }
   if (has('dock_no')) patch.dock_no = normSpaces(body.dock_no).slice(0, 10) || null;
   if (has('vendor_name')) { const v = normSpaces(body.vendor_name); if (v.length < 2 || v.length > 100) return { ok: false, error: 'Nama vendor tidak valid.' }; patch.vendor_name = v; }
-  if (has('vehicle_no')) { const v = normVehicle(body.vehicle_no); if (v.replace(/\s/g, '').length < 3) return { ok: false, error: 'No. kendaraan tidak valid.' }; patch.vehicle_no = v; }
+  if (has('vehicle_no')) { const v = normVehicle(body.vehicle_no); const n = v.replace(/\s/g, '').length; if (n < 3 || n > 12) return { ok: false, error: 'No. kendaraan tidak valid (contoh: B 1234 XYZ).' }; patch.vehicle_no = v; }
   if (has('driver_name')) { const v = normSpaces(body.driver_name); if (v.length < 2 || v.length > 60) return { ok: false, error: 'Nama driver tidak valid.' }; patch.driver_name = v; }
   if (has('driver_phone')) { const v = normPhone(body.driver_phone); if (!v) return { ok: false, error: 'No. HP tidak valid.' }; patch.driver_phone = v; }
   if (has('direction')) { const v = asDirection(body.direction); if (!v) return { ok: false, error: 'Kegiatan tidak valid.' }; patch.direction = v; }
@@ -81,11 +82,29 @@ export async function PATCH(request: Request, ctx: RouteContext<'/api/dock/arriv
     return NextResponse.json({ error: 'Hanya Admin yang bisa membatalkan kedatangan.' }, { status: 403 });
   }
 
+  // Field data (selain total koli & link plan) -> cek status untuk aturan edit setelah selesai
+  const dataKeys = (Object.keys(parsed.patch) as (keyof ArrivalPatch)[]).filter(k => k !== 'total_koli' && k !== 'plan_id');
+  let changes: Record<string, { from: unknown; to: unknown }> | undefined;
+  if (dataKeys.length) {
+    const current = await getArrivalRow(id).catch(() => null);
+    if (!current) return NextResponse.json({ error: 'Data kedatangan tidak ditemukan.' }, { status: 404 });
+    if (current.status === 'CANCELLED') return NextResponse.json({ error: 'Kedatangan yang dibatalkan tidak bisa diedit.' }, { status: 409 });
+    if (current.status === 'DEPARTED' && !canAccessModule(auth.user.role, 'dockPlan')) {
+      return NextResponse.json({ error: 'Kedatangan sudah berangkat. Koreksi data hanya bisa oleh Admin.' }, { status: 403 });
+    }
+    // Catat nilai lama -> baru untuk audit
+    changes = {};
+    for (const k of dataKeys) {
+      const before = (current as any)[k] ?? null, after = parsed.patch[k] ?? null;
+      if (before !== after) changes[k] = { from: before, to: after };
+    }
+  }
+
   try {
     await updateArrival(id, parsed.patch, action as DockAction | null, auth.user.full_name || auth.user.user_id);
     await logAuditEvent({
       actorUserId: auth.user.user_id, eventType: action ? `DOCK_${action.toUpperCase()}` : 'DOCK_ARRIVAL_UPDATED',
-      details: { arrivalId: id, ...parsed.patch },
+      details: { arrivalId: id, ...parsed.patch, ...(changes && Object.keys(changes).length ? { changes } : {}) },
     }).catch(() => undefined);
     return NextResponse.json({ arrival: await getArrivalDetail(id) });
   } catch (e) {
