@@ -37,6 +37,14 @@ async function LandingContent({
       publicAccess: false,
     },
     {
+      key: 'dcc',
+      title: 'DCC (Cycle Count)',
+      description: 'Cycle count harian per lokasi: scan SN, progress siklus, akurasi, heatmap denah gudang, dan export detail untuk rekonsiliasi.',
+      links: [{ label: 'Buka DCC', href: '/dcc' }],
+      authorized: user ? canAccessModule(user.role, 'dcc') : false,
+      publicAccess: false,
+    },
+    {
       key: 'dashboard',
       title: 'Dashboard',
       description: 'Warehouse performance KPIs, PO/Lot/RIT tracking, and operational monitoring.',
