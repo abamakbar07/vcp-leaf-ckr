@@ -1,5 +1,6 @@
 import 'server-only';
 import { cookies, headers } from 'next/headers';
+import { io } from 'next/cache';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { generateSessionToken, hashSessionToken } from './crypto';
 import { AuthenticatedUser, canAccessModule, AppModule } from './rbac';
@@ -107,6 +108,9 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
   if (!rawToken) return null;
 
   const tokenHash = hashSessionToken(rawToken);
+  // Date.now() untuk cache sesi: tunggu io() dulu supaya prefetch/prerender (cacheComponents) berhenti di sini
+  // dan tidak membaca jam saat prerender. Di request biasa io() langsung selesai.
+  await io();
   const now = Date.now();
   const hit = sessionCache.get(tokenHash);
   if (hit && now - hit.cachedAt < SESSION_CACHE_MS && hit.expiresAt > now) return hit.user;
