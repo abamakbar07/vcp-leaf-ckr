@@ -33,7 +33,8 @@ export const ROLE_DEFAULT_HOME: Record<UserRole, string> = {
 
 // dock = Timeslot Loading Dock (kedatangan + foto evidence); dockPlan = planning & rekap dock (Admin)
 // users = User Management (tambah/edit/hapus akun), khusus Administrator
-export type AppModule = 'operational' | 'dashboard' | 'admin' | 'hioki' | 'profile' | 'dock' | 'dockPlan' | 'users';
+// dcc = modul cycle count (lihat progress & heatmap); dccScan = hitung/scan lokasi; dccPlan = siklus, master lokasi, export detail
+export type AppModule = 'operational' | 'dashboard' | 'admin' | 'hioki' | 'profile' | 'dock' | 'dockPlan' | 'users' | 'dcc' | 'dccScan' | 'dccPlan';
 
 const MODULE_PERMISSIONS: Record<AppModule, UserRole[]> = {
   hioki: ['Administrator', 'Admin', 'Management', 'Checker', 'FD', 'Security'],
@@ -44,6 +45,9 @@ const MODULE_PERMISSIONS: Record<AppModule, UserRole[]> = {
   dock: ['Administrator', 'Admin', 'Checker', 'FD', 'Security'],
   dockPlan: ['Administrator', 'Admin'],
   users: ['Administrator'],
+  dcc: ['Administrator', 'Admin', 'Management', 'Checker', 'FD'],
+  dccScan: ['Administrator', 'Admin', 'Checker', 'FD'],
+  dccPlan: ['Administrator', 'Admin'],
 };
 
 export function canAccessModule(role: UserRole, module: AppModule): boolean {
@@ -58,6 +62,7 @@ export function canAccessPath(role: UserRole, pathname: string): boolean {
   if (pathname.startsWith('/admin') || pathname.startsWith('/tools/order-email')) return canAccessModule(role, 'admin');
   if (pathname.startsWith('/dock/register')) return true;
   if (pathname.startsWith('/dock')) return canAccessModule(role, 'dock');
+  if (pathname === '/dcc' || pathname.startsWith('/dcc/')) return canAccessModule(role, 'dcc');
   if (
     pathname.startsWith('/inbound') ||
     pathname.startsWith('/inventory') ||
