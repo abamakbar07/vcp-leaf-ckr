@@ -6,8 +6,9 @@ import { headers } from 'next/headers';
 import { after } from 'next/server';
 import { notFound } from 'next/navigation';
 import {
-  PUBLIC_REFRESH_SECONDS, fmtDate, fmtDateTime, fmtEta,
+  PUBLIC_REFRESH_SECONDS, REPORT_PATH_PREFIX, fmtDate, fmtDateTime, fmtEta,
 } from '@/config/reportShare';
+import type { SfpWeighingSummary } from '@/lib/reports/sfpWeighingReport';
 import { STAGE_BADGE_CLS } from '@/lib/stage';
 import { baseUrl, recordView, resolveToken } from '@/lib/reports/shareLinks';
 import { loadDispatchReport, loadOrderReport, type EvidenceReport, type Progress } from '@/lib/reports/evidenceData';
@@ -97,6 +98,7 @@ async function ReportContent({ token }: { token: string }) {
         {r.kind === 'dispatch' && <PoList r={r} />}
         {r.kind === 'order' && <div className="mt-3 pt-3 border-t border-gray-100"><PreloadLine p={r.preload} /></div>}
       </Section>
+      {r.kind === 'order' && r.weighing && <WeighingBlock token={token} s={r.weighing} />}
       <Section id="timeline" title="Riwayat Proses">
         <ol className="relative border-l-2 border-gray-200 ml-2">
           {r.timeline.map(t => (
@@ -181,8 +183,32 @@ function CompactHeader({ r }: { r: EvidenceReport }) {
         <span className={`flex-none px-2 py-0.5 rounded-md text-[11px] font-extrabold ${STAGE_BADGE_CLS[r.stage]}`}>{r.stageLabel}</span>
       </div>
       <div className="text-[11px] text-gray-600 truncate tabular-nums mt-0.5">{info}</div>
-      <SectionNav items={[['progres', 'Progres'], ['timeline', 'Riwayat'], ['foto', `Foto (${r.photoCount})`]]} />
+      <SectionNav items={[['progres', 'Progres'], ...(r.kind === 'order' && r.weighing ? [['timbang', 'Timbang'] as [string, string]] : []), ['timeline', 'Riwayat'], ['foto', `Foto (${r.photoCount})`]]} />
     </>
+  );
+}
+
+// Penimbangan box (order WH SFP): ringkasan + tombol ke halaman evidence penimbangan
+function WeighingBlock({ token, s }: { token: string; s: SfpWeighingSummary }) {
+  const any = s.boxes > 0 || s.photosWeight + s.photosBottom > 0;
+  return (
+    <Section id="timbang" title="Penimbangan Box">
+      {any ? (
+        <>
+          <div className="grid grid-cols-3 gap-2 text-center mb-2">
+            <div className="rounded-lg bg-gray-50 border border-gray-200 p-2"><div className="text-[10px] font-bold text-gray-500 uppercase">Box ditimbang</div><div className="text-lg font-extrabold tabular-nums">{s.boxes}</div></div>
+            <div className="rounded-lg bg-green-50 border border-green-200 p-2"><div className="text-[10px] font-bold text-green-800 uppercase">OK</div><div className="text-lg font-extrabold tabular-nums text-green-800">{s.ok}</div></div>
+            <div className={`rounded-lg p-2 border ${s.notOk ? 'bg-red-50 border-red-300' : 'bg-gray-50 border-gray-200'}`}><div className={`text-[10px] font-bold uppercase ${s.notOk ? 'text-red-700' : 'text-gray-500'}`}>NOT OK</div><div className={`text-lg font-extrabold tabular-nums ${s.notOk ? 'text-red-700' : ''}`}>{s.notOk}</div></div>
+          </div>
+          <div className="text-xs text-gray-600 mb-3">Foto timbangan <strong>{s.photosWeight}</strong> · foto bottom <strong>{s.photosBottom}</strong>{s.photosWeight + s.photosBottom === 0 ? ' (belum ada foto)' : ''}</div>
+          <a href={`${REPORT_PATH_PREFIX}${token}/timbang`} className="block w-full text-center min-h-11 leading-[2.75rem] rounded-lg bg-indigo-600 text-white text-sm font-bold">
+            ⚖️ Lihat evidence penimbangan
+          </a>
+        </>
+      ) : (
+        <p className="text-xs text-gray-500">Tidak ada penimbangan untuk PO ini.</p>
+      )}
+    </Section>
   );
 }
 

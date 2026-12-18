@@ -7,6 +7,7 @@ import { ApiError } from '@/lib/apiError';
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin';
 import { fetchPaged, whOf } from '@/lib/db';
 import { kainMoriFromOrders } from '@/lib/kainMori';
+import { SFP_WEIGHING_TABLE } from '@/lib/sfpWeighing';
 
 export class ScannerError extends ApiError {}
 
@@ -211,7 +212,20 @@ export async function deleteScan(id: number) {
   const { data, error } = await db.from(T_SCAN).delete().eq('id', id).select('id, po_number, arrival_time, serial_number, lot_code').maybeSingle();
   if (error) throw error;
   if (!data) throw new ScannerError('Scan tidak ditemukan.', 404);
-  return data;
+  // Data timbang SFP box ini (kalau ada) ikut dihapus: timbang selalu berpasangan dengan scan monitoring.
+  const weighingDeleted = await deleteSfpWeighingOf(data.po_number, data.arrival_time, data.serial_number);
+  return { ...data, weighingDeleted };
+}
+
+/** Hapus data timbang SFP untuk 1 SN di PO + RIT. Tabel belum ada -> 0 (hapus scan tetap jalan). */
+export async function deleteSfpWeighingOf(po: string, rit: string, sn: string): Promise<number> {
+  const { data, error } = await db.from(SFP_WEIGHING_TABLE).delete()
+    .eq('po_number', po).eq('arrival_time', rit).in('serial_number', Array.from(new Set([sn, sn.toUpperCase()]))).select('id');
+  if (error) {
+    if (/sfp_weighing_logs/.test(error.message || '') || error.code === '42P01' || error.code === 'PGRST205') return 0;
+    throw error;
+  }
+  return (data || []).length;
 }
 
 export async function setPoStatus(body: any, by: string) {

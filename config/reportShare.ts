@@ -20,7 +20,7 @@ export const EXPORT_MAX_RANGE_DAYS = 92;
 export const OUTBOUND_REPORT_OWNER = 'HMS';
 export const DEFAULT_OUT_LOCATION = 'STAGING-OUT';
 
-/** Per PO + RIT. Placeholder: no_po, tanggal, eta, rit, no_polisi, wh, blend, status_terakhir, tanggal_jam, jumlah_foto, link_report */
+/** Per PO + RIT. Placeholder: no_po, tanggal, eta, rit, no_polisi, wh, blend, status_terakhir, tanggal_jam, jumlah_foto, link_report, penimbangan (khusus WH SFP; baris "Penimbangan:" dihapus untuk WH lain) */
 export const WA_TEMPLATE_ORDER = `*UPDATE MONITORING PENGIRIMAN*
 No. PO     : {no_po}
 WH         : {wh}
@@ -29,6 +29,7 @@ ETA        : {eta}
 Rit        : {rit}
 Armada     : {no_polisi}
 Status     : {status_terakhir}
+Penimbangan: {penimbangan}
 Diperbarui : {tanggal_jam}
 
 Lihat foto bukti lengkap ({jumlah_foto} foto):

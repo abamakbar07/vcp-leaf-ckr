@@ -26,10 +26,12 @@ interface Props {
   notify: Notify;
   /** Scan monitoring biasa untuk SN ini (Target Lot Progress ikut naik). rejected = ditolak validasi -> berat tidak disimpan */
   onScan: (sn: string) => Promise<'saved' | 'pending' | 'already' | 'rejected'>;
+  /** Data timbang (dan scan box-nya) dihapus -> progres PO perlu dimuat ulang */
+  onDeleted: () => void;
   onClose: () => void;
 }
 
-export default function SfpWeighingModal({ po, rit, date, checkerName, notify, onScan, onClose }: Props) {
+export default function SfpWeighingModal({ po, rit, date, checkerName, notify, onScan, onDeleted, onClose }: Props) {
   const [records, setRecords] = useState<SfpRecord[]>([]);
   const [photos, setPhotos] = useState<SfpPhoto[]>([]);
   const [loading, setLoading] = useState(true);
@@ -118,6 +120,18 @@ export default function SfpWeighingModal({ po, rit, date, checkerName, notify, o
     }
     setUploading(null);
     if (ok > 0) notify(`✅ ${ok} ${SFP_PHOTO_LABEL[category].toLowerCase()} tersimpan`, 'success', true);
+  };
+
+  const removeRecord = async (r: SfpRecord) => {
+    if (!window.confirm(`Hapus data timbang box ${r.serial_number}?\nScan monitoring box ini di PO ${po} ikut dihapus (Target Lot Progress berkurang).`)) return;
+    try {
+      const res = await api<{ scanDeleted: number }>(`/api/scanner/sfp-weighing?id=${r.id}`, { method: 'DELETE' });
+      setRecords(cur => cur.filter(x => x.id !== r.id));
+      notify(`🗑️ Data timbang dihapus${res.scanDeleted ? ' + scan box-nya' : ''}`, 'success', true);
+      onDeleted();
+    } catch (e) {
+      notify(`❌ ${e instanceof Error ? e.message : e}`, 'error');
+    }
   };
 
   const removePhoto = async (p: SfpPhoto) => {
@@ -247,7 +261,7 @@ export default function SfpWeighingModal({ po, rit, date, checkerName, notify, o
         {loading ? <p className="text-center text-xs text-gray-500 py-3">⏳ Memuat...</p> : (
           <>
             <SfpSummary rows={records} />
-            <SfpRecordTable rows={records} showPo={false} />
+            <SfpRecordTable rows={records} showPo={false} onDelete={removeRecord} />
           </>
         )}
       </div>

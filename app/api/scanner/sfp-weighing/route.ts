@@ -1,13 +1,15 @@
 // Penimbangan box gudang SFP (preparation / tab Monitoring). Tabel hanya bisa diakses service role.
 // GET  /api/scanner/sfp-weighing?po=&rit=&from=YYYY-MM-DD&to=YYYY-MM-DD&status=OK|NOT OK&wh=
-//      -> { rows, truncated, photos }  po tanpa rit = cari sebagian nomor PO; from/to = tanggal timbang (WIB).
+//      -> { rows, truncated, photos }  po tanpa rit = cari sebagian nomor PO; from/to = tanggal order (arrival_date).
 //      photos hanya diisi kalau po + rit persis (foto evidence TANGGAL-PO-RIT).
 // POST /api/scanner/sfp-weighing { po, rit, serial_number, actual_weight_kg }  -> { row, updated, scanned }
 //      Per box. Gross/Net/Item diambil dari barcode SN (bukan dari browser), status dihitung ulang di server dengan
 //      toleransi dari config. SN yang sama di PO + RIT -> update (timbang ulang). Foto evidence terpisah per
 //      TANGGAL-PO-RIT (/api/scanner/sfp-weighing/photos), tidak terikat ke box.
+// DELETE /api/scanner/sfp-weighing?id=  hapus data timbang 1 box + scan monitoring SN itu di PO + RIT yang sama
+//      (kebalikan dari simpan timbang = scan). Dicatat di audit log. Dari Log Scan, hapus scan juga menghapus timbangnya.
 import { NextResponse } from 'next/server';
-import { requireApiAuth } from '@/lib/auth/session';
+import { logAuditEvent, requireApiAuth } from '@/lib/auth/session';
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin';
 import { readJson } from '@/lib/dock/api';
 import { ApiError, handleApiError } from '@/lib/apiError';
@@ -66,5 +68,26 @@ export async function POST(request: Request) {
     return NextResponse.json({ row: data, updated: !!existing, scanned: (scannedCount || 0) > 0 });
   } catch (e) {
     return handleApiError(e, 'Gagal menyimpan penimbangan SFP.');
+  }
+}
+
+export async function DELETE(request: Request) {
+  const auth = await requireApiAuth('operational');
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+  try {
+    const id = Number(new URL(request.url).searchParams.get('id'));
+    if (!Number.isInteger(id) || id <= 0) throw new ApiError('ID data timbang tidak valid.');
+    const { data: row, error } = await db.from(SFP_WEIGHING_TABLE).delete().eq('id', id)
+      .select('id, po_number, arrival_time, serial_number, item, actual_weight_kg, status').maybeSingle();
+    if (error) throw error;
+    if (!row) throw new ApiError('Data timbang tidak ditemukan (mungkin sudah dihapus).', 404);
+    const { data: scans, error: sErr } = await db.from('vcp-op-scan_logs').delete()
+      .eq('po_number', row.po_number).eq('arrival_time', row.arrival_time).eq('serial_number', row.serial_number).select('id');
+    if (sErr) throw sErr;
+    const scanDeleted = (scans || []).length;
+    await logAuditEvent({ actorUserId: auth.user.user_id, eventType: 'SFP_WEIGHING_DELETED', details: { ...row, scanDeleted } }).catch(() => undefined);
+    return NextResponse.json({ ok: true, scanDeleted });
+  } catch (e) {
+    return handleApiError(e, 'Gagal menghapus data timbang.');
   }
 }

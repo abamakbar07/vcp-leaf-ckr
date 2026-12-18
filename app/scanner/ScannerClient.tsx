@@ -300,8 +300,14 @@ export default function ScannerApp() {
 
     const std = sku.get(parsed.lotCode) || 200.0;
     const projectedCt = (matchedLot.scanned_ct || 0) + parsed.netWeight / std;
-    // Box yang sudah di-scan (timbang ulang) tidak dihitung over picking; server yang menolak duplikatnya
-    if (!quietDuplicate && projectedCt > Number(matchedLot.qty_usage_ct) + 0.05) {
+    if (projectedCt > Number(matchedLot.qty_usage_ct) + 0.05) {
+      // Dari penimbangan: box yang sudah di-scan di PO ini (scan dulu baru ditimbang / timbang ulang) bukan over picking
+      if (quietDuplicate) {
+        try {
+          const { usage } = await api<{ usage: { po_number: string; arrival_time: string }[] }>(`/api/scanner/serial?sn=${encodeURIComponent(parsed.serialNumber)}`);
+          if (usage.some(u => u.po_number === po && u.arrival_time === rit)) return 'already';
+        } catch (e) { console.error('Cek SN:', e); }
+      }
       return reject(`❌ OVER PICKING! LOT [${parsed.lotCode}] sudah FULFILLED!`);
     }
 
@@ -483,9 +489,9 @@ _Reported via VCP-OP RF Scanner App_`;
           flash === 'success' ? 'bg-green-700' : flash === 'warning' ? 'bg-amber-500' : 'bg-red-600'}`} />
       )}
 
-      {/* TOAST FEEDBACK (fixed di bawah, tinggi & kontras; di atas modal supaya pesan scan dari modal penimbangan terlihat) */}
+      {/* TOAST FEEDBACK (fixed di atas layar, tinggi & kontras; di atas modal supaya pesan scan dari modal penimbangan terlihat) */}
       {feedback && (
-        <div className={`fixed left-2.5 right-2.5 bottom-3 z-[1100] pointer-events-none max-w-3xl mx-auto p-4 rounded-xl text-center font-extrabold text-base shadow-2xl ${
+        <div className={`fixed left-2.5 right-2.5 top-3 z-[1100] pointer-events-none max-w-3xl mx-auto p-4 rounded-xl text-center font-extrabold text-base shadow-2xl ${
           feedback.type === 'success' ? 'bg-green-700 text-white' :
           feedback.type === 'error' ? 'bg-red-600 text-white' : 'bg-amber-500 text-gray-900'}`}>
           {feedback.msg}
@@ -751,6 +757,7 @@ _Reported via VCP-OP RF Scanner App_`;
       {showWeigh && activePO && (
         <SfpWeighingModal
           po={activePO} rit={activeRit} date={poHeader?.arrival_date || activeDate} checkerName={checkerName} notify={notify} onScan={scanFromWeighing}
+          onDeleted={() => refreshPOInBackground(activePO, activeRit)}
           onClose={() => { setShowWeigh(false); setWeighTick(t => t + 1); inputRef.current?.focus(); }}
         />
       )}
@@ -759,7 +766,7 @@ _Reported via VCP-OP RF Scanner App_`;
         <LogsModal
           po={activePO} rit={activeRit} notify={notify}
           onClose={() => { setShowLogs(false); inputRef.current?.focus(); }}
-          onChanged={() => loadPODetails(activePO, activeRit)}
+          onChanged={() => { loadPODetails(activePO, activeRit); setWeighTick(t => t + 1); }}
         />
       )}
       {showMon && activePO && (

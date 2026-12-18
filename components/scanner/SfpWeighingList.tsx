@@ -26,7 +26,7 @@ export function SfpSummary({ rows }: { rows: SfpRecord[] }) {
   );
 }
 
-export function SfpRecordTable({ rows, showPo = true }: { rows: SfpRecord[]; showPo?: boolean }) {
+export function SfpRecordTable({ rows, showPo = true, onDelete }: { rows: SfpRecord[]; showPo?: boolean; onDelete?: (r: SfpRecord) => void }) {
   if (rows.length === 0) return <p className="text-center text-xs text-gray-400 py-4">Belum ada data penimbangan.</p>;
   return (
     <div className="max-h-[45vh] overflow-auto border border-gray-200 rounded-lg">
@@ -36,7 +36,7 @@ export function SfpRecordTable({ rows, showPo = true }: { rows: SfpRecord[]; sho
             {showPo && <th className="p-1.5">PO</th>}
             <th className="p-1.5">Serial No</th><th className="p-1.5 text-right">Net</th><th className="p-1.5 text-right">Actual</th>
             <th className="p-1.5 text-right">Act. Net</th><th className="p-1.5 text-right">GAP</th><th className="p-1.5 text-right">GAP %</th>
-            <th className="p-1.5">Status</th><th className="p-1.5">Waktu / Oleh</th>
+            <th className="p-1.5">Status</th><th className="p-1.5">Waktu / Oleh</th>{onDelete && <th className="p-1.5" />}
           </tr>
         </thead>
         <tbody>
@@ -45,7 +45,7 @@ export function SfpRecordTable({ rows, showPo = true }: { rows: SfpRecord[]; sho
             const bad = r.status !== 'OK';
             return (
               <tr key={r.id} className={`border-b ${bad ? 'bg-red-50 text-red-800' : ''}`}>
-                {showPo && <td className="p-1.5 font-semibold">{r.po_number}<div className="text-[10px] text-gray-500">{r.arrival_time}</div></td>}
+                {showPo && <td className="p-1.5 font-semibold">{r.po_number}<div className="text-[10px] text-gray-500">{r.arrival_date || "-"} · {r.arrival_time.slice(0, 5)}</div></td>}
                 <td className="p-1.5 font-mono">{r.serial_number}</td>
                 <td className="p-1.5 text-right tabular-nums">{fmtKg(Number(r.net_weight_kg))}</td>
                 <td className="p-1.5 text-right tabular-nums">{fmtKg(Number(r.actual_weight_kg))}</td>
@@ -56,6 +56,11 @@ export function SfpRecordTable({ rows, showPo = true }: { rows: SfpRecord[]; sho
                   <span className={`inline-block px-1.5 py-0.5 rounded font-extrabold ${bad ? 'bg-red-600 text-white' : 'bg-green-100 text-green-900'}`}>{r.status}</span>
                 </td>
                 <td className="p-1.5">{fmtWib(r.weighed_at)}<div className="text-[10px] text-gray-500">{r.weighed_by || '-'}</div></td>
+                {onDelete && (
+                  <td className="p-1.5">
+                    <button onClick={() => onDelete(r)} className="px-2 min-h-8 rounded-md bg-red-600 text-white text-[11px] font-bold">Hapus</button>
+                  </td>
+                )}
               </tr>
             );
           })}
@@ -126,7 +131,7 @@ export default function SfpWeighingList({ defaultPo = '', notify }: { defaultPo?
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
         <div className="col-span-2 md:col-span-1"><label className={lbl}>No. PO</label>
           <input value={po} onChange={e => setPo(e.target.value)} placeholder="Semua PO" className={cls} /></div>
-        <div><label className={lbl}>Tgl timbang dari</label><input type="date" value={from} onChange={e => setFrom(e.target.value)} className={cls} /></div>
+        <div><label className={lbl}>Tgl order dari</label><input type="date" value={from} onChange={e => setFrom(e.target.value)} className={cls} /></div>
         <div><label className={lbl}>Sampai</label><input type="date" value={to} min={from || undefined} onChange={e => setTo(e.target.value)} className={cls} /></div>
         <div className="col-span-2 md:col-span-1"><label className={lbl}>Status</label>
           <select value={status} onChange={e => setStatus(e.target.value)} className={cls}>

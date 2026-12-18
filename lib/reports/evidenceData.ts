@@ -4,6 +4,8 @@
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { STAGE_LABEL, STAGE_ORDER, type Stage } from '@/lib/stage';
 import { MIN_EVIDENCE_PHOTOS } from '@/config/reportShare';
+import { isSfpWh } from '@/config/sfpWeighing';
+import { loadSfpWeighingSummary, type SfpWeighingSummary } from './sfpWeighingReport';
 import {
   ORDER_COLUMNS, fetchOrdersOfDispatch, latestIso, loadDispatchSessions, loadShipments, sortPhotos,
   type DispatchInfo, type EvidencePhoto, type OrderRef, type PreloadInfo, type ShipmentRow,
@@ -21,6 +23,8 @@ interface ReportBase {
 export interface OrderReport extends ReportBase {
   kind: 'order'; po: string; blend: string; progress: Progress; dispatchId: number | null;
   preload: PreloadInfo | null;
+  /** Penimbangan box (hanya order WH SFP; null = bukan SFP). Detail di /r/<token>/timbang */
+  weighing: SfpWeighingSummary | null;
 }
 
 export interface DispatchReport extends ReportBase {
@@ -99,12 +103,15 @@ export async function loadOrderReport(po: string, arrivalTime: string): Promise<
   if (!order) return null;
   const o = order as unknown as OrderRef;
 
-  const [row] = await loadShipments(supabaseAdmin, [o]);
+  const [[row], weighing] = await Promise.all([
+    loadShipments(supabaseAdmin, [o]),
+    isSfpWh(o.wh_id) ? loadSfpWeighingSummary(o.po_number, o.arrival_time) : Promise.resolve(null),
+  ]);
   const dispatch = row.dispatchId ? (await loadDispatchSessions(supabaseAdmin, [row.dispatchId])).get(row.dispatchId) || null : null;
   const photos = sortPhotos([...row.monitoringPhotos, ...row.preloadPhotos, ...(dispatch?.photos || [])]);
 
   return {
-    kind: 'order', po: row.po, blend: row.blend, preload: row.preload, date: row.date, eta: row.arrivalTime, wh: row.wh,
+    kind: 'order', po: row.po, blend: row.blend, preload: row.preload, weighing, date: row.date, eta: row.arrivalTime, wh: row.wh,
     ritLabel: dispatch?.ritNumber || '', vehicle: dispatch?.vehicle || '', container: dispatch?.container || '', dispatchId: row.dispatchId,
     stage: row.stage, stageLabel: STAGE_LABEL[row.stage], progress: progressOf([row]),
     timeline: buildTimeline([row], dispatch), photos, photoCount: photos.length,
