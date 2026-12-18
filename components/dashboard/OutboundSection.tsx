@@ -10,6 +10,7 @@ import LotTable from '@/components/dashboard/LotTable';
 import RitTable from '@/components/dashboard/RitTable';
 import ShipmentExportPanel from '@/components/dashboard/ShipmentExportPanel';
 import MonitoringReportPanel from '@/components/dashboard/MonitoringReportPanel';
+import SfpWeighingPanel from '@/components/dashboard/SfpWeighingPanel';
 import { Section, StatCard, TableFallback, pctOf } from '@/components/dashboard/StatCard';
 import { buildAlerts, summarizeOutbound, type DashboardData } from '@/lib/dashboardData';
 import { exportDashboardExcel } from '@/lib/dashboardExport';
@@ -112,6 +113,9 @@ export default function OutboundSection({ data, date, wh, whs, skuMap, notify }:
 
       {/* EXPORT REKAP PENGIRIMAN (rentang tanggal) */}
       <ShipmentExportPanel defaultDate={date} whs={whs} defaultWh={wh} notify={notify} />
+
+      {/* PENIMBANGAN BOX SFP (preparation) */}
+      <SfpWeighingPanel notify={notify} />
 
       {/* PER LOT */}
       <section className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 mb-4">

@@ -12,6 +12,8 @@ import { Package, Truck, ClipboardCheck } from 'lucide-react';
 import BypassModal from '@/components/scanner/BypassModal';
 import LogsModal from '@/components/scanner/LogsModal';
 import MonitoringModal from '@/components/scanner/MonitoringModal';
+import SfpWeighingModal from '@/components/scanner/SfpWeighingModal';
+import { isSfpWh } from '@/config/sfpWeighing';
 import LoadingTab from '@/components/scanner/LoadingTab';
 import GenerateReportButton from '@/components/reports/GenerateReportButton';
 import { SegmentedTabs } from '@/components/ui/Tabs';
@@ -65,6 +67,7 @@ export default function ScannerApp() {
   const [keyboardOn, setKeyboardOn] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
   const [showMon, setShowMon] = useState(false);
+  const [showWeigh, setShowWeigh] = useState(false); // penimbangan box (khusus WH SFP)
   const [monTick, setMonTick] = useState(0); // naik setelah modal foto ditutup -> status Generate Report dicek ulang
   const [poStatus, setPoStatus] = useState<PoStatus | null>(null);
   const [statusConfirm, setStatusConfirm] = useState<{ field: 'grouping' | 'qc'; next: boolean } | null>(null);
@@ -407,7 +410,7 @@ _Reported via VCP-OP RF Scanner App_`;
 
   // Klik di area kosong -> fokus kembali ke input scan (kecuali sedang di modal / tab lain)
   const handleRootClick = (e: React.MouseEvent) => {
-    if (activeTab !== 'monitoring' || pendingScan || statusConfirm || showLogs || showMon) return;
+    if (activeTab !== 'monitoring' || pendingScan || statusConfirm || showLogs || showMon || showWeigh) return;
     if ((e.target as HTMLElement).closest('button,select,input,textarea,a,label')) return;
     inputRef.current?.focus();
   };
@@ -587,6 +590,11 @@ _Reported via VCP-OP RF Scanner App_`;
                 <button onClick={() => setShowMon(true)} className="mt-2 w-full min-h-10 rounded-md bg-amber-600 text-white text-xs font-bold">
                   📸 Monitoring Staging
                 </button>
+                {isSfpWh(poHeader?.wh_id) && (
+                  <button onClick={() => setShowWeigh(true)} className="mt-2 w-full min-h-10 rounded-md bg-indigo-600 text-white text-xs font-bold">
+                    ⚖️ Penimbangan Box SFP (wajib per box)
+                  </button>
+                )}
                 <GenerateReportButton
                   className="mt-2"
                   target={{ scope: 'order', po_number: activePO, arrival_time: activeRit }}
@@ -686,6 +694,12 @@ _Reported via VCP-OP RF Scanner App_`;
           po={activePO} rit={activeRit} notify={notify}
           onClose={() => { setShowLogs(false); inputRef.current?.focus(); }}
           onChanged={() => loadPODetails(activePO, activeRit)}
+        />
+      )}
+      {showWeigh && activePO && (
+        <SfpWeighingModal
+          po={activePO} rit={activeRit} checkerName={checkerName} notify={notify}
+          onClose={() => { setShowWeigh(false); inputRef.current?.focus(); }}
         />
       )}
       {showMon && activePO && (
