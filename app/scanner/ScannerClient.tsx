@@ -70,7 +70,11 @@ export default function ScannerApp() {
   const [keyboardOn, setKeyboardOn] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
   const [showMon, setShowMon] = useState(false);
-  const [showWeigh, setShowWeigh] = useState(false); // penimbangan box (khusus WH SFP)
+  const [showWeigh, setShowWeigh] = useState(false); // modal penimbangan box (opsional, order WH SFP)
+  // Checklist "Perlu timbang" per PO + RIT: tercentang otomatis kalau sudah ada box ditimbang; order SFP non-produksi
+  // tidak dicentang (tanpa penimbangan). weighTick naik setelah modal ditutup -> jumlah box dihitung ulang.
+  const [weigh, setWeigh] = useState<{ key: string; count: number; wanted: boolean } | null>(null);
+  const [weighTick, setWeighTick] = useState(0);
   const [monTick, setMonTick] = useState(0); // naik setelah modal foto ditutup -> status Generate Report dicek ulang
   const [poStatus, setPoStatus] = useState<PoStatus | null>(null);
   const [statusConfirm, setStatusConfirm] = useState<{ field: 'grouping' | 'qc'; next: boolean } | null>(null);
@@ -413,6 +417,35 @@ _Reported via VCP-OP RF Scanner App_`;
 
   const poHeader = allOrders.find(o => o.po_number === activePO && ritOf(o) === activeRit);
   const ibArrivalDate = poHeader?.arrival_date;
+
+  // --- PENIMBANGAN SFP (opsional) ---
+  const poIsSfp = isSfpWh(poHeader?.wh_id);
+  const weighKey = activePO && activeRit ? `${activePO}|${activeRit}` : '';
+  useEffect(() => {
+    if (!poIsSfp || !weighKey) return;
+    let alive = true;
+    const [po, rit] = weighKey.split('|');
+    api<{ rows: unknown[] }>(`/api/scanner/sfp-weighing?${new URLSearchParams({ po, rit })}`)
+      .then(r => r.rows.length, () => null)
+      .then(count => {
+        if (!alive) return;
+        setWeigh(cur => ({ key: weighKey, count: count ?? 0, wanted: (cur?.key === weighKey && cur.wanted) || (count ?? 0) > 0 }));
+      });
+    return () => { alive = false; };
+  }, [poIsSfp, weighKey, weighTick]);
+  const weighState = weigh?.key === weighKey ? weigh : null;
+  const weighWanted = !!weighState?.wanted;
+  const weighCount = weighState ? weighState.count : null;
+  const toggleWeigh = () => {
+    if (!weighKey) return;
+    if (weighWanted) {
+      if ((weighCount ?? 0) > 0) return notify('⚠️ Sudah ada box ditimbang di PO ini, checklist tidak bisa dilepas.', 'warning');
+      setWeigh({ key: weighKey, count: 0, wanted: false });
+      return;
+    }
+    setWeigh(cur => ({ key: weighKey, count: cur?.key === weighKey ? cur.count : 0, wanted: true }));
+    setShowWeigh(true);
+  };
   useEffect(() => {
     if (!ibArrivalDate) { setIbStocks({}); return; }
     const stocks: Record<string, LotStock> = {};
@@ -579,6 +612,20 @@ _Reported via VCP-OP RF Scanner App_`;
                     );
                   })}
                 </div>
+                {isSfpWh(poHeader?.wh_id) && (
+                  <div className="mt-1 border-t border-amber-200 pt-2">
+                    <label className="flex items-center gap-3 min-h-11 cursor-pointer">
+                      <input type="checkbox" checked={weighWanted} onChange={toggleWeigh} className="w-6 h-6 accent-indigo-600 flex-none" />
+                      <span className="font-bold">PERLU TIMBANG <span className="font-normal text-xs text-gray-500">(order produksi SFP)</span></span>
+                      {weighWanted && <span className="text-xs text-indigo-800 ml-auto text-right">⚖️ {weighCount ?? '…'} box ditimbang</span>}
+                    </label>
+                    {weighWanted && (
+                      <button onClick={() => setShowWeigh(true)} className="mt-1 w-full min-h-10 rounded-md bg-indigo-600 text-white text-xs font-bold">
+                        ⚖️ Buka Penimbangan Box
+                      </button>
+                    )}
+                  </div>
+                )}
                 {ibMeta && poHeader?.arrival_date && (
                   <details className="mt-3 border-t border-amber-200 pt-2" data-tick={ibTick}>
                     <summary className="cursor-pointer text-xs font-bold text-gray-700">
@@ -607,11 +654,6 @@ _Reported via VCP-OP RF Scanner App_`;
                 <button onClick={() => setShowMon(true)} className="mt-2 w-full min-h-10 rounded-md bg-amber-600 text-white text-xs font-bold">
                   📸 Monitoring Staging
                 </button>
-                {isSfpWh(poHeader?.wh_id) && (
-                  <button onClick={() => setShowWeigh(true)} className="mt-2 w-full min-h-10 rounded-md bg-indigo-600 text-white text-xs font-bold">
-                    ⚖️ Penimbangan Box SFP
-                  </button>
-                )}
                 <GenerateReportButton
                   className="mt-2"
                   target={{ scope: 'order', po_number: activePO, arrival_time: activeRit }}
@@ -709,7 +751,7 @@ _Reported via VCP-OP RF Scanner App_`;
       {showWeigh && activePO && (
         <SfpWeighingModal
           po={activePO} rit={activeRit} date={poHeader?.arrival_date || activeDate} checkerName={checkerName} notify={notify} onScan={scanFromWeighing}
-          onClose={() => { setShowWeigh(false); inputRef.current?.focus(); }}
+          onClose={() => { setShowWeigh(false); setWeighTick(t => t + 1); inputRef.current?.focus(); }}
         />
       )}
       {pendingScan && <BypassModal title={pendingScan.title} message={pendingScan.message} onConfirm={confirmBypass} onCancel={cancelBypass} />}

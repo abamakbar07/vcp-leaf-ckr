@@ -239,22 +239,27 @@ export async function GET(request: Request) {
     }
     vos.commit();
 
-    // Box WH SFP: sheet tambahan format report outbound SFP (dengan hasil penimbangan box saat preparation)
-    const sfpBoxes = boxes.filter(b => isSfpWh(b.wh));
+    // Box WH SFP: sheet tambahan format report outbound SFP (dengan hasil penimbangan box saat preparation).
+    // Penimbangan opsional (checklist "Perlu timbang"): hanya PO + RIT yang punya data timbang yang ikut sheet ini.
+    const sfpAll = boxes.filter(b => isSfpWh(b.wh));
     let sfpCount = 0;
-    if (sfpBoxes.length > 0) {
-      const pairs = new Set(sfpBoxes.map(b => `${b.po}|${b.arrivalTime}`));
-      const recs = (await sfpRecordsByPo(Array.from(new Set(sfpBoxes.map(b => b.po)))))
+    if (sfpAll.length > 0) {
+      const pairs = new Set(sfpAll.map(b => `${b.po}|${b.arrivalTime}`));
+      const recs = (await sfpRecordsByPo(Array.from(new Set(sfpAll.map(b => b.po)))))
         .filter(r => pairs.has(`${r.po_number}|${r.arrival_time}`));
-      const sfpRows = sfpRowsFromBoxes(sfpBoxes, recs);
-      const dnOf = await sfpDnLookup(Array.from(new Map(sfpBoxes.map(b => [`${b.po}|${b.arrivalTime}`, { po: b.po, rit: b.arrivalTime, date: b.date }])).values()));
-      sfpCount = sfpRows.length;
-      const sws = wb.addWorksheet('Outbound Report SFP', { views: [{ state: 'frozen', ySplit: SFP_HEADER_ROW }] });
-      writeSfpOutboundSheet(sws, sfpRows, {
-        owner: Array.from(new Set(sfpBoxes.map(b => b.wh))).join(', '),
-        reportDate: from === to ? reportDateLabel(from) : `${reportDateLabel(from)} s/d ${reportDateLabel(to)}`,
-        dn: Array.from(new Set(Array.from(dnOf.values()).flat())).sort().join(', ') || '-',
-      });
+      const weighed = new Set(recs.map(r => `${r.po_number}|${r.arrival_time}`));
+      const sfpBoxes = sfpAll.filter(b => weighed.has(`${b.po}|${b.arrivalTime}`));
+      if (recs.length > 0) {
+        const sfpRows = sfpRowsFromBoxes(sfpBoxes, recs);
+        const dnOf = await sfpDnLookup(Array.from(new Map(sfpBoxes.map(b => [`${b.po}|${b.arrivalTime}`, { po: b.po, rit: b.arrivalTime, date: b.date }])).values()));
+        sfpCount = sfpRows.length;
+        const sws = wb.addWorksheet('Outbound Report SFP', { views: [{ state: 'frozen', ySplit: SFP_HEADER_ROW }] });
+        writeSfpOutboundSheet(sws, sfpRows, {
+          owner: Array.from(new Set(recs.map(r => r.wh_id))).join(', '),
+          reportDate: from === to ? reportDateLabel(from) : `${reportDateLabel(from)} s/d ${reportDateLabel(to)}`,
+          dn: Array.from(new Set(Array.from(dnOf.values()).flat())).sort().join(', ') || '-',
+        });
+      }
     }
 
     const info = wb.addWorksheet('Filter');
@@ -271,7 +276,7 @@ export async function GET(request: Request) {
       ['Lokasi (Outbound Report)', `Urutan sumber: lokasi IB tersimpan saat scan, IB aktif, snapshot IB terakhir yang memuat SN, lalu default ${DEFAULT_OUT_LOCATION}.`],
       ['Aging Fumigation', 'Selisih hari tanggal kirim terhadap tanggal fumigasi.'],
       ['Validation Order', 'Qty order vs qty scan dalam CT (net scan / net standar SKU Master) per PO + RIT + LOT.'],
-      ['Outbound Report SFP', 'Hanya kalau ada box WH SFP: format report outbound SFP + hasil penimbangan box (status BELUM TIMBANG = box belum ditimbang).'],
+      ['Outbound Report SFP', 'Hanya PO WH SFP yang ditimbang (checklist Perlu timbang): format report outbound SFP + hasil timbang (BELUM TIMBANG = box di PO itu belum ditimbang).'],
     ].forEach(([k, v]) => info.addRow({ k, v }).commit());
     info.commit();
     await wb.commit();
