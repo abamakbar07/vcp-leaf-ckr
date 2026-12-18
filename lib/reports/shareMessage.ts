@@ -6,6 +6,7 @@ import {
 import { fmtKoli } from '@/config/dockTimeslot';
 import type { DockReport } from './dockReport';
 import type { ShareableReport } from './shareTarget';
+import { sfpWeighingText } from './sfpWeighingReport';
 
 /** Placeholder template WA dock (dipakai juga oleh rekap harian) */
 export function dockWaVars(r: DockReport, url: string): WaVars {
@@ -49,8 +50,10 @@ export function buildShareMessage(r: ShareableReport, url: string) {
     jumlah_foto: r.photoCount,
     link_report: url,
   };
+  // Baris penimbangan hanya untuk order WH SFP (order lain: baris dihapus dari template)
+  const orderTemplate = r.kind === 'order' && !r.weighing ? WA_TEMPLATE_ORDER.replace(/^Penimbangan:.*\n/m, '') : WA_TEMPLATE_ORDER;
   const text = r.kind === 'order'
-    ? renderWaMessage(WA_TEMPLATE_ORDER, { ...common, no_po: r.po, blend: r.blend })
+    ? renderWaMessage(orderTemplate, { ...common, no_po: r.po, blend: r.blend, penimbangan: sfpWeighingText(r.weighing) })
     : renderWaMessage(WA_TEMPLATE_DISPATCH, { ...common, jumlah_po: r.orders.length, daftar_po: r.orders.map(o => o.po).join(', ') });
   return { text, waUrl: buildWaShareUrl(text) };
 }

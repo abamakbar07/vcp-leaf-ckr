@@ -29,7 +29,7 @@ export default function LogsModal({ po, rit, onClose, onChanged, notify }: Props
   useEffect(() => { load(); }, [load]);
 
   const remove = async (id: number) => {
-    if (!confirm('Yakin hapus scan item ini?')) return;
+    if (!confirm('Yakin hapus scan item ini?\nData timbang SFP box ini (kalau ada) ikut terhapus.')) return;
     try {
       await api(`/api/scanner/scans?id=${id}`, { method: 'DELETE' });
       notify('🗑️ Scan dihapus!', 'success');

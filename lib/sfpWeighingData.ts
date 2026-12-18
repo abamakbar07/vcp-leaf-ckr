@@ -14,12 +14,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export interface SfpFilter { po: string; rit: string; from: string; to: string; status: string; wh: string }
 
-const nextDay = (d: string) => {
-  const [y, m, dd] = d.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, dd + 1)).toISOString().slice(0, 10);
-};
-
-/** Baca + validasi filter dari query string. po tanpa rit = cari sebagian nomor PO; from/to = tanggal timbang (WIB). */
+/** Baca + validasi filter dari query string. po tanpa rit = cari sebagian nomor PO; from/to = tanggal order (arrival_date). */
 export function readSfpFilter(sp: URLSearchParams): SfpFilter {
   const f: SfpFilter = {
     po: (sp.get('po') || '').trim(), rit: (sp.get('rit') || '').trim(),
@@ -40,11 +35,12 @@ export async function querySfpRecords(f: SfpFilter): Promise<{ rows: SfpRecord[]
     let q: any = db.from(SFP_WEIGHING_TABLE).select('*');
     if (f.po && f.rit) q = q.eq('po_number', f.po).eq('arrival_time', f.rit);
     else if (f.po) q = q.ilike('po_number', `%${f.po.replace(/[%_\\]/g, m => `\\${m}`)}%`);
-    if (f.from) q = q.gte('weighed_at', `${f.from}T00:00:00+07:00`);
-    if (f.to) q = q.lt('weighed_at', `${nextDay(f.to)}T00:00:00+07:00`);
+    // Tanggal = tanggal order (arrival_date), sama dengan report lain (bukan tanggal proses timbang)
+    if (f.from) q = q.gte('arrival_date', f.from);
+    if (f.to) q = q.lte('arrival_date', f.to);
     if (f.status) q = q.eq('status', f.status);
     if (f.wh) q = q.eq('wh_id', f.wh);
-    const { data, error } = await q.order('weighed_at', { ascending: false }).order('id', { ascending: false }).range(off, off + PAGE - 1);
+    const { data, error } = await q.order('arrival_date', { ascending: false }).order('weighed_at', { ascending: false }).order('id', { ascending: false }).range(off, off + PAGE - 1);
     if (error) throw error;
     rows.push(...(data || []));
     if (!data || data.length < PAGE) return { rows, truncated: false };
