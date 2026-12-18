@@ -4,7 +4,9 @@ import 'server-only';
 import { ApiError } from '@/lib/apiError';
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin';
 import { fetchByPo } from '@/lib/db';
-import { SFP_WEIGHING_TABLE, type SfpRecord } from '@/lib/sfpWeighing';
+import { sjDnFor } from '@/lib/tools/orderDnServer';
+import { isSfpWh } from '@/config/sfpWeighing';
+import { SFP_PHOTOS_TABLE, SFP_WEIGHING_TABLE, type SfpPhoto, type SfpRecord } from '@/lib/sfpWeighing';
 
 export const SFP_MAX_ROWS = 5000;
 const PAGE = 1000;
@@ -59,4 +61,42 @@ export async function sfpRecordsByPo(poList: string[]): Promise<SfpRecord[]> {
     if (/sfp_weighing_logs/.test(String(e?.message || '')) || e?.code === '42P01' || e?.code === 'PGRST205') return [];
     throw e;
   }
+}
+
+/** Order PO + RIT, wajib ada dan WH SFP */
+export async function sfpOrder(po: string, rit: string): Promise<{ wh_id: string; arrival_date: string | null }> {
+  const { data, error } = await db.from('vcp-op-orders').select('wh_id, arrival_date')
+    .eq('po_number', po).eq('arrival_time', rit).limit(1).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new ApiError('PO + RIT tidak ditemukan di master order.', 404);
+  if (!isSfpWh(data.wh_id)) throw new ApiError(`Penimbangan box hanya untuk WH SFP (PO ini WH ${data.wh_id || '-'}).`);
+  return data as { wh_id: string; arrival_date: string | null };
+}
+
+/** Foto evidence untuk pasangan PO + RIT (urutan waktu upload). Tabel belum dibuat -> []. */
+export async function sfpPhotosOf(pairs: { po: string; rit: string }[]): Promise<SfpPhoto[]> {
+  if (pairs.length === 0) return [];
+  const want = new Set(pairs.map(p => `${p.po}|${p.rit}`));
+  try {
+    const rows = await fetchByPo<SfpPhoto>(SFP_PHOTOS_TABLE, '*', Array.from(new Set(pairs.map(p => p.po))), ['id'], undefined, db);
+    return rows.filter(r => want.has(`${r.po_number}|${r.arrival_time}`));
+  } catch (e: any) {
+    if (/sfp_weighing_photos/.test(String(e?.message || '')) || e?.code === '42P01' || e?.code === 'PGRST205') return [];
+    throw e;
+  }
+}
+
+/** No. DN dari email order (vcp-op-order_dn_links) untuk header report, per PO + RIT. Tidak ketemu -> tidak ada di map. */
+export async function sfpDnLookup(pairs: { po: string; rit: string; date: string | null }[], max = 60): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  const uniq = Array.from(new Map(pairs.filter(p => p.date).map(p => [`${p.po}|${p.rit}`, p])).values()).slice(0, max);
+  await Promise.all(uniq.map(async p => {
+    try {
+      const dns = await sjDnFor(p.date!, p.po, p.rit);
+      const match = dns.filter(d => d.match).map(d => d.dn);
+      const list = match.length ? match : dns.length === 1 ? [dns[0].dn] : [];
+      if (list.length) out.set(`${p.po}|${p.rit}`, list);
+    } catch { /* tabel DN belum ada / gagal: header DN kosong */ }
+  }));
+  return out;
 }

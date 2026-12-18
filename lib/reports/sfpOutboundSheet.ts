@@ -1,6 +1,6 @@
 // lib/reports/sfpOutboundSheet.ts - SERVER ONLY. Sheet "Outbound Report" format SFP (dengan hasil penimbangan box),
 // mengikuti referensi Rpt_Outbound_<DN>_<tanggal>.xlsx: info report di A1:B5, header kolom di baris 7, 1 baris per box.
-// Dipakai export penimbangan SFP (1 sheet per DN) dan Export Rekap Pengiriman di dashboard (sheet "Outbound Report SFP").
+// Dipakai export penimbangan SFP (1 sheet per PO + ETA) dan Export Rekap Pengiriman di dashboard (sheet "Outbound Report SFP").
 import 'server-only';
 import type ExcelJS from 'exceljs';
 import { parseHMSBarcode } from '@/lib/utils';
@@ -23,7 +23,7 @@ const FONT = { name: 'Calibri', size: 10 } as const;
 export interface SfpObRow {
   po: string; rit: string; wh: string; serial: string; item: string; caseNo: string; pmRun: string; grade: string;
   gross: number | ''; net: number | ''; moisture: string; zoneGroup: string; zone: string; location: string;
-  fumDate: string; aging: number | ''; dn: string; rec: SfpRecord | null;
+  fumDate: string; aging: number | ''; rec: SfpRecord | null;
 }
 
 const ddmmyyyy = (ymd: string | null | undefined) => {
@@ -53,7 +53,7 @@ function toRow(box: BoxRow | undefined, rec: SfpRecord | null, po: string, rit: 
     zone: parts.length >= 3 ? parts[1] : box?.zoneId || '',
     location,
     fumDate: ddmmyyyy(box?.fumDate), aging: box?.agingDays ?? '',
-    dn: rec?.dn_number || '', rec,
+    rec,
   };
 }
 
@@ -139,3 +139,26 @@ export function writeSfpOutboundSheet(
   ws.commit?.();
 }
 
+
+/** Sheet daftar foto evidence penimbangan (per TANGGAL-PO-RIT), link bisa diklik */
+export function writeSfpPhotoSheet(ws: ExcelJS.Worksheet, photos: { arrival_date: string | null; po_number: string; arrival_time: string; category: string; photo_url: string; taken_by: string | null; created_at: string }[]) {
+  ws.columns = [{ width: 12 }, { width: 14 }, { width: 8 }, { width: 16 }, { width: 18 }, { width: 18 }, { width: 14 }];
+  const head = ws.addRow(['Tanggal', 'PO No', 'ETA', 'Jenis Foto', 'Waktu Upload (WIB)', 'Oleh', 'Foto']);
+  head.eachCell(c => {
+    c.font = { ...FONT, bold: true, color: { argb: 'FFFFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: NAVY } };
+  });
+  head.commit();
+  const sorted = [...photos].sort((a, b) => `${a.po_number}|${a.arrival_time}|${a.created_at}`.localeCompare(`${b.po_number}|${b.arrival_time}|${b.created_at}`));
+  for (const p of sorted) {
+    const r = ws.addRow([
+      ddmmyyyy(p.arrival_date), p.po_number, p.arrival_time.slice(0, 5), p.category === 'BOTTOM' ? 'Bottom' : 'Timbangan',
+      new Date(p.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }), p.taken_by || '',
+      { text: 'Lihat foto', hyperlink: p.photo_url },
+    ]);
+    r.eachCell(c => { c.font = { ...FONT }; });
+    r.getCell(7).font = { ...FONT, color: { argb: 'FF0563C1' }, underline: true };
+    r.commit();
+  }
+  ws.commit?.();
+}

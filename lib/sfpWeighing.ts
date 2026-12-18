@@ -5,9 +5,26 @@
 //   Tol (kg) = Net * Tol % / 100; Top = Net + Tol; Bottom = Net - Tol; OK kalau Bottom <= Actual Net <= Top
 
 export const SFP_WEIGHING_TABLE = 'vcp-op-sfp_weighing_logs';
+export const SFP_PHOTOS_TABLE = 'vcp-op-sfp_weighing_photos';
 
-/** Folder foto di bucket staging-evidence, sama dengan hasil sanitasi uploadPhoto() di lib/storage.ts */
-export const SFP_PHOTO_FOLDER = (po: string) => `sfpw_${po}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+/** Folder foto per TANGGAL-PO-RIT di bucket staging-evidence (sama dengan hasil sanitasi uploadPhoto() di lib/storage.ts) */
+export const SFP_PHOTO_FOLDER = (date: string, po: string, rit: string) =>
+  `sfpw_${date || 'nodate'}_${po}_${rit.slice(0, 5)}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+export type SfpPhotoCategory = 'WEIGHT' | 'BOTTOM';
+export const SFP_PHOTO_LABEL: Record<SfpPhotoCategory, string> = { WEIGHT: 'Foto Timbangan', BOTTOM: 'Foto Bottom' };
+
+export interface SfpPhoto {
+  id: number;
+  arrival_date: string | null;
+  po_number: string;
+  arrival_time: string;
+  wh_id: string;
+  category: SfpPhotoCategory;
+  photo_url: string;
+  taken_by: string | null;
+  created_at: string;
+}
 
 export type SfpStatus = 'OK' | 'NOT OK';
 
@@ -46,7 +63,6 @@ export interface SfpRecord {
   arrival_time: string;
   arrival_date: string | null;
   wh_id: string;
-  dn_number: string;
   serial_number: string;
   item: string;
   gross_weight_kg: number | string;
@@ -54,8 +70,6 @@ export interface SfpRecord {
   actual_weight_kg: number | string;
   tolerance_pct: number | string;
   status: SfpStatus;
-  photo_weighing_url: string | null;
-  photo_bottom_url: string | null;
   weighed_by: string | null;
   weighed_at: string;
 }

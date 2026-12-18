@@ -1,6 +1,6 @@
 'use client';
 // Daftar record penimbangan box SFP: filter PO / tanggal timbang (WIB) / status, ringkasan, export Excel.
-// Dipakai di modal penimbangan (tab Riwayat, scanner) dan di Dashboard > Outbound.
+// Daftar lengkap + export dipakai di Dashboard > Outbound; tabel & ringkasan juga dipakai modal penimbangan scanner.
 import { useState } from 'react';
 import { api } from '@/lib/apiClient';
 import { fmtKg, fmtWib, recordCalc, type SfpRecord } from '@/lib/sfpWeighing';
@@ -36,7 +36,7 @@ export function SfpRecordTable({ rows, showPo = true }: { rows: SfpRecord[]; sho
             {showPo && <th className="p-1.5">PO</th>}
             <th className="p-1.5">Serial No</th><th className="p-1.5 text-right">Net</th><th className="p-1.5 text-right">Actual</th>
             <th className="p-1.5 text-right">Act. Net</th><th className="p-1.5 text-right">GAP</th><th className="p-1.5 text-right">GAP %</th>
-            <th className="p-1.5">Status</th><th className="p-1.5">DN</th><th className="p-1.5">Waktu / Oleh</th><th className="p-1.5">Foto</th>
+            <th className="p-1.5">Status</th><th className="p-1.5">Waktu / Oleh</th>
           </tr>
         </thead>
         <tbody>
@@ -55,12 +55,7 @@ export function SfpRecordTable({ rows, showPo = true }: { rows: SfpRecord[]; sho
                 <td className="p-1.5">
                   <span className={`inline-block px-1.5 py-0.5 rounded font-extrabold ${bad ? 'bg-red-600 text-white' : 'bg-green-100 text-green-900'}`}>{r.status}</span>
                 </td>
-                <td className="p-1.5">{r.dn_number}</td>
                 <td className="p-1.5">{fmtWib(r.weighed_at)}<div className="text-[10px] text-gray-500">{r.weighed_by || '-'}</div></td>
-                <td className="p-1.5 space-x-1">
-                  {r.photo_weighing_url && <a href={r.photo_weighing_url} target="_blank" rel="noreferrer" className="text-blue-700 underline">Timbang</a>}
-                  {r.photo_bottom_url && <a href={r.photo_bottom_url} target="_blank" rel="noreferrer" className="text-blue-700 underline">Bottom</a>}
-                </td>
               </tr>
             );
           })}

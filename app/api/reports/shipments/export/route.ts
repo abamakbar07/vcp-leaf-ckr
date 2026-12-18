@@ -14,7 +14,7 @@ import { loadOutboundReport, type BoxRow, type ValidationRow } from '@/lib/repor
 import { fetchPaged } from '@/lib/db';
 import { serverError } from '@/lib/apiError';
 import { isSfpWh } from '@/config/sfpWeighing';
-import { sfpRecordsByPo } from '@/lib/sfpWeighingData';
+import { sfpDnLookup, sfpRecordsByPo } from '@/lib/sfpWeighingData';
 import { SFP_HEADER_ROW, reportDateLabel, sfpRowsFromBoxes, writeSfpOutboundSheet } from '@/lib/reports/sfpOutboundSheet';
 
 const CHUNK = 500;
@@ -247,12 +247,13 @@ export async function GET(request: Request) {
       const recs = (await sfpRecordsByPo(Array.from(new Set(sfpBoxes.map(b => b.po)))))
         .filter(r => pairs.has(`${r.po_number}|${r.arrival_time}`));
       const sfpRows = sfpRowsFromBoxes(sfpBoxes, recs);
+      const dnOf = await sfpDnLookup(Array.from(new Map(sfpBoxes.map(b => [`${b.po}|${b.arrivalTime}`, { po: b.po, rit: b.arrivalTime, date: b.date }])).values()));
       sfpCount = sfpRows.length;
       const sws = wb.addWorksheet('Outbound Report SFP', { views: [{ state: 'frozen', ySplit: SFP_HEADER_ROW }] });
       writeSfpOutboundSheet(sws, sfpRows, {
         owner: Array.from(new Set(sfpBoxes.map(b => b.wh))).join(', '),
         reportDate: from === to ? reportDateLabel(from) : `${reportDateLabel(from)} s/d ${reportDateLabel(to)}`,
-        dn: Array.from(new Set(recs.map(r => r.dn_number))).sort().join(', ') || '-',
+        dn: Array.from(new Set(Array.from(dnOf.values()).flat())).sort().join(', ') || '-',
       });
     }
 
