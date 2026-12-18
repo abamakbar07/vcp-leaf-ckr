@@ -12,6 +12,8 @@ import { Package, Truck, ClipboardCheck } from 'lucide-react';
 import BypassModal from '@/components/scanner/BypassModal';
 import LogsModal from '@/components/scanner/LogsModal';
 import MonitoringModal from '@/components/scanner/MonitoringModal';
+import SfpWeighingModal from '@/components/scanner/SfpWeighingModal';
+import { isSfpWh } from '@/config/sfpWeighing';
 import LoadingTab from '@/components/scanner/LoadingTab';
 import GenerateReportButton from '@/components/reports/GenerateReportButton';
 import { SegmentedTabs } from '@/components/ui/Tabs';
@@ -21,6 +23,9 @@ import { DEFAULT_FUM_LIMIT, IbCache, checkFumigation, fmtDate, ibStaleness, load
 import type { FeedbackType, Notify, Order, OrderItem, PoStatus } from '@/components/scanner/types';
 
 type ValidBarcode = Extract<ParsedBarcode, { isValid: true }>;
+/** Hasil satu scan monitoring: saved = tersimpan, pending = menunggu konfirmasi operator (bypass), already = SN sudah
+ *  di-scan di PO/RIT ini, rejected = ditolak validasi (LOT tidak ada, over picking, dll.) */
+type ScanOutcome = 'saved' | 'pending' | 'already' | 'rejected';
 
 const SCANNER_ORDER_WINDOW_DAYS = 45;
 const whOf = (o: Order) => o.wh_id || 'WH01';
@@ -65,6 +70,11 @@ export default function ScannerApp() {
   const [keyboardOn, setKeyboardOn] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
   const [showMon, setShowMon] = useState(false);
+  const [showWeigh, setShowWeigh] = useState(false); // modal penimbangan box (opsional, order WH SFP)
+  // Checklist "Perlu timbang" per PO + RIT: tercentang otomatis kalau sudah ada box ditimbang; order SFP non-produksi
+  // tidak dicentang (tanpa penimbangan). weighTick naik setelah modal ditutup -> jumlah box dihitung ulang.
+  const [weigh, setWeigh] = useState<{ key: string; count: number; wanted: boolean } | null>(null);
+  const [weighTick, setWeighTick] = useState(0);
   const [monTick, setMonTick] = useState(0); // naik setelah modal foto ditutup -> status Generate Report dicek ulang
   const [poStatus, setPoStatus] = useState<PoStatus | null>(null);
   const [statusConfirm, setStatusConfirm] = useState<{ field: 'grouping' | 'qc'; next: boolean } | null>(null);
@@ -226,7 +236,7 @@ export default function ScannerApp() {
   // --- SIMPAN SCAN ---
   // 1 request per scan: server cek PO/LOT/duplikat + SN di PO lain lalu simpan. Kalau perlu konfirmasi operator
   // (SN sudah di-scan di PO lain / fumigasi > batas), server TIDAK menyimpan dan mengembalikan saved=false.
-  const executeSaveScan = useCallback(async (parsed: ValidBarcode, po: string, rit: string, fum: FumCheck | null, confirmed: boolean) => {
+  const executeSaveScan = useCallback(async (parsed: ValidBarcode, po: string, rit: string, fum: FumCheck | null, confirmed: boolean, quietDuplicate = false): Promise<ScanOutcome> => {
     const expired = fum?.status === 'EXPIRED';
     let res: { saved: boolean; usage: { po_number: string; arrival_time: string }[]; sqlMissing: boolean };
     try {
@@ -242,7 +252,9 @@ export default function ScannerApp() {
         },
       });
     } catch (err: any) {
-      return notify(`❌ ${err.message}`, 'error');
+      if (quietDuplicate && /DUPLICATE SN/i.test(String(err?.message))) return 'already';
+      notify(`❌ ${err.message}`, 'error');
+      return 'rejected';
     }
 
     if (!res.saved) {
@@ -256,7 +268,7 @@ export default function ScannerApp() {
         title: expired ? `⚠️ FUMIGASI > ${fumLimitRef.current} HARI` : undefined,
         message: `${reasons.join('\n\n')}\n\nTetap masukkan?`,
       });
-      return;
+      return 'pending';
     }
 
     // Tampilan langsung diperbarui dari scan ini; total sebenarnya disegarkan di latar belakang (tidak menahan scan berikutnya)
@@ -269,25 +281,28 @@ export default function ScannerApp() {
     else if (fum?.status === 'UNKNOWN' || fum?.status === 'NOT_IN_IB') notify(`⚠️ [${parsed.lotCode}] OK, tapi ${fum.message}`, 'warning');
     else notify(`✅ [${parsed.lotCode}] SN OK!`, 'success');
     refreshPOInBackground(po, rit);
+    return 'saved';
   }, [applyItems, notify, refreshPOInBackground]);
 
   // --- PROSES SCAN (urutan validasi sama dengan versi statis) ---
-  const processScan = useCallback(async (raw: string, po: string, rit: string) => {
+  const processScan = useCallback(async (raw: string, po: string, rit: string, quietDuplicate = false): Promise<ScanOutcome> => {
+    const reject = (msg: string) => { notify(msg, 'error'); return 'rejected' as const; };
     const parsed = parseHMSBarcode(raw);
-    if (!parsed.isValid) return notify(`❌ ${parsed.message}`, 'error');
+    if (!parsed.isValid) return reject(`❌ ${parsed.message}`);
 
     const sku = skuRef.current;
     if (sku.size > 0 && !sku.has(parsed.lotCode)) {
-      return notify(`⚠️ LOT [${parsed.lotCode}] BELUM TERDAFTAR di SKU Master! Contact Admin.`, 'error');
+      return reject(`⚠️ LOT [${parsed.lotCode}] BELUM TERDAFTAR di SKU Master! Contact Admin.`);
     }
 
     const matchedLot = poItemsRef.current.find(i => i.lot_code === parsed.lotCode);
-    if (!matchedLot) return notify(`❌ LOT ${parsed.lotCode} TIDAK ADA dalam PO ${po}!`, 'error');
+    if (!matchedLot) return reject(`❌ LOT ${parsed.lotCode} TIDAK ADA dalam PO ${po}!`);
 
     const std = sku.get(parsed.lotCode) || 200.0;
     const projectedCt = (matchedLot.scanned_ct || 0) + parsed.netWeight / std;
-    if (projectedCt > Number(matchedLot.qty_usage_ct) + 0.05) {
-      return notify(`❌ OVER PICKING! LOT [${parsed.lotCode}] sudah FULFILLED!`, 'error');
+    // Box yang sudah di-scan (timbang ulang) tidak dihitung over picking; server yang menolak duplikatnya
+    if (!quietDuplicate && projectedCt > Number(matchedLot.qty_usage_ct) + 0.05) {
+      return reject(`❌ OVER PICKING! LOT [${parsed.lotCode}] sudah FULFILLED!`);
     }
 
     // Aturan fumigasi: umur fumigasi sampai tanggal pengiriman (arrival_date PO) tidak boleh melebihi batas.
@@ -299,8 +314,17 @@ export default function ScannerApp() {
       if (order?.arrival_date) fum = checkFumigation(ibRef.current.lookup(parsed.serialNumber), order.arrival_date, fumLimitRef.current);
     }
 
-    await executeSaveScan(parsed, po, rit, fum, false);
+    return executeSaveScan(parsed, po, rit, fum, false, quietDuplicate);
   }, [allOrders, executeSaveScan, notify]);
+
+  // Penimbangan SFP: scan SN di form timbang sekaligus jadi scan monitoring (Target Lot Progress ikut naik).
+  // Lewat antrean yang sama dengan scan biasa; SN yang sudah ada di PO ini (timbang ulang) dilewati tanpa error.
+  const scanFromWeighing = useCallback((raw: string): Promise<ScanOutcome> => {
+    const po = activePO, rit = activeRit;
+    const run = queueRef.current.then(() => processScan(raw, po, rit, true));
+    queueRef.current = run.then(() => undefined, () => undefined);
+    return run.catch(() => 'rejected' as const);
+  }, [activePO, activeRit, processScan]);
 
   // Baca nilai langsung dari input (bukan state) + antrekan scan supaya tidak balapan
   const handleScan = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -312,7 +336,7 @@ export default function ScannerApp() {
     if (!activePO) return notify('⚠️ Tolong PILIH PO TARGET terlebih dahulu!', 'warning');
 
     const po = activePO, rit = activeRit;
-    queueRef.current = queueRef.current.then(() => processScan(raw, po, rit)).catch(() => {});
+    queueRef.current = queueRef.current.then(() => processScan(raw, po, rit)).then(() => undefined, () => undefined);
   };
 
   const confirmBypass = useCallback(async () => {
@@ -393,6 +417,35 @@ _Reported via VCP-OP RF Scanner App_`;
 
   const poHeader = allOrders.find(o => o.po_number === activePO && ritOf(o) === activeRit);
   const ibArrivalDate = poHeader?.arrival_date;
+
+  // --- PENIMBANGAN SFP (opsional) ---
+  const poIsSfp = isSfpWh(poHeader?.wh_id);
+  const weighKey = activePO && activeRit ? `${activePO}|${activeRit}` : '';
+  useEffect(() => {
+    if (!poIsSfp || !weighKey) return;
+    let alive = true;
+    const [po, rit] = weighKey.split('|');
+    api<{ rows: unknown[] }>(`/api/scanner/sfp-weighing?${new URLSearchParams({ po, rit })}`)
+      .then(r => r.rows.length, () => null)
+      .then(count => {
+        if (!alive) return;
+        setWeigh(cur => ({ key: weighKey, count: count ?? 0, wanted: (cur?.key === weighKey && cur.wanted) || (count ?? 0) > 0 }));
+      });
+    return () => { alive = false; };
+  }, [poIsSfp, weighKey, weighTick]);
+  const weighState = weigh?.key === weighKey ? weigh : null;
+  const weighWanted = !!weighState?.wanted;
+  const weighCount = weighState ? weighState.count : null;
+  const toggleWeigh = () => {
+    if (!weighKey) return;
+    if (weighWanted) {
+      if ((weighCount ?? 0) > 0) return notify('⚠️ Sudah ada box ditimbang di PO ini, checklist tidak bisa dilepas.', 'warning');
+      setWeigh({ key: weighKey, count: 0, wanted: false });
+      return;
+    }
+    setWeigh(cur => ({ key: weighKey, count: cur?.key === weighKey ? cur.count : 0, wanted: true }));
+    setShowWeigh(true);
+  };
   useEffect(() => {
     if (!ibArrivalDate) { setIbStocks({}); return; }
     const stocks: Record<string, LotStock> = {};
@@ -407,7 +460,7 @@ _Reported via VCP-OP RF Scanner App_`;
 
   // Klik di area kosong -> fokus kembali ke input scan (kecuali sedang di modal / tab lain)
   const handleRootClick = (e: React.MouseEvent) => {
-    if (activeTab !== 'monitoring' || pendingScan || statusConfirm || showLogs || showMon) return;
+    if (activeTab !== 'monitoring' || pendingScan || statusConfirm || showLogs || showMon || showWeigh) return;
     if ((e.target as HTMLElement).closest('button,select,input,textarea,a,label')) return;
     inputRef.current?.focus();
   };
@@ -430,9 +483,9 @@ _Reported via VCP-OP RF Scanner App_`;
           flash === 'success' ? 'bg-green-700' : flash === 'warning' ? 'bg-amber-500' : 'bg-red-600'}`} />
       )}
 
-      {/* TOAST FEEDBACK (fixed di bawah, tinggi & kontras) */}
+      {/* TOAST FEEDBACK (fixed di bawah, tinggi & kontras; di atas modal supaya pesan scan dari modal penimbangan terlihat) */}
       {feedback && (
-        <div className={`fixed left-2.5 right-2.5 bottom-3 z-[900] max-w-3xl mx-auto p-4 rounded-xl text-center font-extrabold text-base shadow-2xl ${
+        <div className={`fixed left-2.5 right-2.5 bottom-3 z-[1100] pointer-events-none max-w-3xl mx-auto p-4 rounded-xl text-center font-extrabold text-base shadow-2xl ${
           feedback.type === 'success' ? 'bg-green-700 text-white' :
           feedback.type === 'error' ? 'bg-red-600 text-white' : 'bg-amber-500 text-gray-900'}`}>
           {feedback.msg}
@@ -559,6 +612,20 @@ _Reported via VCP-OP RF Scanner App_`;
                     );
                   })}
                 </div>
+                {isSfpWh(poHeader?.wh_id) && (
+                  <div className="mt-1 border-t border-amber-200 pt-2">
+                    <label className="flex items-center gap-3 min-h-11 cursor-pointer">
+                      <input type="checkbox" checked={weighWanted} onChange={toggleWeigh} className="w-6 h-6 accent-indigo-600 flex-none" />
+                      <span className="font-bold">PERLU TIMBANG <span className="font-normal text-xs text-gray-500">(order produksi SFP)</span></span>
+                      {weighWanted && <span className="text-xs text-indigo-800 ml-auto text-right">⚖️ {weighCount ?? '…'} box ditimbang</span>}
+                    </label>
+                    {weighWanted && (
+                      <button onClick={() => setShowWeigh(true)} className="mt-1 w-full min-h-10 rounded-md bg-indigo-600 text-white text-xs font-bold">
+                        ⚖️ Buka Penimbangan Box
+                      </button>
+                    )}
+                  </div>
+                )}
                 {ibMeta && poHeader?.arrival_date && (
                   <details className="mt-3 border-t border-amber-200 pt-2" data-tick={ibTick}>
                     <summary className="cursor-pointer text-xs font-bold text-gray-700">
@@ -678,6 +745,13 @@ _Reported via VCP-OP RF Scanner App_`;
           checkerName={checkerName} busy={statusBusy}
           onConfirm={confirmStatus}
           onCancel={() => { setStatusConfirm(null); inputRef.current?.focus(); }}
+        />
+      )}
+      {/* Penimbangan SFP dirender sebelum BypassModal supaya konfirmasi bypass dari scan timbang tampil di atasnya */}
+      {showWeigh && activePO && (
+        <SfpWeighingModal
+          po={activePO} rit={activeRit} date={poHeader?.arrival_date || activeDate} checkerName={checkerName} notify={notify} onScan={scanFromWeighing}
+          onClose={() => { setShowWeigh(false); setWeighTick(t => t + 1); inputRef.current?.focus(); }}
         />
       )}
       {pendingScan && <BypassModal title={pendingScan.title} message={pendingScan.message} onConfirm={confirmBypass} onCancel={cancelBypass} />}

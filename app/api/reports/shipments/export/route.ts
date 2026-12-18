@@ -13,6 +13,9 @@ import { ensureLinksBulk, reportUrl } from '@/lib/reports/shareLinks';
 import { loadOutboundReport, type BoxRow, type ValidationRow } from '@/lib/reports/outboundReport';
 import { fetchPaged } from '@/lib/db';
 import { serverError } from '@/lib/apiError';
+import { isSfpWh } from '@/config/sfpWeighing';
+import { sfpDnLookup, sfpRecordsByPo } from '@/lib/sfpWeighingData';
+import { SFP_HEADER_ROW, reportDateLabel, sfpRowsFromBoxes, writeSfpOutboundSheet } from '@/lib/reports/sfpOutboundSheet';
 
 const CHUNK = 500;
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
@@ -236,6 +239,29 @@ export async function GET(request: Request) {
     }
     vos.commit();
 
+    // Box WH SFP: sheet tambahan format report outbound SFP (dengan hasil penimbangan box saat preparation).
+    // Penimbangan opsional (checklist "Perlu timbang"): hanya PO + RIT yang punya data timbang yang ikut sheet ini.
+    const sfpAll = boxes.filter(b => isSfpWh(b.wh));
+    let sfpCount = 0;
+    if (sfpAll.length > 0) {
+      const pairs = new Set(sfpAll.map(b => `${b.po}|${b.arrivalTime}`));
+      const recs = (await sfpRecordsByPo(Array.from(new Set(sfpAll.map(b => b.po)))))
+        .filter(r => pairs.has(`${r.po_number}|${r.arrival_time}`));
+      const weighed = new Set(recs.map(r => `${r.po_number}|${r.arrival_time}`));
+      const sfpBoxes = sfpAll.filter(b => weighed.has(`${b.po}|${b.arrivalTime}`));
+      if (recs.length > 0) {
+        const sfpRows = sfpRowsFromBoxes(sfpBoxes, recs);
+        const dnOf = await sfpDnLookup(Array.from(new Map(sfpBoxes.map(b => [`${b.po}|${b.arrivalTime}`, { po: b.po, rit: b.arrivalTime, date: b.date }])).values()));
+        sfpCount = sfpRows.length;
+        const sws = wb.addWorksheet('Outbound Report SFP', { views: [{ state: 'frozen', ySplit: SFP_HEADER_ROW }] });
+        writeSfpOutboundSheet(sws, sfpRows, {
+          owner: Array.from(new Set(recs.map(r => r.wh_id))).join(', '),
+          reportDate: from === to ? reportDateLabel(from) : `${reportDateLabel(from)} s/d ${reportDateLabel(to)}`,
+          dn: Array.from(new Set(Array.from(dnOf.values()).flat())).sort().join(', ') || '-',
+        });
+      }
+    }
+
     const info = wb.addWorksheet('Filter');
     info.columns = [{ header: 'Parameter', key: 'k', width: 22 }, { header: 'Nilai', key: 'v', width: 40 }];
     info.getRow(1).font = { bold: true };
@@ -243,12 +269,14 @@ export async function GET(request: Request) {
       ['Tanggal dari', from], ['Tanggal sampai', to], ['WH', wh === 'ALL' ? 'Semua' : wh], ['Status', status === 'ALL' ? 'Semua' : STAGE_LABEL[status as Stage]],
       ['Jumlah baris', total],
       ['Jumlah box (Outbound Report)', boxes.length],
+      ['Jumlah box (Outbound Report SFP)', sfpCount],
       ['Diexport oleh', auth.user.full_name || auth.user.user_id],
       ['Waktu export', new Date().toLocaleString('id-ID', { timeZone: REPORT_TIMEZONE }) + ' WIB'],
       ['Catatan', `Waktu dalam WIB. Link laporan dibuat otomatis untuk baris yang punya minimal ${MIN_EVIDENCE_PHOTOS} foto bukti. Sheet Outbound Report & Validation Order sengaja mengikuti format (bahasa) report HMS.`],
       ['Lokasi (Outbound Report)', `Urutan sumber: lokasi IB tersimpan saat scan, IB aktif, snapshot IB terakhir yang memuat SN, lalu default ${DEFAULT_OUT_LOCATION}.`],
       ['Aging Fumigation', 'Selisih hari tanggal kirim terhadap tanggal fumigasi.'],
       ['Validation Order', 'Qty order vs qty scan dalam CT (net scan / net standar SKU Master) per PO + RIT + LOT.'],
+      ['Outbound Report SFP', 'Hanya PO WH SFP yang ditimbang (checklist Perlu timbang): format report outbound SFP + hasil timbang (BELUM TIMBANG = box di PO itu belum ditimbang).'],
     ].forEach(([k, v]) => info.addRow({ k, v }).commit());
     info.commit();
     await wb.commit();
