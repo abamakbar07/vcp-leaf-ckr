@@ -31,7 +31,7 @@ export interface InboundLog {
 export interface DocItemInput { sku: string; description: string; expected_qty: number; uom: string }
 
 export interface DocInput {
-  wh_id: string; container_no: string; dn_no: string; trip_no: number; doc_date: string; notes: string;
+  wh_id: string; container_no: string; dn_no: string; trip_no: number | null; doc_date: string; notes: string;
   items: DocItemInput[];
 }
 
@@ -101,8 +101,8 @@ export function parseDocHeader(raw: any): Result<Omit<DocInput, 'items'>> {
   if (container_no.length > 40) return { ok: false, error: 'No. Container terlalu panjang.' };
   if (!refKey(dn_no)) return { ok: false, error: 'No. DN wajib diisi.' };
   if (dn_no.length > 60) return { ok: false, error: 'No. DN terlalu panjang.' };
-  if (!tripRaw) return { ok: false, error: 'Ritase wajib diisi.' };
-  if (trip_no === null) return { ok: false, error: `Ritase "${tripRaw}" tidak valid (angka bulat 1-999).` };
+  // Ritase boleh kosong: untuk bongkar urutan kedatangan sering belum diketahui
+  if (tripRaw && trip_no === null) return { ok: false, error: `Ritase "${tripRaw}" tidak valid (angka bulat 1-999).` };
   if (!doc_date) return { ok: false, error: 'Tanggal wajib diisi (YYYY-MM-DD).' };
   return { ok: true, value: { wh_id, container_no, dn_no, trip_no, doc_date, notes } };
 }
@@ -227,7 +227,7 @@ export function parseDocRows(raw: Record<string, any>[], defaults: { wh_id: stri
       // Header diisi user di layar preview
       const it = parseDocItems(g.items);
       if (!it.ok) { rowErrors.push({ row: g.rows[0], error: it.error }); return; }
-      docs.push({ wh_id: normWh(g.header.wh_id), container_no: '', dn_no: '', trip_no: asTrip(g.header.trip_no) || 1, doc_date: asYmd(g.header.doc_date) || defaults.doc_date, notes: '', items: it.value, rows: g.rows });
+      docs.push({ wh_id: normWh(g.header.wh_id), container_no: '', dn_no: '', trip_no: asTrip(g.header.trip_no), doc_date: asYmd(g.header.doc_date) || defaults.doc_date, notes: '', items: it.value, rows: g.rows });
     }
   });
 

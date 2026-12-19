@@ -10,7 +10,8 @@ export interface DockPlan {
   material: Material;
   container_no: string;
   dn_no: string;
-  trip_no: number;
+  /** null = urutan rit belum diketahui (mis. bongkar) */
+  trip_no: number | null;
   chamber: Chamber | null;
   dock_no: string | null;
   notes: string | null;

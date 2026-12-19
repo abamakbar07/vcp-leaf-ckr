@@ -114,7 +114,7 @@ export function parseRegistration(body: any): Result<RegistrationInput> {
 // ---------------------------------------------------------------------------------------------------
 export interface PlanInput {
   plan_date: string; slot_time: string | null; vendor_name: string; direction: Direction; material: Material;
-  container_no: string; dn_no: string; trip_no: number; chamber: Chamber | null; dock_no: string | null; notes: string | null;
+  container_no: string; dn_no: string; trip_no: number | null; chamber: Chamber | null; dock_no: string | null; notes: string | null;
 }
 
 /** Satu baris plan (manual / hasil import Excel yang sudah dipetakan ke nama field) */
@@ -127,7 +127,7 @@ export function parsePlan(raw: any): Result<PlanInput> {
   const chamberRaw = str(raw?.chamber);
   const chamber = asChamber(chamberRaw);
   const tripRaw = str(raw?.trip_no);
-  const trip = tripRaw ? asTrip(tripRaw) : 1;
+  const trip = tripRaw ? asTrip(tripRaw) : null; // kosong = rit belum diketahui
   const containerRaw = normRef(raw?.container_no);
   const cc = checkContainer(containerRaw);
   const container = cc.ok ? cc.value || '' : cc.code === 'check' ? cc.value : containerRaw;
@@ -139,7 +139,7 @@ export function parsePlan(raw: any): Result<PlanInput> {
   if (!direction) return { ok: false, error: 'Kegiatan wajib LOADING atau UNLOADING.' };
   if (!material) return { ok: false, error: 'Jenis wajib LEAF_CLOVE atau SUNDRIES.' };
   if (chamberRaw && !chamber) return { ok: false, error: `Chamber "${chamberRaw}" tidak dikenal (${CHAMBERS.join(', ')}).` };
-  if (!trip) return { ok: false, error: 'Trip ke- harus angka ≥ 1.' };
+  if (tripRaw && !trip) return { ok: false, error: 'Trip ke- harus angka ≥ 1 (atau kosongkan).' };
   if (!container && !dn) return { ok: false, error: 'Isi minimal No. Kontainer atau No. DN.' };
   if (container.length > 20 || dn.length > 40) return { ok: false, error: 'No. kontainer / DN terlalu panjang.' };
   if (vendor.length > 100) return { ok: false, error: 'Nama vendor terlalu panjang.' };
