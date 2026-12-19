@@ -11,6 +11,7 @@ import {
   asChamber, asDirection, asMaterial, asTrip, normPhone, normRef, normSpaces, normVehicle, str,
 } from '@/lib/dock/validate';
 import { errorResponse, parseId, readJson } from '@/lib/dock/api';
+import { checkContainer } from '@/lib/dock/containerNo';
 
 export async function GET(_request: Request, ctx: RouteContext<'/api/dock/arrivals/[id]'>) {
   const auth = await requireApiAuth('dock');
@@ -33,7 +34,13 @@ function parsePatch(body: any): Parsed {
   const patch: ArrivalPatch = {};
   const has = (k: string) => Object.prototype.hasOwnProperty.call(body, k);
 
-  if (has('container_no')) { const v = normRef(body.container_no); if (v.length > 20) return { ok: false, error: 'No. kontainer terlalu panjang.' }; patch.container_no = v || null; }
+  if (has('container_no')) {
+    // Format ISO 6346 wajib; cek digit tidak cocok boleh disimpan staf kalau sudah dicek fisik (container_force)
+    const c = checkContainer(body.container_no);
+    if (c.ok) patch.container_no = c.value;
+    else if (c.code === 'check' && body.container_force === true) patch.container_no = c.value;
+    else return { ok: false, error: c.error };
+  }
   if (has('seal_no')) { const v = normRef(body.seal_no); if (v.length > 30) return { ok: false, error: 'No. seal terlalu panjang.' }; patch.seal_no = v || null; }
   if (has('dn_no')) { const v = normRef(body.dn_no); if (v.length > 40) return { ok: false, error: 'No. DN terlalu panjang.' }; patch.dn_no = v || null; }
   if (has('trip_no')) {

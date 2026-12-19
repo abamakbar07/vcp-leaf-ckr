@@ -10,6 +10,7 @@ import { fmtDate, fmtEta } from '@/config/reportShare';
 import { getVal, parseExcelDate, parseExcelTime, readFirstSheet, writeWorkbook } from '@/lib/excel';
 import type { ArrivalItem, PlanItem } from '@/lib/dock/types';
 import { BTN, INPUT, PlanDiffBadge, StatusBadge, api, timeWib, type Notify } from './ui';
+import ContainerHint from './ContainerHint';
 
 interface PlanForm {
   plan_date: string; slot_time: string; vendor_name: string; direction: string; material: string;
@@ -262,7 +263,7 @@ function PlanEditor({ title, form, busy, onChange, onSave, onClose }: {
               {MATERIALS.map(m => <option key={m} value={m}>{MATERIAL_LABEL[m]}</option>)}
             </select>
           ) })}
-          {F({ label: 'No. Kontainer', children: <input value={form.container_no} onChange={e => set('container_no', e.target.value.toUpperCase())} className={`${INPUT} uppercase`} /> })}
+          {F({ label: 'No. Kontainer', children: <><input value={form.container_no} onChange={e => set('container_no', e.target.value.toUpperCase())} className={`${INPUT} uppercase`} /><ContainerHint value={form.container_no} /></> })}
           {F({ label: 'No. DN', children: <input value={form.dn_no} onChange={e => set('dn_no', e.target.value.toUpperCase())} className={`${INPUT} uppercase`} /> })}
           {F({ label: 'Trip ke- *', children: <input value={form.trip_no} inputMode="numeric" onChange={e => set('trip_no', e.target.value.replace(/\D/g, ''))} className={INPUT} /> })}
           {F({ label: 'Chamber WH', children: (

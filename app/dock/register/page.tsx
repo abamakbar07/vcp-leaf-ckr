@@ -5,6 +5,8 @@ import {
   DIRECTIONS, DIRECTION_LABEL, MATERIALS, MATERIAL_LABEL, wibDate, type Direction, type Material,
 } from '@/config/dockTimeslot';
 import { fmtDate } from '@/config/reportShare';
+import { checkContainer } from '@/lib/dock/containerNo';
+import ContainerHint from '@/components/dock/ContainerHint';
 
 interface Done { queue_no: string; arrival_date: string; vehicle_no: string; chamber: string | null; dock_no: string | null; existing?: boolean; evidence_path?: string | null }
 interface Form {
@@ -41,6 +43,8 @@ export default function DockRegisterPage() {
     setError('');
     if (!form.direction) return setError('Pilih Loading atau Unloading.');
     if (!form.material) return setError('Pilih jenis muatan.');
+    const cont = checkContainer(form.container_no);
+    if (!cont.ok) return setError(cont.error);
     setBusy(true);
     try {
       const res = await fetch('/api/dock/register', {
@@ -129,7 +133,9 @@ export default function DockRegisterPage() {
 
             <Field label="Nomor Kontainer (opsional)">
               <input value={form.container_no} onChange={e => set('container_no', e.target.value.toUpperCase())} maxLength={20}
-                placeholder="Kosongkan jika tidak tahu" autoCapitalize="characters" className={`${INPUT} uppercase`} />
+                placeholder="Contoh: TDCU5600531" autoCapitalize="characters" autoComplete="off" className={`${INPUT} uppercase`} />
+              <p className="text-[11px] text-gray-500 mt-1">Lihat di pintu kontainer: 4 huruf + 7 angka. <strong>Bukan nomor polisi.</strong> Kosongkan jika tidak membawa kontainer.</p>
+              <ContainerHint value={form.container_no} />
             </Field>
 
             {/* honeypot: disembunyikan dari manusia, diisi bot */}

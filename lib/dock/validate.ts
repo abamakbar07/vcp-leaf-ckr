@@ -3,6 +3,7 @@
 import {
   CHAMBERS, DIRECTIONS, MATERIALS, type Chamber, type Direction, type Material,
 } from '@/config/dockTimeslot';
+import { checkContainer } from './containerNo';
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -91,7 +92,7 @@ export function parseRegistration(body: any): Result<RegistrationInput> {
   const vehicle = normVehicle(body?.vehicle_no);
   const driver = normSpaces(body?.driver_name);
   const phone = normPhone(body?.driver_phone);
-  const container = normRef(body?.container_no);
+  const container = checkContainer(body?.container_no);
 
   if (!lenOk(vendor, 2, 100)) return { ok: false, error: 'Nama vendor wajib diisi (2-100 karakter).' };
   if (!direction) return { ok: false, error: 'Pilih Loading atau Unloading.' };
@@ -99,13 +100,13 @@ export function parseRegistration(body: any): Result<RegistrationInput> {
   if (!lenOk(vehicle.replace(/\s/g, ''), 3, 12)) return { ok: false, error: 'Nomor kendaraan tidak valid (contoh: B 1234 XYZ).' };
   if (!lenOk(driver, 2, 60)) return { ok: false, error: 'Nama driver wajib diisi (2-60 karakter).' };
   if (!phone) return { ok: false, error: 'Nomor HP tidak valid (contoh: 081234567890).' };
-  if (container.length > 20) return { ok: false, error: 'Nomor kontainer terlalu panjang.' };
+  if (!container.ok) return { ok: false, error: container.error };
 
   return {
     ok: true,
     value: {
       vendor_name: vendor, direction, material, vehicle_no: vehicle, driver_name: driver,
-      driver_phone: phone, container_no: container || null,
+      driver_phone: phone, container_no: container.value,
     },
   };
 }
@@ -127,7 +128,9 @@ export function parsePlan(raw: any): Result<PlanInput> {
   const chamber = asChamber(chamberRaw);
   const tripRaw = str(raw?.trip_no);
   const trip = tripRaw ? asTrip(tripRaw) : 1;
-  const container = normRef(raw?.container_no);
+  const containerRaw = normRef(raw?.container_no);
+  const cc = checkContainer(containerRaw);
+  const container = cc.ok ? cc.value || '' : cc.code === 'check' ? cc.value : containerRaw;
   const dn = normRef(raw?.dn_no);
   const vendor = normSpaces(raw?.vendor_name);
 

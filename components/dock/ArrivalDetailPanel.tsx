@@ -8,7 +8,9 @@ import {
 import { fmtDate, fmtDateTime, fmtEta } from '@/config/reportShare';
 import type { ArrivalDetail, PlanItem, PlanSuggestion } from '@/lib/dock/types';
 import GenerateReportButton from '@/components/reports/GenerateReportButton';
+import { checkContainer } from '@/lib/dock/containerNo';
 import ArrivalEditForm from './ArrivalEditForm';
+import ContainerHint from './ContainerHint';
 import DriverLinkCard from './DriverLinkCard';
 import PhotoChecklist from './PhotoChecklist';
 import TotalKoliField from './TotalKoliField';
@@ -82,6 +84,15 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
   }, [onClose]);
 
   const patch = async (body: Record<string, unknown>, okMsg: string) => {
+    // No. kontainer: format salah ditolak; cek digit tidak cocok boleh disimpan setelah konfirmasi cek fisik
+    if (typeof body.container_no === 'string' && body.container_no !== (a?.container_no || '')) {
+      const c = checkContainer(body.container_no);
+      if (!c.ok && c.code !== 'check') { notify(`❌ ${c.error}`, 'error'); return false; }
+      if (!c.ok) {
+        if (!confirm(`${c.error}\n\nSudah dicek fisik dan memang begitu tertulis? OK = simpan apa adanya.`)) return false;
+        body = { ...body, container_force: true };
+      }
+    }
     setBusy(true);
     try {
       apply((await api<{ arrival: ArrivalDetail }>(`/api/dock/arrivals/${arrivalId}`, { method: 'PATCH', json: body })).arrival);
@@ -214,7 +225,7 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
       {/* Data armada */}
       <Card title="Data kontainer & penempatan">
         <div className="grid grid-cols-2 gap-2">
-          <Labeled label="No. Kontainer"><input value={form.container_no} disabled={locked} onChange={e => setForm({ ...form, container_no: e.target.value.toUpperCase() })} className={`${INPUT} uppercase`} /></Labeled>
+          <Labeled label="No. Kontainer"><input value={form.container_no} disabled={locked} onChange={e => setForm({ ...form, container_no: e.target.value.toUpperCase() })} className={`${INPUT} uppercase`} />{form.container_no !== (a.container_no || '') && <ContainerHint value={form.container_no} />}</Labeled>
           <Labeled label="No. Seal"><input value={form.seal_no} disabled={locked} onChange={e => setForm({ ...form, seal_no: e.target.value.toUpperCase() })} className={`${INPUT} uppercase`} /></Labeled>
           <Labeled label="No. DN"><input value={form.dn_no} disabled={locked} onChange={e => setForm({ ...form, dn_no: e.target.value.toUpperCase() })} className={`${INPUT} uppercase`} /></Labeled>
           <Labeled label="Trip ke-"><input value={form.trip_no} disabled={locked} inputMode="numeric" onChange={e => setForm({ ...form, trip_no: e.target.value.replace(/\D/g, '') })} className={INPUT} /></Labeled>
