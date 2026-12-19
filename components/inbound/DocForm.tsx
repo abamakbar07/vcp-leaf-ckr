@@ -29,7 +29,7 @@ export default function DocForm({ initial, addSkus = [], skuWeights, typeMap, wh
   const d = initial?.doc;
   const [container, setContainer] = useState(d?.container_no || '');
   const [dn, setDn] = useState(d?.dn_no || '');
-  const [trip, setTrip] = useState(d?.trip_no ? String(d.trip_no) : editing ? '' : '1');
+  const [trip, setTrip] = useState(d?.trip_no ? String(d.trip_no) : '');
   const [date, setDate] = useState(d?.asn_date?.slice(0, 10) || todayWib());
   const [wh, setWh] = useState(() => d?.wh_id || (typeof window !== 'undefined' ? localStorage.getItem(WH_KEY) || '' : '') || whOptions[0] || '');
   const [notes, setNotes] = useState(d?.notes || '');
@@ -108,8 +108,8 @@ export default function DocForm({ initial, addSkus = [], skuWeights, typeMap, wh
           <input value={dn} onChange={e => setDn(e.target.value.toUpperCase())} placeholder="DN-0001" autoCapitalize="characters" autoComplete="off" className={`${INPUT} font-mono`} />
         </div>
         <div>
-          <label className={LABEL}>Ritase *</label>
-          <input value={trip} onChange={e => setTrip(e.target.value.replace(/\D/g, ''))} inputMode="numeric" placeholder="1" className={INPUT} />
+          <label className={LABEL}>Ritase</label>
+          <input value={trip} onChange={e => setTrip(e.target.value.replace(/\D/g, ''))} inputMode="numeric" placeholder="Kosong = belum tahu" className={INPUT} />
         </div>
         <div>
           <label className={LABEL}>Tanggal *</label>

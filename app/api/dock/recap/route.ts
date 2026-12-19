@@ -52,7 +52,7 @@ export async function POST(request: Request) {
     };
 
     const tidakDatang = notArrived.length
-      ? notArrived.map(p => `- ${p.slot_time ? `${fmtEta(p.slot_time)} ` : ''}${p.vendor_name || '-'} · Kontainer ${p.container_no || '-'} · DN ${p.dn_no || '-'} · Rit ke-${p.trip_no}`).join('\n')
+      ? notArrived.map(p => `- ${p.slot_time ? `${fmtEta(p.slot_time)} ` : ''}${p.vendor_name || '-'} · Kontainer ${p.container_no || '-'} · DN ${p.dn_no || '-'} · Rit ke-${p.trip_no ?? '-'}`).join('\n')
       : '-';
 
     const message = renderWaMessage(WA_TEMPLATE_DOCK_DAILY, {

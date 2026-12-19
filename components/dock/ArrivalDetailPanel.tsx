@@ -8,7 +8,9 @@ import {
 import { fmtDate, fmtDateTime, fmtEta } from '@/config/reportShare';
 import type { ArrivalDetail, PlanItem, PlanSuggestion } from '@/lib/dock/types';
 import GenerateReportButton from '@/components/reports/GenerateReportButton';
+import { checkContainer } from '@/lib/dock/containerNo';
 import ArrivalEditForm from './ArrivalEditForm';
+import ContainerHint from './ContainerHint';
 import DriverLinkCard from './DriverLinkCard';
 import PhotoChecklist from './PhotoChecklist';
 import TotalKoliField from './TotalKoliField';
@@ -82,6 +84,15 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
   }, [onClose]);
 
   const patch = async (body: Record<string, unknown>, okMsg: string) => {
+    // No. kontainer: format salah ditolak; cek digit tidak cocok boleh disimpan setelah konfirmasi cek fisik
+    if (typeof body.container_no === 'string' && body.container_no !== (a?.container_no || '')) {
+      const c = checkContainer(body.container_no);
+      if (!c.ok && c.code !== 'check') { notify(`❌ ${c.error}`, 'error'); return false; }
+      if (!c.ok) {
+        if (!confirm(`${c.error}\n\nSudah dicek fisik dan memang begitu tertulis? OK = simpan apa adanya.`)) return false;
+        body = { ...body, container_force: true };
+      }
+    }
     setBusy(true);
     try {
       apply((await api<{ arrival: ArrivalDetail }>(`/api/dock/arrivals/${arrivalId}`, { method: 'PATCH', json: body })).arrival);
@@ -172,7 +183,7 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
             <div className="flex flex-wrap items-center gap-1 font-bold">
               Plan {fmtDate(a.plan.plan_date)}{a.plan.slot_time ? ` ${fmtEta(a.plan.slot_time)}` : ''} <PlanDiffBadge diff={a.planDayDiff} />
             </div>
-            <div className="text-gray-700">{a.plan.vendor_name || '-'} · Kont {a.plan.container_no || '-'} · DN {a.plan.dn_no || '-'} · Trip {a.plan.trip_no} · {a.plan.chamber || '-'} Dock {a.plan.dock_no || '-'}</div>
+            <div className="text-gray-700">{a.plan.vendor_name || '-'} · Kont {a.plan.container_no || '-'} · DN {a.plan.dn_no || '-'} · Trip {a.plan.trip_no ?? '-'} · {a.plan.chamber || '-'} Dock {a.plan.dock_no || '-'}</div>
             {!closed && <button type="button" disabled={busy} onClick={() => link(null)} className="mt-1 underline text-red-700 font-bold">Lepas link plan</button>}
           </div>
         ) : (
@@ -200,7 +211,7 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
             {found.map(p => (
               <li key={p.id} className="flex items-center justify-between gap-2 text-xs border border-gray-200 rounded p-1.5">
                 <span>
-                  <strong>{fmtDate(p.plan_date)}</strong> · {p.vendor_name || '-'} · Kont {p.container_no || '-'} · DN {p.dn_no || '-'} · Trip {p.trip_no}
+                  <strong>{fmtDate(p.plan_date)}</strong> · {p.vendor_name || '-'} · Kont {p.container_no || '-'} · DN {p.dn_no || '-'} · Trip {p.trip_no ?? '-'}
                   {p.arrival && <span className="text-orange-700"> · sudah dipakai {p.arrival.queue_no}</span>}
                 </span>
                 <button type="button" disabled={busy || (!!p.arrival && p.arrival.id !== a.id)} onClick={() => link(p.id)}
@@ -214,7 +225,7 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
       {/* Data armada */}
       <Card title="Data kontainer & penempatan">
         <div className="grid grid-cols-2 gap-2">
-          <Labeled label="No. Kontainer"><input value={form.container_no} disabled={locked} onChange={e => setForm({ ...form, container_no: e.target.value.toUpperCase() })} className={`${INPUT} uppercase`} /></Labeled>
+          <Labeled label="No. Kontainer"><input value={form.container_no} disabled={locked} onChange={e => setForm({ ...form, container_no: e.target.value.toUpperCase() })} className={`${INPUT} uppercase`} />{form.container_no !== (a.container_no || '') && <ContainerHint value={form.container_no} />}</Labeled>
           <Labeled label="No. Seal"><input value={form.seal_no} disabled={locked} onChange={e => setForm({ ...form, seal_no: e.target.value.toUpperCase() })} className={`${INPUT} uppercase`} /></Labeled>
           <Labeled label="No. DN"><input value={form.dn_no} disabled={locked} onChange={e => setForm({ ...form, dn_no: e.target.value.toUpperCase() })} className={`${INPUT} uppercase`} /></Labeled>
           <Labeled label="Trip ke-"><input value={form.trip_no} disabled={locked} inputMode="numeric" onChange={e => setForm({ ...form, trip_no: e.target.value.replace(/\D/g, '') })} className={INPUT} /></Labeled>
@@ -291,7 +302,7 @@ function SuggestionRow({ s, busy, onLink }: { s: PlanSuggestion; busy: boolean; 
           {fmtDate(p.plan_date)}{p.slot_time ? ` ${fmtEta(p.slot_time)}` : ''} · {p.chamber || '-'} Dock {p.dock_no || '-'}
           <span className="px-1.5 rounded bg-gray-100 text-gray-700 font-semibold" title={planDiffLabel(s.dayDiff)}>{s.dayDiff === 0 ? 'H' : s.dayDiff > 0 ? `H+${s.dayDiff}` : `H${s.dayDiff}`}</span>
         </div>
-        <div className="text-gray-600 truncate">{p.vendor_name || '-'} · Kont {p.container_no || '-'} · DN {p.dn_no || '-'} · Trip {p.trip_no}</div>
+        <div className="text-gray-600 truncate">{p.vendor_name || '-'} · Kont {p.container_no || '-'} · DN {p.dn_no || '-'} · Trip {p.trip_no ?? '-'}</div>
         <div className="text-[10px] text-gray-500">{s.reasons.join(' · ') || 'Kemiripan rendah'}</div>
       </div>
       <button type="button" disabled={busy} onClick={onLink} className={`${BTN} bg-indigo-700 text-white flex-none`}>Link</button>

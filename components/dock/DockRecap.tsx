@@ -119,7 +119,7 @@ export default function DockRecap({ notify }: { notify: Notify }) {
       })));
       const noShow = r.notArrived.map(p => ({
         'Tgl Rencana': p.plan_date, 'Jam': p.slot_time ? fmtEta(p.slot_time) : '-', 'Pemasok': p.vendor_name, 'Kegiatan': DIRECTION_SHORT[p.direction],
-        'Jenis': MATERIAL_LABEL[p.material], 'No. Kontainer': p.container_no || '-', 'No. DN': p.dn_no || '-', 'Rit ke-': p.trip_no,
+        'Jenis': MATERIAL_LABEL[p.material], 'No. Kontainer': p.container_no || '-', 'No. DN': p.dn_no || '-', 'Rit ke-': p.trip_no ?? '-',
         'Chamber': p.chamber || '-', 'Dock': p.dock_no || '-', 'Status': p.matchStatus === 'NO_SHOW' ? 'Tidak datang' : 'Belum datang',
       }));
       await writeWorkbook([
@@ -188,7 +188,7 @@ export default function DockRecap({ notify }: { notify: Notify }) {
               <div className="mt-3 text-xs">
                 <div className="font-bold text-red-700 mb-1">Plan belum / tidak datang ({shown.notArrived.length})</div>
                 <ul className="list-disc ml-5 text-gray-700">
-                  {shown.notArrived.map(p => <li key={p.id}>{p.vendor_name || '-'} · Kontainer {p.container_no || '-'} · DN {p.dn_no || '-'} · Rit ke-{p.trip_no}</li>)}
+                  {shown.notArrived.map(p => <li key={p.id}>{p.vendor_name || '-'} · Kontainer {p.container_no || '-'} · DN {p.dn_no || '-'} · Rit ke-{p.trip_no ?? '-'}</li>)}
                 </ul>
               </div>
             )}

@@ -30,7 +30,7 @@ export interface DockVehicleRow {
 
 export interface DockPlanRow {
   id: number; slot: string | null; vendor: string; direction: Direction; material: Material;
-  container: string; dn: string; trip: number; chamber: Chamber | null;
+  container: string; dn: string; trip: number | null; chamber: Chamber | null;
   status: 'ARRIVED' | 'PENDING' | 'NO_SHOW'; vehicle: string | null;
 }
 
