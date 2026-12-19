@@ -5,6 +5,7 @@ import { api } from '@/lib/apiClient';
 import { DCC_STATUS_LABEL, type DccCountDetail, type DccLocRow, type DccOverview } from '@/lib/dcc';
 import { sortLayouts } from '@/config/dccLayouts';
 import { CountScreen } from './CountScreen';
+import { VoidCountDialog } from './VoidCountDialog';
 import { DccCard, fmtDate, fmtNum, fmtPct, type Notify } from './ui';
 
 type StatusFilter = 'todo' | 'BELUM' | 'SEDANG' | 'SELESAI' | 'all';
@@ -18,6 +19,7 @@ export function CountTab({ data, notify, active, onActive, onChanged }: {
   const [status, setStatus] = useState<StatusFilter>('todo');
   const [planOnly, setPlanOnly] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [voidTarget, setVoidTarget] = useState<{ countId: number; locationId: string } | null>(null);
 
   const inCycle = useMemo(() => data.locations.filter(l => l.in_cycle && l.active), [data.locations]);
   const layouts = useMemo(() => sortLayouts(inCycle.map(l => l.layout)), [inCycle]);
@@ -99,8 +101,8 @@ export function CountTab({ data, notify, active, onActive, onChanged }: {
         {list.length === 0 ? <p className="text-xs text-gray-500">Tidak ada lokasi dengan filter ini.</p> : (
           <ul className="max-h-[60vh] divide-y divide-gray-100 overflow-y-auto">
             {list.slice(0, 400).map(l => (
-              <li key={l.location_id}>
-                <button type="button" disabled={busy} onClick={() => start(l.location_id)} className="flex min-h-11 w-full items-center gap-2 px-1 py-1.5 text-left hover:bg-gray-50 disabled:opacity-50">
+              <li key={l.location_id} className="flex items-center gap-1">
+                <button type="button" disabled={busy} onClick={() => start(l.location_id)} className="flex min-h-11 min-w-0 flex-1 items-center gap-2 px-1 py-1.5 text-left hover:bg-gray-50 disabled:opacity-50">
                   <span className="min-w-0 flex-1">
                     <span className="block break-all font-mono text-sm font-bold text-gray-900">{l.location_id}</span>
                     <span className="block text-[11px] text-gray-500">
@@ -110,10 +112,16 @@ export function CountTab({ data, notify, active, onActive, onChanged }: {
                   </span>
                   <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${badge(l)}`}>{DCC_STATUS_LABEL[l.status ?? 'BELUM']}</span>
                 </button>
+                {l.status === 'SEDANG' && l.count_id && (
+                  <button type="button" disabled={busy} onClick={() => setVoidTarget({ countId: l.count_id!, locationId: l.location_id })}
+                    aria-label={`Batalkan hitungan ${l.location_id}`}
+                    className="min-h-9 shrink-0 rounded-lg border border-red-300 bg-white px-2 text-[11px] font-bold text-red-700 hover:bg-red-50 disabled:opacity-50">Batalkan</button>
+                )}
               </li>
             ))}
           </ul>
         )}
+        <VoidCountDialog target={voidTarget} notify={notify} onClose={() => setVoidTarget(null)} onDone={() => { setVoidTarget(null); onChanged(); }} />
         {list.length > 400 && <p className="mt-1 text-[11px] text-gray-500">Menampilkan 400 lokasi pertama. Pakai filter denah.</p>}
       </DccCard>
     </div>

@@ -9,8 +9,8 @@ import { DccHeatmap } from './DccHeatmap';
 import { LocationDetail } from './LocationDetail';
 import { DccCard, HEAT, HEAT_LEGEND, HEAT_MODE_LABEL, Kpi, fmtDate, fmtNum, fmtPct, type HeatMode, type Notify } from './ui';
 
-export function DashboardTab({ data, canScan, onCount, notify }: {
-  data: DccOverview; canScan: boolean; onCount: (locationId: string) => void; notify: Notify;
+export function DashboardTab({ data, canScan, onCount, notify, onChanged }: {
+  data: DccOverview; canScan: boolean; onCount: (locationId: string) => void; notify: Notify; onChanged: () => void;
 }) {
   const [mode, setMode] = useState<HeatMode>('status');
   const [layout, setLayout] = useState('');
@@ -144,7 +144,7 @@ export function DashboardTab({ data, canScan, onCount, notify }: {
         <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_300px]">
           <DccHeatmap locations={data.locations} mode={mode} layoutFilter={layout} selected={picked} today={data.today} onPick={setPicked} />
           <div className="xl:sticky xl:top-2 xl:self-start">
-            <LocationDetail loc={pickedLoc} cycleId={data.cycle.id} canScan={canScan && data.cycle.status === 'OPEN'} onCount={onCount} />
+            <LocationDetail loc={pickedLoc} cycleId={data.cycle.id} canScan={canScan && data.cycle.status === 'OPEN'} onCount={onCount} notify={notify} onChanged={onChanged} />
           </div>
         </div>
         <p className="mt-2 text-[11px] text-gray-500">Angka kecil miring = jumlah hitung ulang. Garis biru = rencana hari ini. Arsir = lokasi tidak aktif.</p>
