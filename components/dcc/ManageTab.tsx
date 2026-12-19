@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Download, Upload } from 'lucide-react';
 import { api } from '@/lib/apiClient';
 import { getVal, readFirstSheet, writeWorkbook } from '@/lib/excel';
-import { DCC_RESULT_LABEL, reconcileLabel, type DccExportRow, type DccOverview, type DccResult } from '@/lib/dcc';
+import { DCC_RESULT_LABEL, reconcileLabel, remarkSuggestion, type DccExportRow, type DccOverview, type DccResult } from '@/lib/dcc';
 import { sortLayouts } from '@/config/dccLayouts';
 import { ConfirmDialog, DccCard, fmtDate, fmtDateTime, fmtNum, type Notify } from './ui';
 
@@ -186,6 +186,7 @@ function ExportSection({ data, notify }: { data: DccOverview; notify: Notify }) 
         'Lokasi Dihitung': r.count_location_id, 'Zone Group Dihitung': r.count_zone_group ?? '',
         'Lokasi IB': r.ib_location_id ?? '', 'Zone ID IB': r.ib_zone_id ?? '', 'Zone Group IB': r.ib_zone_group ?? '',
         'Hasil': DCC_RESULT_LABEL[r.result], 'Rekonsiliasi': reconcileLabel(r.reconcile),
+        'Remark Suggestion': remarkSuggestion(r.result, r.reconcile),
         'Di Baseline': r.in_baseline ? 'Ya' : 'Tidak', 'Juga Ter-scan di': r.dup_location_id ?? '',
         'Tanggal Hitung': r.work_date, 'Waktu Scan': r.scanned_at ? fmtDateTime(r.scanned_at) : '',
         'Checker': r.scanned_by ?? r.closed_by ?? '', 'IB Baseline': r.ib_as_of_date ?? '',
