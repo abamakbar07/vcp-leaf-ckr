@@ -39,6 +39,19 @@ export function reconcileLabel(r: string | null | undefined): string {
   } as Record<string, string>)[r] ?? r;
 }
 
+/** Saran tindakan untuk export rekonsiliasi (per SN). */
+export function remarkSuggestion(result: string, reconcile: string | null | undefined): string {
+  if (result === 'BEDA_LOKASI') return 'Need update WMS';
+  if (result === 'BEDA_WH') return 'Need Investigation';
+  if (result === 'TIDAK_DITEMUKAN') {
+    // SN ini ternyata ter-scan di lokasi lain: cukup koreksi lokasi, bukan pindah ke virtual.
+    if (reconcile?.startsWith('KETEMU_DI_LOKASI_LAIN:')) return `Need update WMS (ketemu di ${reconcile.split(':')[1]})`;
+    if (reconcile === 'SUDAH_KELUAR') return 'No action (sudah keluar di IB terbaru)';
+    return 'Need Move to Virtual Loc';
+  }
+  return '';
+}
+
 export interface DccCycle {
   id: number;
   name: string;
