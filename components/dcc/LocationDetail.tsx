@@ -3,13 +3,16 @@
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/apiClient';
 import { DCC_STATUS_LABEL, type DccCountDetail, type DccLocRow } from '@/lib/dcc';
-import { DccCard, ResultBadge, fmtDate, fmtDateTime, fmtNum, fmtPct } from './ui';
+import { VoidCountDialog } from './VoidCountDialog';
+import { DccCard, ResultBadge, fmtDate, fmtDateTime, fmtNum, fmtPct, type Notify } from './ui';
 
 interface HistRow { id: number; attempt_no: number; status: string; work_date: string; closed_by: string | null; started_by: string | null; accuracy: number | null; scanned_boxes: number; baseline_boxes: number; ib_as_of_date: string | null; void_reason: string | null }
 
-export function LocationDetail({ loc, cycleId, canScan, onCount }: {
+export function LocationDetail({ loc, cycleId, canScan, onCount, notify, onChanged }: {
   loc: DccLocRow | null; cycleId: number | null; canScan: boolean; onCount: (locationId: string) => void;
+  notify: Notify; onChanged: () => void;
 }) {
+  const [voiding, setVoiding] = useState(false);
   const [hist, setHist] = useState<HistRow[] | null>(null);
   const [detail, setDetail] = useState<DccCountDetail | null>(null);
   const [showItems, setShowItems] = useState(false);
@@ -67,6 +70,12 @@ export function LocationDetail({ loc, cycleId, canScan, onCount }: {
           {loc.status === 'SEDANG' ? 'Lanjutkan hitung' : loc.status === 'SELESAI' ? 'Hitung ulang' : 'Mulai hitung'}
         </button>
       )}
+
+      {canScan && loc.status === 'SEDANG' && loc.count_id && (
+        <button type="button" onClick={() => setVoiding(true)} className="mt-2 min-h-10 w-full rounded-lg border border-red-300 bg-white px-3 text-xs font-bold text-red-700 hover:bg-red-50">Batalkan hitungan</button>
+      )}
+      <VoidCountDialog target={voiding && loc.count_id ? { countId: loc.count_id, locationId: loc.location_id } : null} notify={notify}
+        onClose={() => setVoiding(false)} onDone={() => { setVoiding(false); onChanged(); }} />
 
       {loc.status === 'SELESAI' && loc.count_id && !showItems && (
         <button type="button" onClick={loadItems} className="mt-2 min-h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-xs font-bold text-gray-800 hover:bg-gray-100">Lihat daftar selisih</button>

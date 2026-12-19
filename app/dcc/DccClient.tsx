@@ -112,7 +112,7 @@ export default function DccClient() {
           {currentTab === 'count' && canScan && (
             <CountTab data={data} notify={notify} active={active} onActive={setActive} onChanged={reload} />
           )}
-          {currentTab === 'dashboard' && <DashboardTab data={data} canScan={canScan} onCount={onCount} notify={notify} />}
+          {currentTab === 'dashboard' && <DashboardTab data={data} canScan={canScan} onCount={onCount} notify={notify} onChanged={reload} />}
           {currentTab === 'manage' && canPlan && <ManageTab data={data} notify={notify} onChanged={reload} />}
         </>
       )}
