@@ -84,6 +84,7 @@ export default function MaterialTraceSection({ notify }: { notify: (msg: string,
         'Picking WH': pk?.wh || '', 'Picking Tgl Order': pk?.orderDate || '', 'Picking Scan': pk ? fmtTs(pk.scannedAt) : '', 'Fumigasi saat Picking': pk?.fumStatus || '',
         PO: ob?.po || '', RIT: ob ? fmtRit(ob.rit) : '', 'Tgl Kirim': ob?.arrivalDate || '', 'Scan Order': ob ? fmtTs(ob.scannedAt) : '',
         'Masuk Truk': ob ? (ob.loaded ? fmtTs(ob.loadedAt) : 'Belum') : '', 'Fumigasi saat Scan Order': ob?.fumStatus || '',
+        'Berat Aktual Timbang (Kg)': ob?.actualKg ?? '', 'Berat Aktual Net (Kg)': ob?.actualNetKg ?? '', 'Status Timbang': ob?.weighStatus || '',
         'Jumlah Scan Order': it.outbound.length,
         'Lokasi IB': locOf(it), 'Tgl Fumigasi (IB)': it.fum.date || '', 'Umur Fumigasi (hr)': it.fum.ageDays ?? '',
         [`Status Fumigasi (per ${res.today})`]: FUM_LABEL[it.fum.status],
@@ -292,6 +293,12 @@ function TraceDetail({ it }: { it: TraceItem }) {
             Scan {fmtTs(r.scannedAt)} oleh {r.scannedBy || '-'}{r.bypassed && <span className="text-orange-700"> · bypass</span>}
             {' · '}{r.loaded ? <span className="text-green-700">masuk truk {fmtTs(r.loadedAt)}</span> : <span className="text-gray-500">belum masuk truk</span>}
             {r.fumStatus && <span className="block text-gray-600">Fumigasi saat scan: {r.fumStatus}{r.fumDate ? ` (${fmtDate(r.fumDate)}, ${r.agingDays ?? '-'} hr)` : ''}</span>}
+            {r.actualKg != null && (
+              <span className="block text-gray-600">
+                Timbang SFP: {r.actualKg} kg (net aktual {r.actualNetKg ?? '-'} kg) ·{' '}
+                <span className={r.weighStatus === 'OK' ? 'text-green-700 font-bold' : 'text-red-700 font-bold'}>{r.weighStatus}</span>
+              </span>
+            )}
           </div>
         ))}
       </div>

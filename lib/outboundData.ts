@@ -5,6 +5,7 @@ import 'server-only';
 import { ApiError, logServerError } from '@/lib/apiError';
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin';
 import { fetchByPo, fetchPaged, whOf } from '@/lib/db';
+import { withSfpWeights } from '@/lib/sfpWeighingData';
 
 export class OutboundError extends ApiError {}
 
@@ -105,7 +106,8 @@ export async function dashboardExportRaw(date: string, wh: string, poList: strin
     sessionsByIds(dispatchIds, EXPORT_DISPATCH_COLS),
   ]);
 
-  return { logs, staging, picks, manualRows, dispatches };
+  // Box WH SFP yang ditimbang: ikut kolom berat aktual + status timbang
+  return { logs: await withSfpWeights(logs), staging, picks, manualRows, dispatches };
 }
 
 // ---------------------------------------------------------------------------------------------

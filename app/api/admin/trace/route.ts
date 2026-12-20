@@ -9,6 +9,7 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { docLabel } from '@/lib/inbound';
 import { DEFAULT_FUM_LIMIT } from '@/lib/inventory';
 import { serverError } from '@/lib/apiError';
+import { sfpBoxKey, sfpWeightsFor, type SfpWeight } from '@/lib/sfpWeighingData';
 import {
   TRACE_MAX_SERIALS, TRACE_MAX_SKUS, TRACE_ROW_CAP, fumOf, parseTraceQuery, stageOf, daysBetweenIso,
   type TraceIb, type TraceInbound, type TraceItem, type TraceManual, type TraceMode, type TraceOutbound,
@@ -115,13 +116,17 @@ export async function GET(request: Request) {
       get(String(r.serial_number), r.lot_code, r.net_weight_kg).picking.push(row);
     });
 
+    // Hasil timbang box WH SFP (berat aktual) per PO + RIT + SN
+    const weights = scan.rows.length ? await sfpWeightsFor(scan.rows) : new Map<string, SfpWeight>();
     scan.rows.forEach(r => {
       const o = orderOf.get(`${r.po_number}|${r.arrival_time}`);
+      const w = weights.get(sfpBoxKey(r.po_number, r.arrival_time, r.serial_number));
       const row: TraceOutbound = {
         po: String(r.po_number), rit: s(r.arrival_time), arrivalDate: s(o?.arrival_date), wh: o ? (o.wh_id || 'WH01') : null,
         scannedAt: s(r.scanned_at), scannedBy: s(r.scanned_by), bypassed: !!r.is_bypassed,
         loaded: !!r.is_loaded, loadedAt: s(r.loaded_at),
         fumStatus: s(r.fum_status), fumDate: s(r.fumigation_date), agingDays: nn(r.aging_days),
+        actualKg: w ? w.actualKg : null, actualNetKg: w ? w.actualNetKg : null, weighStatus: w ? w.status : null,
       };
       get(String(r.serial_number), r.lot_code, r.net_weight_kg).outbound.push(row);
     });

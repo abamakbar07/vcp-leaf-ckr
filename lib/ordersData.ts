@@ -7,6 +7,7 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { fetchByPo, fetchPaged } from '@/lib/db';
 import { ApiError } from '@/lib/apiError';
 import type { OrderHeaderEdit, OrderItemRow } from '@/lib/orders';
+import { withSfpWeights } from '@/lib/sfpWeighingData';
 
 const T_ORD = 'vcp-op-orders';
 const T_ITEMS = 'vcp-op-order_items';
@@ -141,7 +142,8 @@ export async function scanLogsPage(pos: string[] | null, offset: number, limit: 
   if (pos) q = q.in('po_number', pos);
   const { data, error } = await q.order('id').range(offset, offset + limit - 1);
   if (error) throw error;
-  return data || [];
+  // Box WH SFP yang ditimbang: ikut kolom berat aktual + status timbang
+  return withSfpWeights(data || []);
 }
 
 // ---------------------------------------------------------------------------------------------
