@@ -6,7 +6,7 @@ import { supabaseAdmin as db } from '@/lib/supabaseAdmin';
 import { fetchByPo } from '@/lib/db';
 import { sjDnFor } from '@/lib/tools/orderDnServer';
 import { isSfpWh } from '@/config/sfpWeighing';
-import { SFP_PHOTOS_TABLE, SFP_WEIGHING_TABLE, type SfpPhoto, type SfpRecord } from '@/lib/sfpWeighing';
+import { SFP_PHOTOS_TABLE, SFP_WEIGHING_TABLE, recordCalc, type SfpPhoto, type SfpRecord } from '@/lib/sfpWeighing';
 
 export const SFP_MAX_ROWS = 5000;
 const PAGE = 1000;
@@ -57,6 +57,38 @@ export async function sfpRecordsByPo(poList: string[]): Promise<SfpRecord[]> {
     if (/sfp_weighing_logs/.test(String(e?.message || '')) || e?.code === '42P01' || e?.code === 'PGRST205') return [];
     throw e;
   }
+}
+
+/** Hasil timbang 1 box (untuk kolom tambahan di report per box) */
+export interface SfpWeight { actualKg: number; actualNetKg: number | null; status: string }
+
+/** Kunci box: PO | RIT | SN (SN uppercase, sama dengan sheet Outbound Report SFP) */
+export const sfpBoxKey = (po: unknown, rit: unknown, sn: unknown) =>
+  `${String(po ?? '').trim()}|${String(rit ?? '').trim()}|${String(sn ?? '').trim().toUpperCase()}`;
+
+/**
+ * Hasil timbang box SFP untuk baris scan (po_number, arrival_time, serial_number).
+ * Hanya PO yang ada di baris yang di-query. Tabel belum ada / box tidak ditimbang -> tidak ada di map.
+ */
+export async function sfpWeightsFor(rows: { po_number?: unknown; arrival_time?: unknown; serial_number?: unknown }[]): Promise<Map<string, SfpWeight>> {
+  const out = new Map<string, SfpWeight>();
+  const pos = Array.from(new Set(rows.map(r => String(r.po_number ?? '').trim()).filter(Boolean)));
+  for (const r of await sfpRecordsByPo(pos)) {
+    const c = recordCalc(r);
+    out.set(sfpBoxKey(r.po_number, r.arrival_time, r.serial_number), {
+      actualKg: Number(r.actual_weight_kg), actualNetKg: c ? c.actualNetWeight : null, status: r.status,
+    });
+  }
+  return out;
+}
+
+/** Tambahkan kolom hasil timbang SFP ke baris scan log (sfp_actual_weight_kg, sfp_actual_net_kg, sfp_weigh_status). */
+export async function withSfpWeights<T extends { po_number?: unknown; arrival_time?: unknown; serial_number?: unknown }>(rows: T[]) {
+  const w = rows.length ? await sfpWeightsFor(rows) : new Map<string, SfpWeight>();
+  return rows.map(r => {
+    const x = w.get(sfpBoxKey(r.po_number, r.arrival_time, r.serial_number));
+    return { ...r, sfp_actual_weight_kg: x ? x.actualKg : null, sfp_actual_net_kg: x ? x.actualNetKg : null, sfp_weigh_status: x ? x.status : null };
+  });
 }
 
 /** Order PO + RIT, wajib ada dan WH SFP */

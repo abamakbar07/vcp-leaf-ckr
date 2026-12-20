@@ -23,6 +23,8 @@ export interface TraceOutbound {
   po: string; rit: string | null; arrivalDate: string | null; wh: string | null;
   scannedAt: string | null; scannedBy: string | null; bypassed: boolean; loadedAt: string | null; loaded: boolean;
   fumStatus: string | null; fumDate: string | null; agingDays: number | null;
+  /** Hasil penimbangan box SFP (null = tidak ditimbang) */
+  actualKg?: number | null; actualNetKg?: number | null; weighStatus?: string | null;
 }
 
 export interface TraceIb {

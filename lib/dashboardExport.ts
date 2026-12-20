@@ -8,6 +8,13 @@ import type { DashboardData, PoRow } from './dashboardData';
 
 const t = (iso?: string | null) => (iso ? new Date(iso).toLocaleString('id-ID') : '-');
 
+/** Kolom hasil penimbangan box SFP (kosong untuk box yang tidak ditimbang / bukan SFP) */
+export const sfpCols = (l: any) => ({
+  'Berat Aktual Timbang (Kg)': l.sfp_actual_weight_kg ?? '',
+  'Berat Aktual Net (Kg)': l.sfp_actual_net_kg ?? '',
+  'Status Timbang': l.sfp_weigh_status || '',
+});
+
 export async function exportDashboardExcel(data: DashboardData, rows: PoRow[], ritFilter: string, sku: Map<string, number> = new Map()) {
   // Qty (CT) per box = net scan / net standar SKU Master (sama dengan perhitungan dashboard)
   const qty = (lot: string, netKg: any) => qtyCt(Number(netKg) || 0, sku.get(lot) || DEFAULT_STD_NET);
@@ -49,7 +56,8 @@ export async function exportDashboardExcel(data: DashboardData, rows: PoRow[], r
 
   const boxLogs = logs.filter(l => inScope(l.po_number, l.arrival_time)).map(l => ({
     'No. PO': l.po_number, 'WH': whOfLog(l.po_number, l.arrival_time), 'RIT': l.arrival_time, 'Serial Number': l.serial_number, 'Kode LOT': l.lot_code,
-    'PMRUN': l.pmi_run_no, 'CASE ID': l.case_number, 'Berat Net (Kg)': l.net_weight_kg, 'Qty (CT)': qty(l.lot_code, l.net_weight_kg), 'Bypass': yn(l.is_bypassed),
+    'PMRUN': l.pmi_run_no, 'CASE ID': l.case_number, 'Berat Net (Kg)': l.net_weight_kg, 'Qty (CT)': qty(l.lot_code, l.net_weight_kg),
+    ...sfpCols(l), 'Bypass': yn(l.is_bypassed),
     'Waktu Scan': t(l.scanned_at), 'Scan Oleh': l.scanned_by || '-',
     'Status Muat': l.is_loaded ? 'SUDAH MUAT' : 'BELUM MUAT', 'Waktu Muat': t(l.loaded_at), 'Muat Oleh': l.loaded_by || '-',
     'Tgl Fumigasi': l.fumigation_date || '-', 'Umur Fumigasi (hr)': l.aging_days ?? '-', 'Status Fumigasi': l.fum_status || '-',

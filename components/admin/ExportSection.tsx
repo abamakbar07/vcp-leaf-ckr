@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fetchScanLogs } from '@/lib/orders';
 import { writeWorkbook } from '@/lib/excel';
+import { sfpCols } from '@/lib/dashboardExport';
 import type { ToastType } from '@/components/ui/Toast';
 
 interface Props {
@@ -81,6 +82,7 @@ export default function ExportSection({ orders, notify }: Props) {
           'CASE ID': l.case_number,
           'Berat Gross (kg)': l.gross_weight_kg,
           'Berat Net (kg)': l.net_weight_kg,
+          ...sfpCols(l),
           'Bypass': l.is_bypassed ? 'YA' : 'TIDAK',
           'Status Muat': l.is_loaded ? 'SUDAH MUAT' : 'BELUM MUAT',
           'Scan Oleh': l.scanned_by || 'Operator',

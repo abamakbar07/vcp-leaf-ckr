@@ -14,7 +14,7 @@ import { loadOutboundReport, type BoxRow, type ValidationRow } from '@/lib/repor
 import { fetchPaged } from '@/lib/db';
 import { serverError } from '@/lib/apiError';
 import { isSfpWh } from '@/config/sfpWeighing';
-import { sfpDnLookup, sfpRecordsByPo } from '@/lib/sfpWeighingData';
+import { sfpBoxKey, sfpDnLookup, sfpRecordsByPo, sfpWeightsFor, type SfpWeight } from '@/lib/sfpWeighingData';
 import { SFP_HEADER_ROW, reportDateLabel, sfpRowsFromBoxes, writeSfpOutboundSheet } from '@/lib/reports/sfpOutboundSheet';
 
 const CHUNK = 500;
@@ -43,6 +43,9 @@ const COLUMNS: Partial<ExcelJS.Column>[] = [
   { header: 'Muat (CT)', key: 'loaded', width: 10 },
   { header: 'Boks Scan', key: 'boxes', width: 9 },
   { header: 'Boks Muat', key: 'loadedBoxes', width: 9 },
+  { header: 'Boks Ditimbang (SFP)', key: 'weighed', width: 11 },
+  { header: 'Timbang NOT OK', key: 'weighNotOk', width: 10 },
+  { header: 'Total Berat Aktual (Kg)', key: 'actualKg', width: 12, style: { numFmt: '0.00' } },
   { header: 'Foto Monitoring', key: 'monPhotos', width: 10 },
   { header: 'Pre-Loading', key: 'preloadStatus', width: 12 },
   { header: 'Kain Mori Pre-Loading', key: 'preloadMori', width: 14 },
@@ -65,10 +68,11 @@ const OB_COLUMNS: Partial<ExcelJS.Column>[] = [
   { key: 'aging', width: 10 }, { key: 'qtyOrder', width: 8 }, { key: 'qtyBox', width: 8 },
   // Kolom tambahan (di luar format HMS) supaya export rentang banyak hari tetap bisa dibaca
   { key: 'date', width: 12, style: { numFmt: 'yyyy-mm-dd' } }, { key: 'wh', width: 7 }, { key: 'locSource', width: 13 }, { key: 'loaded', width: 10 },
+  { key: 'actual', width: 10, style: { numFmt: '0.00' } }, { key: 'actualNet', width: 10, style: { numFmt: '0.00' } }, { key: 'weighStatus', width: 11 },
 ];
 const OB_HEADERS = ['ETA', 'RIT', 'PO No', 'Serial No', 'Item', 'Case No', 'PM Run', 'Grade Code', 'Gross Weight', 'Net Weight', 'Moisture',
   'Zone Group', 'Zone Id', 'Location', 'Fumigation Date', 'Aging Fumigation', 'Qty\nOrder', 'QTY\nBOX',
-  'Tanggal Kirim', 'WH', 'Sumber Lokasi', 'Status Muat'];
+  'Tanggal Kirim', 'WH', 'Sumber Lokasi', 'Status Muat', 'Actual Weight', 'Actual Net Weight', 'Status Timbang'];
 const OB_HEADER_ROW = 6;
 
 const VO_COLUMNS: Partial<ExcelJS.Column>[] = [
@@ -149,6 +153,7 @@ export async function GET(request: Request) {
     const vos = wb.addWorksheet('Validation Order', { views: [{ state: 'frozen', ySplit: 1 }] });
     const boxes: BoxRow[] = [];
     const validation: ValidationRow[] = [];
+    const weights = new Map<string, SfpWeight>(); // hasil timbang box SFP (PO|RIT|SN)
 
     const ws = wb.addWorksheet('Rekap Pengiriman', { views: [{ state: 'frozen', ySplit: 1 }] });
     ws.columns = COLUMNS;
@@ -174,6 +179,21 @@ export async function GET(request: Request) {
       const ob = await loadOutboundReport(supabaseAdmin, page.filter(o => pickedKeys.has(`${o.po_number}|${o.arrival_time}`)));
       boxes.push(...ob.boxes);
       validation.push(...ob.validation);
+      const sfpBoxes = ob.boxes.filter(b => isSfpWh(b.wh));
+      if (sfpBoxes.length > 0) {
+        (await sfpWeightsFor(sfpBoxes.map(b => ({ po_number: b.po, arrival_time: b.arrivalTime, serial_number: b.serial }))))
+          .forEach((v, k) => weights.set(k, v));
+      }
+      // Ringkasan timbang per PO + RIT untuk sheet Rekap Pengiriman
+      const weighOf = new Map<string, { n: number; notOk: number; kg: number }>();
+      ob.boxes.forEach(b => {
+        const w = weights.get(sfpBoxKey(b.po, b.arrivalTime, b.serial));
+        if (!w) return;
+        const k = `${b.po}|${b.arrivalTime}`;
+        const a = weighOf.get(k) || { n: 0, notOk: 0, kg: 0 };
+        a.n += 1; if (w.status !== 'OK') a.notOk += 1; a.kg += w.actualKg;
+        weighOf.set(k, a);
+      });
       const dispOf = (r: (typeof rows)[number]) => (r.dispatchId ? dispatchCache.get(r.dispatchId) || null : null);
 
       // Link hanya untuk baris yang sudah punya evidence (sama dengan syarat tombol Generate Report)
@@ -190,6 +210,7 @@ export async function GET(request: Request) {
         const d = dispOf(r);
         const oTok = tokens.orders.get(`${r.po}|${r.arrivalTime}`);
         const dTok = r.dispatchId ? tokens.dispatches.get(String(r.dispatchId)) : undefined;
+        const wg = weighOf.get(`${r.po}|${r.arrivalTime}`);
         const row = ws.addRow({
           date: ymdDate(r.date), po: r.po, wh: r.wh, blend: r.blend, eta: fmtEta(r.arrivalTime),
           ritLabel: d?.ritNumber || '', vehicle: d?.vehicle || '', container: d?.container || '', status: STAGE_LABEL[r.stage],
@@ -198,6 +219,7 @@ export async function GET(request: Request) {
           firstLoadedAt: wibDate(r.firstLoadedAt), lastLoadedAt: wibDate(r.lastLoadedAt),
           dispatchAt: wibDate(d?.createdAt || null),
           target: r.target, scanned: r.scanned, loaded: r.loaded, boxes: r.boxes, loadedBoxes: r.loadedBoxes,
+          weighed: wg ? wg.n : '', weighNotOk: wg ? wg.notOk : '', actualKg: wg ? +wg.kg.toFixed(2) : '',
           monPhotos: r.monitoringPhotos.length, trapPhotos: d?.photos.length || 0,
           preloadStatus: r.preload ? (r.preload.complete ? 'Lengkap' : 'Sebagian') : 'Belum',
           preloadMori: r.preload?.kainMori || '', beetle: r.preload ? r.preload.beetle : '',
@@ -223,7 +245,7 @@ export async function GET(request: Request) {
     }
     ws.commit();
 
-    writeOutboundSheet(obs, boxes, from, to, ritOf);
+    writeOutboundSheet(obs, boxes, from, to, ritOf, weights);
     vos.columns = VO_COLUMNS;
     vos.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: VO_COLUMNS.length } };
     DARK_HEADER(vos.getRow(1));
@@ -276,6 +298,7 @@ export async function GET(request: Request) {
       ['Lokasi (Outbound Report)', `Urutan sumber: lokasi IB tersimpan saat scan, IB aktif, snapshot IB terakhir yang memuat SN, lalu default ${DEFAULT_OUT_LOCATION}.`],
       ['Aging Fumigation', 'Selisih hari tanggal kirim terhadap tanggal fumigasi.'],
       ['Validation Order', 'Qty order vs qty scan dalam CT (net scan / net standar SKU Master) per PO + RIT + LOT.'],
+      ['Berat aktual (SFP)', 'Kolom Actual Weight / Actual Net Weight / Status Timbang di Outbound Report dan kolom timbang di Rekap Pengiriman hanya terisi untuk box WH SFP yang ditimbang.'],
       ['Outbound Report SFP', 'Hanya PO WH SFP yang ditimbang (checklist Perlu timbang): format report outbound SFP + hasil timbang (BELUM TIMBANG = box di PO itu belum ditimbang).'],
     ].forEach(([k, v]) => info.addRow({ k, v }).commit());
     info.commit();
@@ -301,6 +324,7 @@ export async function GET(request: Request) {
 function writeOutboundSheet(
   ws: ExcelJS.Worksheet, boxes: BoxRow[], from: string, to: string,
   ritOf: (date: string, wh: string, time: string) => number | string,
+  weights: Map<string, SfpWeight>,
 ) {
   ws.columns = OB_COLUMNS;
   const label = (r: ExcelJS.Row) => { r.getCell(1).font = { bold: true }; };
@@ -318,13 +342,16 @@ function writeOutboundSheet(
   ws.autoFilter = { from: { row: OB_HEADER_ROW, column: 1 }, to: { row: OB_HEADER_ROW, column: OB_HEADERS.length } };
 
   for (const b of boxes) {
+    const w = weights.get(sfpBoxKey(b.po, b.arrivalTime, b.serial));
     const row = ws.addRow({
       eta: b.arrivalTime ? `${fmtEta(b.arrivalTime)}:00` : '', rit: ritOf(b.date, b.wh, b.arrivalTime), po: b.po, serial: b.serial,
       item: b.item, caseNo: b.caseNo, pmRun: b.pmRun, grade: b.grade, gross: b.gross, net: b.net, moisture: b.moisture,
       zoneGroup: b.zoneGroup, zoneId: b.zoneId, location: b.location,
       fumDate: b.fumDate ? new Date(`${b.fumDate}T00:00:00Z`) : '', aging: b.agingDays ?? '',
       qtyOrder: 1, qtyBox: 1, date: ymdDate(b.date), wh: b.wh, locSource: b.locationSource, loaded: b.loaded ? 'Sudah muat' : 'Belum muat',
+      actual: w ? w.actualKg : '', actualNet: w?.actualNetKg ?? '', weighStatus: w ? w.status : '',
     });
+    if (w?.status === 'NOT OK') row.getCell('weighStatus').font = { bold: true, color: { argb: 'FFB91C1C' } };
     if (b.locationSource === 'Default') row.getCell('location').font = { italic: true, color: { argb: 'FF9CA3AF' } };
     row.commit();
   }
