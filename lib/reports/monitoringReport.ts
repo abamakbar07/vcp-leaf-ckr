@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // lib/reports/monitoringReport.ts - SERVER ONLY. Data Report Monitoring Terpadu (template "EVIDENCE MONITORING MATERIAL"):
-// 1 baris per PO + RIT untuk satu tanggal order (+ filter WH / RIT, sama dengan dashboard), lengkap dengan URL foto per kolom.
+// 1 baris per PO + RIT untuk satu tanggal order (dashboard) atau rentang s.d. 31 hari (bulanan, menu Admin), + filter WH / RIT, lengkap dengan URL foto per kolom.
 // Foto TIDAK diunduh di server: browser yang mengambil foto langsung dari Storage (bucket publik) untuk Excel/ZIP,
 // jadi function serverless tidak kena batas ukuran response / timeout walau fotonya ratusan.
 import 'server-only';
@@ -16,7 +16,8 @@ import {
   type MonitoringPhoto, type MonitoringPhotoSlot, type MonitoringReport, type MonitoringReportRow,
 } from './monitoringReportTypes';
 
-export const MONITORING_REPORT_MAX_ORDERS = 1000;
+export const MONITORING_REPORT_MAX_ORDERS = 5000;
+export const MONITORING_REPORT_MAX_DAYS = 31;
 
 const isoOrNull = (v: any) => (v ? new Date(v).toISOString() : null);
 
@@ -69,16 +70,25 @@ const REQUIRED: { key: MonitoringPhotoSlot; text: string }[] = [
   { key: 'afterIn', text: 'serrico dalam armada (setelah muat)' },
 ];
 
-export async function loadMonitoringReport(date: string, wh: string, rit: string): Promise<MonitoringReport> {
-  const all = await fetchPaged<OrderRef>((f, t) => db.from('vcp-op-orders').select(ORDER_COLUMNS)
-    .eq('arrival_date', date).order('po_number').order('arrival_time').range(f, t) as any);
+/** Report untuk rentang tanggal order from..to (harian: from = to; bulanan dari menu Admin). */
+export async function loadMonitoringReport(from: string, to: string, wh: string, rit: string): Promise<MonitoringReport> {
+  if (from > to) throw new ApiError('Tanggal awal harus sebelum tanggal akhir.');
+  const days = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000 + 1;
+  if (days > MONITORING_REPORT_MAX_DAYS) throw new ApiError(`Rentang maksimal ${MONITORING_REPORT_MAX_DAYS} hari.`);
+  const all = await fetchPaged<OrderRef>((f, t) => {
+    let q: any = db.from('vcp-op-orders').select(ORDER_COLUMNS).gte('arrival_date', from).lte('arrival_date', to);
+    // WH01 juga mencakup order lama tanpa wh_id (sama dengan whOf)
+    if (wh !== 'ALL') q = wh === 'WH01' ? q.or('wh_id.eq.WH01,wh_id.is.null') : q.eq('wh_id', wh);
+    return q.order('arrival_date').order('po_number').order('arrival_time').range(f, t);
+  });
   const orders = all
     .filter(o => (wh === 'ALL' || whOf(o) === wh) && (rit === 'ALL' || o.arrival_time === rit))
-    .sort((a, b) => whOf(a).localeCompare(whOf(b)) || String(a.arrival_time).localeCompare(String(b.arrival_time)) || a.po_number.localeCompare(b.po_number));
+    .sort((a, b) => String(a.arrival_date).localeCompare(String(b.arrival_date)) || whOf(a).localeCompare(whOf(b))
+      || String(a.arrival_time).localeCompare(String(b.arrival_time)) || a.po_number.localeCompare(b.po_number));
   if (orders.length > MONITORING_REPORT_MAX_ORDERS) {
-    throw new ApiError(`Terlalu banyak order (${orders.length}). Pilih WH atau RIT tertentu.`);
+    throw new ApiError(`Terlalu banyak order (${orders.length}). Pilih WH atau rentang lebih pendek.`);
   }
-  const base: MonitoringReport = { date, wh, rit, generatedAt: new Date().toISOString(), rows: [] };
+  const base: MonitoringReport = { from, to, wh, rit, generatedAt: new Date().toISOString(), rows: [] };
   if (orders.length === 0) return base;
 
   const poList = Array.from(new Set(orders.map(o => o.po_number)));
@@ -125,7 +135,7 @@ export async function loadMonitoringReport(date: string, wh: string, rit: string
     ].filter(Boolean).join('. ');
     const qtyBox = s.boxes > 0 ? s.boxes : (m?.total_box ?? p?.total_box ?? null);
     return {
-      wh: s.wh, po: s.po, eta: s.arrivalTime, blend: s.blend,
+      date: s.date, wh: s.wh, po: s.po, eta: s.arrivalTime, blend: s.blend,
       qtyBox: qtyBox === null ? null : Number(qtyBox),
       skus: Array.from(skus.get(k) || []).sort(),
       kainMori: m?.nomor_kain_mori || p?.nomor_kain_mori || '',
