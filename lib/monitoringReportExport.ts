@@ -20,14 +20,24 @@ const hhmm = (eta: string) => fmtEta(eta).replace(':', '') || 'NA';
 export const fetchMonitoringReport = (date: string, wh: string, rit: string) =>
   api<MonitoringReport>(`/api/reports/monitoring?${new URLSearchParams({ date, wh, rit })}`);
 
+/** Bulanan (menu Admin): satu bulan kalender, per WH */
+export const fetchMonthlyMonitoringReport = (month: string, wh: string) =>
+  api<MonitoringReport>(`/api/reports/monitoring?${new URLSearchParams({ month, wh })}`);
+
+const isMulti = (r: MonitoringReport) => r.from !== r.to;
+const ddmm = (ymd: string) => `${ymd.slice(8, 10)}-${ymd.slice(5, 7)}`;
+
 export const reportPhotoUrls = (r: MonitoringReport) =>
   Array.from(new Set(r.rows.flatMap(row => MONITORING_PHOTO_SLOTS.flatMap(s => row.photos[s.key].map(p => p.url))).filter(isEvidenceUrl)));
 
-const baseName = (r: MonitoringReport) => `${r.date}_${r.wh === 'ALL' ? 'SemuaWH' : safe(r.wh)}${r.rit === 'ALL' ? '' : `_RIT-${hhmm(r.rit)}`}`;
+const periodName = (r: MonitoringReport) => (!isMulti(r) ? r.from : `${r.from}_sd_${r.to}`);
+const baseName = (r: MonitoringReport) => `${periodName(r)}_${r.wh === 'ALL' ? 'SemuaWH' : safe(r.wh)}${r.rit === 'ALL' ? '' : `_RIT-${hhmm(r.rit)}`}`;
+const periodText = (r: MonitoringReport) => (!isMulti(r) ? fmtDate(r.from) : `${fmtDate(r.from)} s.d. ${fmtDate(r.to)}`);
 
 /** Path file foto di ZIP (dipakai juga di sheet "Daftar Foto" supaya mudah dicocokkan) */
-function photoPaths(row: MonitoringReportRow): { slotIdx: number; photo: MonitoringPhoto; path: string }[] {
-  const folder = `${safe(row.wh)}_ETA-${hhmm(row.eta)}_PO-${safe(row.po)}`;
+function photoPaths(row: MonitoringReportRow, multiDay: boolean): { slotIdx: number; photo: MonitoringPhoto; path: string }[] {
+  // Rentang beberapa hari: dikelompokkan per tanggal dulu
+  const folder = `${multiDay ? `${row.date}/` : ''}${safe(row.wh)}_ETA-${hhmm(row.eta)}_PO-${safe(row.po)}`;
   return MONITORING_PHOTO_SLOTS.flatMap((s, slotIdx) => row.photos[s.key].map((photo, i, arr) => ({
     slotIdx, photo,
     path: `${folder}/${String(slotIdx + 1).padStart(2, '0')}_${s.file}${arr.length > 1 ? `_${i + 1}` : ''}.jpg`,
@@ -128,7 +138,7 @@ export async function buildReportWorkbook(r: MonitoringReport, thumbs: Map<strin
 
   ws.mergeCells(2, 1, 2, 24);
   const info = ws.getCell(2, 1);
-  info.value = `Tanggal order: ${fmtDate(r.date)} · WH: ${r.wh === 'ALL' ? 'Semua' : r.wh} · RIT: ${r.rit === 'ALL' ? 'Semua' : fmtEta(r.rit)} · ${r.rows.length} PO · Dibuat: ${fmtDateTime(r.generatedAt)}`;
+  info.value = `Tanggal order: ${periodText(r)} · WH: ${r.wh === 'ALL' ? 'Semua' : r.wh} · RIT: ${r.rit === 'ALL' ? 'Semua' : fmtEta(r.rit)} · ${r.rows.length} PO · Dibuat: ${fmtDateTime(r.generatedAt)}`;
   info.font = { italic: true, size: 9, color: { argb: 'FF555555' } };
 
   GROUPS.forEach(([text, c1, c2]) => {
@@ -155,8 +165,26 @@ export async function buildReportWorkbook(r: MonitoringReport, thumbs: Map<strin
   const cellHpx = (rowPt * 4) / 3;
   const imgIds = new Map<string, number>();
 
-  r.rows.forEach((row, i) => {
-    const rn = 5 + i;
+  const multi = isMulti(r);
+  const perDate = new Map<string, number>();
+  r.rows.forEach(x => perDate.set(x.date, (perDate.get(x.date) || 0) + 1));
+  let rn = 4;
+  let lastDate = '';
+  r.rows.forEach(row => {
+    // Rentang beberapa hari: baris pemisah per tanggal (kolom tetap sama dengan template)
+    if (multi && row.date !== lastDate) {
+      lastDate = row.date;
+      rn++;
+      ws.mergeCells(rn, 1, rn, 24);
+      const sep = ws.getCell(rn, 1);
+      sep.value = `Tanggal ${fmtDate(row.date)} · ${perDate.get(row.date) || 0} PO`;
+      sep.font = { bold: true, size: 10 };
+      sep.fill = fill('FFF2F2F2');
+      sep.border = border;
+      sep.alignment = { vertical: 'middle' };
+      ws.getRow(rn).height = 18;
+    }
+    rn++;
     const xr = ws.getRow(rn);
     xr.height = rowPt;
     const values: (string | number | null)[] = [
@@ -218,16 +246,16 @@ export async function buildReportWorkbook(r: MonitoringReport, thumbs: Map<strin
   // Sheet daftar semua foto (link + nama file di ZIP)
   const ls = wb.addWorksheet('Daftar Foto', { views: [{ state: 'frozen', ySplit: 1 }] });
   ls.columns = [
-    { header: 'No', key: 'no', width: 5 }, { header: 'WH', key: 'wh', width: 7 }, { header: 'PO', key: 'po', width: 13 },
+    { header: 'No', key: 'no', width: 5 }, { header: 'Tanggal', key: 'date', width: 11 }, { header: 'WH', key: 'wh', width: 7 }, { header: 'PO', key: 'po', width: 13 },
     { header: 'ETA', key: 'eta', width: 7 }, { header: 'Tahap', key: 'group', width: 24 }, { header: 'Kolom', key: 'col', width: 14 },
     { header: 'Keterangan', key: 'label', width: 34 }, { header: 'Waktu Foto', key: 'at', width: 20 },
     { header: 'File di ZIP', key: 'path', width: 56 }, { header: 'Link Foto', key: 'link', width: 14 },
   ];
   let no = 0;
-  r.rows.forEach(row => photoPaths(row).forEach(({ slotIdx, photo, path }) => {
+  r.rows.forEach(row => photoPaths(row, multi).forEach(({ slotIdx, photo, path }) => {
     const s = MONITORING_PHOTO_SLOTS[slotIdx];
     const x = ls.addRow({
-      no: ++no, wh: row.wh, po: row.po, eta: fmtEta(row.eta), group: s.group, col: s.label, label: photo.label,
+      no: ++no, date: row.date, wh: row.wh, po: row.po, eta: fmtEta(row.eta), group: s.group, col: s.label, label: photo.label,
       at: fmtDateTime(photo.takenAt) || '-', path, link: { text: 'Buka', hyperlink: photo.url },
     });
     x.getCell('link').font = { color: { argb: 'FF1F4E99' }, underline: true };
@@ -268,7 +296,7 @@ export async function downloadMonitoringExcel(r: MonitoringReport, withPhotos: b
 }
 
 /** ZIP: folder per PO + RIT berisi foto asli (nama file sesuai kolom template) + Excel report (dengan thumbnail). */
-export async function downloadMonitoringZip(r: MonitoringReport, onProgress: Progress): Promise<{ photos: number; failed: number }> {
+export async function downloadMonitoringZip(r: MonitoringReport, onProgress: Progress, zipName?: string): Promise<{ photos: number; failed: number }> {
   const urls = reportPhotoUrls(r);
   if (urls.length === 0) throw new Error('Belum ada foto evidence pada tanggal / filter ini.');
   const { blobs, failed } = await fetchBlobs(urls, onProgress, 'Mengunduh foto');
@@ -279,7 +307,7 @@ export async function downloadMonitoringZip(r: MonitoringReport, onProgress: Pro
   const root = zip.folder(`Foto_Evidence_${baseName(r)}`)!;
   let photos = 0;
   const missing: string[] = [];
-  r.rows.forEach(row => photoPaths(row).forEach(({ photo, path }) => {
+  r.rows.forEach(row => photoPaths(row, isMulti(r)).forEach(({ photo, path }) => {
     const b = blobs.get(photo.url);
     if (b) { root.file(path, b); photos++; } else missing.push(`${path}  <-  ${photo.url}`);
   }));
@@ -291,6 +319,36 @@ export async function downloadMonitoringZip(r: MonitoringReport, onProgress: Pro
   // Foto JPEG sudah terkompresi: STORE (tanpa kompresi ulang) jauh lebih cepat & hemat memori
   const out = await zip.generateAsync({ type: 'blob', compression: 'STORE', streamFiles: true },
     m => onProgress('Menyusun ZIP', Math.round(m.percent), 100));
-  triggerDownload(out, `Foto_Evidence_${baseName(r)}.zip`);
+  triggerDownload(out, zipName || `Foto_Evidence_${baseName(r)}.zip`);
   return { photos, failed: failed.length };
+}
+
+/** Batas foto per file ZIP: memori browser (semua foto 1 ZIP disimpan di RAM sebelum diunduh) */
+export const ZIP_PART_MAX_PHOTOS = 800;
+
+export interface ZipPart { no: number; report: MonitoringReport; photos: number; name: string }
+
+/**
+ * Pecah report rentang panjang (bulanan) jadi beberapa ZIP, per kelompok tanggal berurutan,
+ * masing-masing maks ZIP_PART_MAX_PHOTOS foto (1 tanggal tidak pernah dipecah).
+ */
+export function splitZipParts(r: MonitoringReport, maxPhotos = ZIP_PART_MAX_PHOTOS): ZipPart[] {
+  const dates = Array.from(new Set(r.rows.map(x => x.date))).sort();
+  const photosOf = (rows: MonitoringReportRow[]) => reportPhotoUrls({ ...r, rows }).length;
+  const groups: MonitoringReportRow[][] = [];
+  let cur: MonitoringReportRow[] = [];
+  dates.forEach(d => {
+    const day = r.rows.filter(x => x.date === d);
+    if (cur.length > 0 && photosOf([...cur, ...day]) > maxPhotos) { groups.push(cur); cur = []; }
+    cur = [...cur, ...day];
+  });
+  if (cur.length > 0) groups.push(cur);
+  const total = groups.length;
+  return groups.map((rows, i) => {
+    const from = rows[0].date, to = rows[rows.length - 1].date;
+    const report: MonitoringReport = { ...r, from, to, rows };
+    // Nama tetap memakai rentang laporan + rentang tanggal bagian ini, supaya urut saat diekstrak
+    const name = `Foto_Evidence_${r.wh === 'ALL' ? 'SemuaWH' : safe(r.wh)}_${r.from.slice(0, 7)}${total > 1 ? `_bagian-${i + 1}-dari-${total}_${ddmm(from)}${to !== from ? `_sd_${ddmm(to)}` : ''}` : ''}.zip`;
+    return { no: i + 1, report, photos: photosOf(rows), name };
+  });
 }

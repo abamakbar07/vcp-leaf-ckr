@@ -26,6 +26,7 @@ export const MONITORING_PHOTO_SLOTS = [
 export type MonitoringPhotoSlot = (typeof MONITORING_PHOTO_SLOTS)[number]['key'];
 
 export interface MonitoringReportRow {
+  date: string;       // tanggal order (YYYY-MM-DD)
   wh: string;
   po: string;
   eta: string;        // arrival_time (HH:MM:SS)
@@ -45,7 +46,8 @@ export interface MonitoringReportRow {
 }
 
 export interface MonitoringReport {
-  date: string;
+  from: string;       // rentang tanggal order (harian: from = to)
+  to: string;
   wh: string;
   rit: string;
   generatedAt: string;

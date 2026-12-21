@@ -14,6 +14,7 @@ import ShareLinksSection from '@/components/admin/ShareLinksSection';
 import MasterOrdersSection from '@/components/admin/MasterOrdersSection';
 import InventoryImportSection from '@/components/admin/InventoryImportSection';
 import MaterialTraceSection from '@/components/admin/MaterialTraceSection';
+import MonthlyMonitoringReportSection from '@/components/admin/MonthlyMonitoringReportSection';
 
 // Navigasi cepat antar seksi (halaman admin panjang, terutama di HP)
 const SECTIONS = [
@@ -22,6 +23,7 @@ const SECTIONS = [
   { id: 'sku-master', label: 'SKU Master' },
   { id: 'import-order', label: 'Import Order' },
   { id: 'export-scan', label: 'Export Scan Log' },
+  { id: 'monitoring-report', label: 'Report Monitoring Bulanan' },
   { id: 'share-links', label: 'Tautan Laporan' },
   { id: 'master-orders', label: 'Master Order' },
 ] as const;
@@ -73,7 +75,7 @@ export default function AdminPage() {
   return (
     <PageContainer>
       {toast}
-      <PageHeader title="Admin Panel" description="Inventory balance, tracing material, SKU master, import order, export scan log & link report evidence." />
+      <PageHeader title="Admin Panel" description="Inventory balance, tracing material, SKU master, import order, export scan log, report monitoring bulanan & link report evidence." />
       <SectionNav />
       <Suspense fallback={<div className="p-4 text-gray-400">Memuat halaman admin...</div>}>
         <div id="inventory-balance" className={sectionCls}><InventoryImportSection notify={notify} /></div>
@@ -81,6 +83,7 @@ export default function AdminPage() {
         <div id="sku-master" className={sectionCls}><SkuMasterSection rows={skuRows} hasTypeColumn={hasTypeColumn} onSaved={loadSku} notify={notify} /></div>
         <div id="import-order" className={sectionCls}><OrderImportSection skuMap={skuMap} onSaved={loadMaster} notify={notify} /></div>
         <div id="export-scan" className={sectionCls}><ExportSection orders={orders} notify={notify} /></div>
+        <div id="monitoring-report" className={sectionCls}><MonthlyMonitoringReportSection orders={orders} notify={notify} /></div>
         <div id="share-links" className={sectionCls}><ShareLinksSection notify={notify} /></div>
         <div id="master-orders" className={sectionCls}><MasterOrdersSection orders={orders} skuMap={skuMap} sinceDays={sinceDays} onSinceDaysChange={setSinceDays} loading={loading} onReload={loadMaster} notify={notify} /></div>
       </Suspense>
