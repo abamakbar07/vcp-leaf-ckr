@@ -15,6 +15,8 @@ interface Props {
   loadDate: string;
   loadRit: string;
   allLoaded: boolean; // foto AFTER hanya aktif kalau semua box sudah masuk truk
+  /** Admin membuka foto AFTER walau scan loading belum lengkap */
+  adminBypass?: boolean;
   notify: Notify;
   onClose: () => void;
   onDone: () => void; // dipanggil hanya kalau ke-4 foto sudah lengkap
@@ -38,7 +40,7 @@ const PREFIX: Record<PhotoKey, string> = {
   outBefore: 'trap_out_before', inBefore: 'trap_in_before', outAfter: 'trap_out_after', inAfter: 'trap_in_after',
 };
 
-export default function DispatchModal({ whId, loadDate, loadRit, allLoaded, notify, onClose, onDone }: Props) {
+export default function DispatchModal({ whId, loadDate, loadRit, allLoaded, adminBypass = false, notify, onClose, onDone }: Props) {
   const wh = whId || 'WH01';
   const [loadingExisting, setLoadingExisting] = useState(true);
   const [sessionId, setSessionId] = useState<number | null>(null);
@@ -142,7 +144,11 @@ export default function DispatchModal({ whId, loadDate, loadRit, allLoaded, noti
 
       const merged = { ...existing, ...urls };
       const complete = (Object.keys(COLUMN) as PhotoKey[]).every(k => merged[k]);
-      if (complete) {
+      if (complete && !allLoaded) {
+        // Bypass admin: foto lengkap tapi scan loading belum 100%, tetap di tab Loading
+        notify('💾 4 foto serrico lengkap. Scan loading box belum 100%, lanjutkan scan bila perlu.', 'warning');
+        onClose();
+      } else if (complete) {
         notify('🎉 Proses Muat Truk Selesai 100%!', 'success');
         onDone();
       } else {
@@ -175,7 +181,8 @@ export default function DispatchModal({ whId, loadDate, loadRit, allLoaded, noti
 
   const photoField = (k: PhotoKey) => {
     const isAfter = k === 'outAfter' || k === 'inAfter';
-    const locked = isAfter && !allLoaded && !existing[k];
+    const locked = isAfter && !allLoaded && !adminBypass && !existing[k];
+    const bypassed = isAfter && !allLoaded && adminBypass;
     return (
       <div key={k} className="flex-1 min-w-[140px]">
         <label className="block text-[11px] font-bold text-gray-500 mb-1">
@@ -189,6 +196,7 @@ export default function DispatchModal({ whId, loadDate, loadRit, allLoaded, noti
           className="w-full text-xs p-1.5 border-2 border-dashed border-gray-300 rounded-md disabled:opacity-40" />
         {existing[k] && <p className="text-[10px] text-gray-400 mt-0.5">Pilih foto lagi untuk mengganti.</p>}
         {locked && <p className="text-[10px] text-orange-600 mt-0.5">Aktif setelah semua box masuk truk.</p>}
+        {bypassed && <p className="text-[10px] text-orange-700 font-semibold mt-0.5">🔓 Bypass Admin (scan loading belum lengkap).</p>}
       </div>
     );
   };

@@ -14,6 +14,8 @@ interface Props {
   whList: string[];
   defaultWH: string;
   checkerName: string;
+  /** Admin/Administrator: foto AFTER boleh diupload walau scan loading belum lengkap */
+  isAdmin?: boolean;
   notify: Notify;
   onDone: () => void; // dipanggil setelah dispatch selesai (kembali ke tab Picking)
 }
@@ -23,7 +25,7 @@ interface LoadLog { id: number; po_number: string; serial_number: string; is_loa
 const whOf = (o: Order) => o.wh_id || 'WH01';
 const ritOf = (o: Order) => o.arrival_time || '-';
 
-export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, notify, onDone }: Props) {
+export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, isAdmin = false, notify, onDone }: Props) {
   const [wh, setWh] = useState(defaultWH);
   const [week, setWeek] = useState('');
   const [date, setDate] = useState('');
@@ -232,8 +234,10 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
             📸 FOTO SERRICO &amp; DISPATCH (BEFORE / AFTER)
           </button>
           {!canDispatch && (
-            <p className="mt-1.5 text-xs text-gray-500 text-center">
-              Foto BEFORE bisa disimpan sekarang. Foto AFTER aktif setelah semua box tervalidasi masuk truk.
+            <p className={`mt-1.5 text-xs text-center ${isAdmin ? 'text-orange-700 font-semibold' : 'text-gray-500'}`}>
+              {isAdmin
+                ? `🔓 Bypass Admin: foto AFTER bisa diupload walau scan loading baru ${loaded}/${total} box.`
+                : 'Foto BEFORE bisa disimpan sekarang. Foto AFTER aktif setelah semua box tervalidasi masuk truk.'}
             </p>
           )}
 
@@ -271,6 +275,7 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
           loadDate={date}
           loadRit={rit}
           allLoaded={canDispatch}
+          adminBypass={isAdmin && !canDispatch}
           notify={notify}
           onClose={() => { setShowDispatch(false); setDispatchTick(t => t + 1); }}
           onDone={() => { setShowDispatch(false); onDone(); }}

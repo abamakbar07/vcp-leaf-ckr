@@ -15,6 +15,7 @@ import MonitoringModal from '@/components/scanner/MonitoringModal';
 import SfpWeighingModal from '@/components/scanner/SfpWeighingModal';
 import { isSfpWh } from '@/config/sfpWeighing';
 import LoadingTab from '@/components/scanner/LoadingTab';
+import { canAccessModule } from '@/lib/auth/rbac';
 import GenerateReportButton from '@/components/reports/GenerateReportButton';
 import { SegmentedTabs } from '@/components/ui/Tabs';
 import PickingTab from '@/components/scanner/PickingTab';
@@ -36,6 +37,8 @@ export default function ScannerApp() {
   type Tab = 'picking' | 'monitoring' | 'loading';
   const [activeTab, setActiveTab] = useState<Tab>('picking');
   const [checkerName, setCheckerName] = useState('');
+  // Admin/Administrator boleh upload foto AFTER dispatch walau scan loading belum 100% (bypass)
+  const [isAdmin, setIsAdmin] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const [feedback, setFeedback] = useState<{ msg: string; type: FeedbackType } | null>(null);
@@ -105,7 +108,10 @@ export default function ScannerApp() {
   useEffect(() => {
     // Nama PIC/checker otomatis dari user yang login (tidak diketik manual lagi)
     fetch('/api/auth/session', { cache: 'no-store' })
-      .then(r => r.json()).then(d => setCheckerName(d.user?.full_name || d.user?.user_id || ''))
+      .then(r => r.json()).then(d => {
+        setCheckerName(d.user?.full_name || d.user?.user_id || '');
+        setIsAdmin(!!d.user?.role && canAccessModule(d.user.role, 'admin'));
+      })
       .catch(() => setCheckerName(''));
     loadFumigationLimit().then(n => { fumLimitRef.current = n; setFumLimit(n); });
     ibRef.current.loadMeta().then(m => setIbMeta(m));
@@ -738,6 +744,7 @@ _Reported via VCP-OP RF Scanner App_`;
           whList={whList}
           defaultWH={activeWH}
           checkerName={checkerName}
+          isAdmin={isAdmin}
           notify={notify}
           onDone={() => changeTab('monitoring')}
         />
