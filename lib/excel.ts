@@ -42,6 +42,14 @@ export async function readFirstSheet(file: File): Promise<Record<string, any>[]>
   return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' }) as Record<string, any>[];
 }
 
+/** Baca sheet dengan nama tertentu (tidak peka huruf besar/kecil); kalau tidak ada, sheet pertama */
+export async function readNamedSheet(file: File, name: string): Promise<{ sheet: string; rows: Record<string, any>[] }> {
+  const XLSX = await import('xlsx');
+  const wb = XLSX.read(new Uint8Array(await file.arrayBuffer()), { type: 'array' });
+  const sheet = wb.SheetNames.find(n => n.trim().toLowerCase() === name.toLowerCase()) ?? wb.SheetNames[0];
+  return { sheet, rows: XLSX.utils.sheet_to_json(wb.Sheets[sheet], { defval: '' }) as Record<string, any>[] };
+}
+
 export async function writeWorkbook(sheets: { name: string; rows: any[] }[], filename: string) {
   const XLSX = await import('xlsx');
   const wb = XLSX.utils.book_new();
