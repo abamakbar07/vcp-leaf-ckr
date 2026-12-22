@@ -120,12 +120,12 @@ function AddUserModal({ onClose, onCreated, notify }: {
           <label className={FIELD_LABEL} htmlFor="new-user-id">User ID (login name)</label>
           <input id="new-user-id" required autoFocus value={userId} onChange={e => setUserId(e.target.value)}
             pattern="[a-zA-Z0-9._\-]{2,32}" title="2–32 characters: letters, numbers, . _ -"
-            placeholder="e.g. Budi" autoComplete="off" className={FIELD} />
+            placeholder="e.g. Bagas" autoComplete="off" className={FIELD} />
         </div>
         <div>
           <label className={FIELD_LABEL} htmlFor="new-full-name">Full name</label>
           <input id="new-full-name" required minLength={2} maxLength={80} value={fullName} onChange={e => setFullName(e.target.value)}
-            placeholder="e.g. Budi Santoso" autoComplete="off" className={FIELD} />
+            placeholder="e.g. Bagas Pratama" autoComplete="off" className={FIELD} />
         </div>
         <div>
           <label className={FIELD_LABEL} htmlFor="new-role">Role</label>

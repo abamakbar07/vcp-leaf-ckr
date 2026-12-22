@@ -113,6 +113,8 @@ npx tsx scripts/seed-users.ts
 
 The script creates the predefined accounts in [scripts/seed-users.ts](scripts/seed-users.ts) and skips any that already exist. It prints a table of **initial PINs**. Hand these out securely: users are forced to change their PIN on first login.
 
+> **Warning:** The names are fictional samples. Run this only against a new or test database: on a live one it would create all of these as extra active accounts, including a super user.
+
 ### 5. Run
 
 ```bash

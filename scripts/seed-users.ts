@@ -23,42 +23,43 @@ interface SeedAccount {
   is_super_user?: boolean;
 }
 
+// Fictional sample accounts. This repo is public: never put real staff names or login IDs here.
 const PREDEFINED_USERS: SeedAccount[] = [
   // Level 1 — Administrator
   { user_id: 'Admin', full_name: 'Admin', role: 'Administrator' },
-  { user_id: 'Akbar', full_name: 'Akbar', role: 'Administrator', is_super_user: true },
+  { user_id: 'Bagas', full_name: 'Bagas', role: 'Administrator', is_super_user: true },
 
   // Level 3 — Management (Dashboard Only)
-  { user_id: 'Seno', full_name: 'Seno', role: 'Management' },
-  { user_id: 'Sugeng', full_name: 'Sugeng', role: 'Management' },
-  { user_id: 'Gultom', full_name: 'Gultom', role: 'Management' },
+  { user_id: 'Wibowo', full_name: 'Wibowo', role: 'Management' },
+  { user_id: 'Hartono', full_name: 'Hartono', role: 'Management' },
+  { user_id: 'Siregar', full_name: 'Siregar', role: 'Management' },
   { user_id: 'Customer', full_name: 'Customer', role: 'Management' },
 
   // Level 2 — Admin (Operational + Dashboard + Admin)
-  { user_id: 'Denny', full_name: 'Denny', role: 'Admin' },
-  { user_id: 'Rama', full_name: 'Rama', role: 'Admin' },
-  { user_id: 'Fauji', full_name: 'Fauji', role: 'Admin' },
+  { user_id: 'Dimas', full_name: 'Dimas', role: 'Admin' },
+  { user_id: 'Galih', full_name: 'Galih', role: 'Admin' },
+  { user_id: 'Reza', full_name: 'Reza', role: 'Admin' },
 
   // Level 4 — Checker (Operational + Dashboard)
-  { user_id: 'Sukarna', full_name: 'Sukarna', role: 'Checker' },
-  { user_id: 'Hamid', full_name: 'Hamid', role: 'Checker' },
-  { user_id: 'Aris', full_name: 'Aris', role: 'Checker' },
-  { user_id: 'Irfan', full_name: 'Irfan', role: 'Checker' },
-  { user_id: 'Gozali', full_name: 'Gozali', role: 'Checker' },
+  { user_id: 'Joko', full_name: 'Joko', role: 'Checker' },
+  { user_id: 'Slamet', full_name: 'Slamet', role: 'Checker' },
+  { user_id: 'Bayu', full_name: 'Bayu', role: 'Checker' },
+  { user_id: 'Eko', full_name: 'Eko', role: 'Checker' },
+  { user_id: 'Wahyu', full_name: 'Wahyu', role: 'Checker' },
 
   // Level 5 — FD (Operational + Dashboard)
-  { user_id: 'Andra', full_name: 'Andra', role: 'FD' },
-  { user_id: 'Agus', full_name: 'Agus', role: 'FD' },
-  { user_id: 'Shobar', full_name: 'Shobar', role: 'FD' },
-  { user_id: 'Syaifur', full_name: 'Syaifur', role: 'FD' },
-  { user_id: 'Kemmy', full_name: 'Kemmy', role: 'FD' },
-  { user_id: 'Ade', full_name: 'Ade', role: 'FD' },
-  { user_id: 'Anan', full_name: 'Anan', role: 'FD' },
-  { user_id: 'Aziz', full_name: 'Aziz', role: 'FD' },
-  { user_id: 'Triyadi', full_name: 'Triyadi', role: 'FD' },
-  { user_id: 'Taher', full_name: 'Taher', role: 'FD' },
-  { user_id: 'Maizun', full_name: 'Maizun', role: 'FD' },
-  { user_id: 'Yoga', full_name: 'Yoga', role: 'FD' },
+  { user_id: 'Putra', full_name: 'Putra', role: 'FD' },
+  { user_id: 'Dedi', full_name: 'Dedi', role: 'FD' },
+  { user_id: 'Rizky', full_name: 'Rizky', role: 'FD' },
+  { user_id: 'Surya', full_name: 'Surya', role: 'FD' },
+  { user_id: 'Hendra', full_name: 'Hendra', role: 'FD' },
+  { user_id: 'Lukman', full_name: 'Lukman', role: 'FD' },
+  { user_id: 'Tono', full_name: 'Tono', role: 'FD' },
+  { user_id: 'Arief', full_name: 'Arief', role: 'FD' },
+  { user_id: 'Fajar', full_name: 'Fajar', role: 'FD' },
+  { user_id: 'Iwan', full_name: 'Iwan', role: 'FD' },
+  { user_id: 'Gilang', full_name: 'Gilang', role: 'FD' },
+  { user_id: 'Teguh', full_name: 'Teguh', role: 'FD' },
 ];
 
 async function seedUsers() {
