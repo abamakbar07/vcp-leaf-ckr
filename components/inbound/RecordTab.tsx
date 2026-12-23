@@ -268,6 +268,7 @@ export default function RecordTab({ asn, reloadKey, skuMap, typeMap, notify, onA
 
       {pending && (
         <BypassModal title="⚠️ TIDAK SESUAI SURAT JALAN" confirmLabel="SIMPAN (ENTER)" onConfirm={confirmPending} onCancel={cancelPending}
+          onScanIgnored={() => notify('❌ Scan TIDAK diproses. Selesaikan konfirmasi dulu, lalu scan ulang box ini.', 'error')}
           message={`SN ${pending.parsed.serialNumber}\n${pending.reasons.map(r => `• ${r}`).join('\n')}\n\nTetap catat sebagai exception?`} />
       )}
       {showLogs && <InboundLogsModal logs={logs} onDelete={deleteLog} onClose={() => { setShowLogs(false); inputRef.current?.focus(); }} />}
