@@ -264,30 +264,21 @@ export function parseImportItems(v: unknown) {
   });
 }
 
-/** Import order: header di-upsert, item PO + RIT yang di-upload ulang diganti (scan log tidak tersentuh) */
+/** Import order dalam satu transaksi (fungsi import_orders): header di-upsert, item PO + RIT yang di-upload ulang diganti, scan log tidak tersentuh */
 export async function importOrders(items: ReturnType<typeof parseImportItems>): Promise<{ orders: number; items: number }> {
   const missing = await unknownLots(Array.from(new Set(items.map(i => i.lot_code))));
   if (missing.length) throw new OrderError(`SKU belum terdaftar di SKU Master: ${missing.slice(0, 10).join(', ')}${missing.length > 10 ? ` (+${missing.length - 10})` : ''}`);
 
-  const headersMap = new Map<string, any>();
-  items.forEach(i => {
-    const k = `${i.po_number}___${i.arrival_time}`;
-    if (!headersMap.has(k)) headersMap.set(k, { po_number: i.po_number, arrival_time: i.arrival_time, wh_id: i.wh_id, blend_code: i.blend_code, arrival_date: i.arrival_date });
-  });
-  const headers = Array.from(headersMap.values());
+  const seen = new Set<string>();
+  for (const i of items) {
+    const k = `${i.po_number}___${i.arrival_time}___${i.lot_code}`;
+    if (seen.has(k)) throw new OrderError(`LOT ${i.lot_code} dobel di PO ${i.po_number} (RIT ${i.arrival_time}).`);
+    seen.add(k);
+  }
 
-  for (let n = 0; n < headers.length; n += 500) {
-    must(await supabaseAdmin.from(T_ORD).upsert(headers.slice(n, n + 500), { onConflict: 'po_number,arrival_time' }));
-  }
-  for (const h of headers) {
-    must(await supabaseAdmin.from(T_ITEMS).delete().eq('po_number', h.po_number).eq('arrival_time', h.arrival_time));
-  }
-  const rows = items.map(i => ({
-    po_number: i.po_number, arrival_time: i.arrival_time, blend_code: i.blend_code, lot_code: i.lot_code,
-    qty_usage_ct: i.qty_usage_ct, qty_spare_ct: i.qty_spare_ct, uom: 'CT',
-  }));
-  for (let n = 0; n < rows.length; n += 500) must(await supabaseAdmin.from(T_ITEMS).insert(rows.slice(n, n + 500)));
-  return { orders: headers.length, items: rows.length };
+  const { data, error } = await supabaseAdmin.rpc('import_orders', { p_items: items });
+  if (error) throw error;
+  return data as { orders: number; items: number };
 }
 
 const CHILD_TABLES = [T_SCAN, T_MON, T_STATUS, T_ITEMS];

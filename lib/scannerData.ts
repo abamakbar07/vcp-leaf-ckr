@@ -22,6 +22,7 @@ const T_MANUAL = 'vcp-op-picking_manual';
 const EVIDENCE_BUCKET = 'staging-evidence';
 
 const must = ({ error }: { error: any }) => { if (error) throw error; };
+const DUPLICATE_SCAN_MSG = 'DUPLICATE SN! Barcode sudah di-scan pada PO/RIT ini.';
 const FUM_COLS_RE = /fum_status|fumigation_date|aging_days/;
 
 // ---------------------------------------------------------------------------------------------
@@ -170,7 +171,7 @@ export async function insertScan(body: any, by: string) {
   if (usage.error) throw usage.error;
   if (!(lot.data || []).length) throw new ScannerError(`LOT ${scan.lot_code} tidak ada dalam PO ${po}.`, 409);
   const used = (usage.data || []) as { po_number: string; arrival_time: string }[];
-  if (used.some(u => u.po_number === po && u.arrival_time === rit)) throw new ScannerError('DUPLICATE SN! Barcode sudah di-scan pada PO/RIT ini.', 409);
+  if (used.some(u => u.po_number === po && u.arrival_time === rit)) throw new ScannerError(DUPLICATE_SCAN_MSG, 409);
 
   // Perlu konfirmasi operator dulu (tidak disimpan): SN sudah di-scan di PO lain, atau klien minta tahan (fumigasi > batas).
   // Setelah operator setuju, klien kirim ulang dengan confirmed: true.
@@ -180,13 +181,15 @@ export async function insertScan(body: any, by: string) {
 
   const base = { po_number: po, arrival_time: rit, ...scan, is_bypassed: body?.is_bypassed === true || used.length > 0, scanned_by: by };
   const fum = fumFields(body?.fum);
+  // 23505 = scan yang sama masuk bersamaan (2 device / kirim ulang), ditolak unique index PO + RIT + SN
+  const duplicate = (e: any) => (e?.code === '23505' ? new ScannerError(DUPLICATE_SCAN_MSG, 409) : e);
   if (loc) {
     const { error } = await db.from(T_SCAN).insert([{ ...base, ...fum, ...loc }]);
     if (!error) return { saved: true as const, usage: used, sqlMissing: false };
-    if (!LOC_COLS_RE.test(error.message) && !FUM_COLS_RE.test(error.message)) throw error;
+    if (!LOC_COLS_RE.test(error.message) && !FUM_COLS_RE.test(error.message)) throw duplicate(error);
   }
   const { error, sqlMissing } = await insertWithFum(T_SCAN, base, fum);
-  if (error) throw error;
+  if (error) throw duplicate(error);
   return { saved: true as const, usage: used, sqlMissing };
 }
 
@@ -297,7 +300,7 @@ export async function getDispatch(wh: string, date: string, rit: string) {
   return findDispatch(wh, date, rit);
 }
 
-/** Buat sesi (lalu link semua PO WH + tanggal + RIT) atau update sesi yang sudah ada. Sesi dicari di server. */
+/** Buat sesi + link semua PO WH + tanggal + RIT, atau update sesi yang sudah ada. Satu transaksi (fungsi save_dispatch). */
 export async function saveDispatch(body: any, by: string) {
   const wh = reqStr(body?.wh, 'WHID', 20);
   const date = reqDate(body?.date);
@@ -307,24 +310,12 @@ export async function saveDispatch(body: any, by: string) {
   const container = optStr(body?.container_number, 40)?.toUpperCase() ?? null;
   const patch = photoPatch(body?.photos, DISPATCH_PHOTO_COLS, dispatchFolder(wh, date, rit));
 
-  const existing = await findDispatch(wh, date, rit);
-  if (existing) {
-    const { data, error } = await db.from(T_DISPATCH)
-      .update({ rit_number: ritNumber, vehicle_number: vehicle, container_number: container, ...patch }).eq('id', existing.id).select('*').single();
-    if (error) throw error;
-    return data;
-  }
-  const { data: anyOrder, error: oErr } = await db.from(T_ORD).select('po_number').eq('arrival_date', date).eq('arrival_time', rit).eq('wh_id', wh).limit(1);
-  if (oErr) throw oErr;
-  if (!(anyOrder || []).length) throw new ScannerError('Tidak ada order untuk WH + tanggal + RIT ini.', 404);
-
-  const { data: sess, error } = await db.from(T_DISPATCH).insert([{
-    dispatch_code: `DISP-${Date.now()}-${ritNumber.replace(/\s+/g, '')}`,
-    wh_id: wh, rit_number: ritNumber, vehicle_number: vehicle, container_number: container, eta_time: rit,
-    created_by: by, ...patch,
-  }]).select('*').single();
+  const { data, error } = await db.rpc('save_dispatch', {
+    p_wh: wh, p_date: date, p_rit: rit, p_rit_number: ritNumber, p_vehicle: vehicle, p_container: container, p_photos: patch, p_user: by,
+  });
   if (error) throw error;
-  must(await db.from(T_ORD).update({ dispatch_id: sess.id }).eq('arrival_date', date).eq('arrival_time', rit).eq('wh_id', wh));
+  const sess = (data as any[] | null)?.[0];
+  if (!sess) throw new ScannerError('Tidak ada order untuk WH + tanggal + RIT ini.', 404);
   return sess;
 }
 
