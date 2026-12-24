@@ -278,10 +278,11 @@ export async function buildReportWorkbook(r: MonitoringReport, thumbs: Map<strin
         const isPlaceholder = t === placeholder;
         const scale = Math.min(slotW / t.w, slotH / t.h);
         const w = Math.max(1, Math.floor(t.w * scale)), h = Math.max(1, Math.floor(t.h * scale));
-        let id = isPlaceholder ? placeholderId : imgIds.get(p.url!);
+        let id: number | undefined = isPlaceholder ? placeholderId : imgIds.get(p.url!);
         if (id === undefined) {
-          id = wb.addImage({ base64: t.base64, extension: 'jpeg' });
-          if (isPlaceholder) placeholderId = id; else imgIds.set(p.url!, id);
+          const added: number = wb.addImage({ base64: t.base64, extension: 'jpeg' });
+          if (isPlaceholder) placeholderId = added; else imgIds.set(p.url!, added);
+          id = added;
         }
         const left = pad + k * (slotW + pad) + (slotW - w) / 2;
         const top = pad + (slotH - h) / 2;
