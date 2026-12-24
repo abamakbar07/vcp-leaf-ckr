@@ -7,7 +7,7 @@ import { DOC_TEMPLATE, parseDocRows, type ParsedUpload } from '@/lib/inbound';
 import { ApiError, BTN_GHOST, BTN_PRIMARY, INPUT, LABEL, WH_KEY, inboundApi, todayWib, type Notify } from './shared';
 
 interface PreviewRow {
-  wh_id: string; container_no: string; dn_no: string; trip_no: number; doc_date: string;
+  wh_id: string; container_no: string; dn_no: string; trip_no: number | null; doc_date: string;
   skus: number; boxes: number; status: 'BARU' | 'REVISI'; existing_id: number | null; scanned_boxes: number; closed: boolean;
 }
 
@@ -22,7 +22,7 @@ export default function DocUpload({ whOptions, notify, onClose, onDone }: Props)
   const [wh, setWh] = useState(() => (typeof window !== 'undefined' ? localStorage.getItem(WH_KEY) || '' : '') || whOptions[0] || '');
   const [fileName, setFileName] = useState('');
   const [parsed, setParsed] = useState<ParsedUpload | null>(null);
-  const [single, setSingle] = useState({ container_no: '', dn_no: '', trip_no: '1', doc_date: todayWib() });
+  const [single, setSingle] = useState({ container_no: '', dn_no: '', trip_no: '', doc_date: todayWib() });
   const [preview, setPreview] = useState<PreviewRow[] | null>(null);
   const [errors, setErrors] = useState<{ row: number; error: string }[]>([]);
   const [message, setMessage] = useState('');
@@ -108,7 +108,7 @@ export default function DocUpload({ whOptions, notify, onClose, onDone }: Props)
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <div className="col-span-2"><label className={LABEL}>No. Container *</label><input value={single.container_no} onChange={e => editSingle(s => ({ ...s, container_no: e.target.value.toUpperCase() }))} className={`${INPUT} font-mono`} /></div>
             <div className="col-span-2"><label className={LABEL}>No. DN *</label><input value={single.dn_no} onChange={e => editSingle(s => ({ ...s, dn_no: e.target.value.toUpperCase() }))} className={`${INPUT} font-mono`} /></div>
-            <div><label className={LABEL}>Rit *</label><input value={single.trip_no} inputMode="numeric" onChange={e => editSingle(s => ({ ...s, trip_no: e.target.value.replace(/\D/g, '') }))} className={INPUT} /></div>
+            <div><label className={LABEL}>Rit</label><input value={single.trip_no} inputMode="numeric" placeholder="Kosong = belum tahu" onChange={e => editSingle(s => ({ ...s, trip_no: e.target.value.replace(/\D/g, '') }))} className={INPUT} /></div>
             <div><label className={LABEL}>Tanggal *</label><input type="date" value={single.doc_date} onChange={e => editSingle(s => ({ ...s, doc_date: e.target.value }))} className={INPUT} /></div>
             <div className="col-span-2 flex items-end"><button onClick={() => check(parsed)} disabled={busy} className={`${BTN_PRIMARY} w-full min-h-11`}>{busy ? '⏳' : 'Cek dokumen'}</button></div>
           </div>
@@ -146,7 +146,7 @@ export default function DocUpload({ whOptions, notify, onClose, onDone }: Props)
               <tbody>
                 {preview.map(p => (
                   <tr key={`${p.wh_id}|${p.container_no}|${p.dn_no}`} className="border-b">
-                    <td className="p-2 font-mono font-bold">{p.container_no}</td><td className="p-2 font-mono">{p.dn_no}</td><td className="p-2">{p.trip_no}</td>
+                    <td className="p-2 font-mono font-bold">{p.container_no}</td><td className="p-2 font-mono">{p.dn_no}</td><td className="p-2">{p.trip_no ?? '-'}</td>
                     <td className="p-2">{p.doc_date}</td><td className="p-2">{p.wh_id}</td><td className="p-2 text-right">{p.skus}</td><td className="p-2 text-right font-bold">{p.boxes}</td>
                     <td className="p-2">
                       <span className={`px-2 py-0.5 rounded font-bold ${p.status === 'BARU' ? 'bg-green-100 text-green-900' : 'bg-orange-100 text-orange-900'}`}>{p.status}</span>

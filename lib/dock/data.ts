@@ -181,6 +181,14 @@ export async function listArrivals(date: string): Promise<ArrivalItem[]> {
   return enrich(rows);
 }
 
+/** Semua kedatangan dalam rentang tanggal (view detail Admin) */
+export async function listArrivalsRange(from: string, to: string): Promise<ArrivalItem[]> {
+  const rows = await all<DockArrival>((f, t) => db().from(T_ARRIVALS).select('*')
+    .gte('arrival_date', from).lte('arrival_date', to)
+    .order('arrival_date').order('id').range(f, t));
+  return enrich(rows);
+}
+
 export async function getArrivalRow(id: number): Promise<DockArrival | null> {
   const { data, error } = await db().from(T_ARRIVALS).select('*').eq('id', id).maybeSingle();
   fail(error);

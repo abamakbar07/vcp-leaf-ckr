@@ -80,7 +80,7 @@ function PlanTable({ rows }: { rows: DockPlanRow[] }) {
     pcol.accessor('vendor', { header: 'Vendor', meta: { filter: 'select' } }),
     pcol.accessor(p => DIRECTION_SHORT[p.direction], { id: 'dir', header: 'Arah', meta: { filter: 'select' } }),
     pcol.accessor('container', { header: 'Container', meta: { filter: 'text' } }),
-    pcol.accessor(p => `${p.dn} · Rit ${p.trip}`, { id: 'dn', header: 'DN / Rit', meta: { filter: 'text' } }),
+    pcol.accessor(p => `${p.dn}${p.trip ? ` · Rit ${p.trip}` : ''}`, { id: 'dn', header: 'DN / Rit', meta: { filter: 'text' } }),
     pcol.accessor(p => p.chamber || '-', { id: 'chamber', header: 'Chamber', meta: { filter: 'select' } }),
     pcol.accessor(p => PLAN_LABEL[p.status], {
       id: 'status', header: 'Status', meta: { filter: 'select' },

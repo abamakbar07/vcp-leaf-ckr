@@ -10,6 +10,7 @@ import { fmtDate, fmtEta } from '@/config/reportShare';
 import { getVal, parseExcelDate, parseExcelTime, readFirstSheet, writeWorkbook } from '@/lib/excel';
 import type { ArrivalItem, PlanItem } from '@/lib/dock/types';
 import { BTN, INPUT, PlanDiffBadge, StatusBadge, api, timeWib, type Notify } from './ui';
+import ContainerHint from './ContainerHint';
 
 interface PlanForm {
   plan_date: string; slot_time: string; vendor_name: string; direction: string; material: string;
@@ -18,12 +19,12 @@ interface PlanForm {
 
 const emptyForm = (date: string): PlanForm => ({
   plan_date: date, slot_time: '', vendor_name: '', direction: 'UNLOADING', material: 'LEAF_CLOVE',
-  container_no: '', dn_no: '', trip_no: '1', chamber: '', dock_no: '', notes: '',
+  container_no: '', dn_no: '', trip_no: '', chamber: '', dock_no: '', notes: '',
 });
 
 const formOf = (p: PlanItem): PlanForm => ({
   plan_date: p.plan_date, slot_time: p.slot_time ? p.slot_time.slice(0, 5) : '', vendor_name: p.vendor_name,
-  direction: p.direction, material: p.material, container_no: p.container_no, dn_no: p.dn_no, trip_no: String(p.trip_no),
+  direction: p.direction, material: p.material, container_no: p.container_no, dn_no: p.dn_no, trip_no: p.trip_no ? String(p.trip_no) : '',
   chamber: p.chamber || '', dock_no: p.dock_no || '', notes: p.notes || '',
 });
 
@@ -204,7 +205,7 @@ export default function PlanSection({ notify }: { notify: Notify }) {
                   <td className="p-2">{p.vendor_name || '-'}{p.notes && <div className="text-gray-500">{p.notes}</div>}</td>
                   <td className="p-2">{DIRECTION_SHORT[p.direction]}<div className="text-gray-500">{MATERIAL_LABEL[p.material]}</div></td>
                   <td className="p-2 font-mono">{p.container_no || '-'}<div className="text-gray-500">{p.dn_no || '-'}</div></td>
-                  <td className="p-2 text-center">{p.trip_no}</td>
+                  <td className="p-2 text-center">{p.trip_no ?? '-'}</td>
                   <td className="p-2 font-bold">{p.chamber || '-'}<div className="text-gray-500 font-normal">Dock {p.dock_no || '-'}</div></td>
                   <td className="p-2">
                     <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold ${MATCH_LABEL[p.matchStatus][1]}`}>{MATCH_LABEL[p.matchStatus][0]}</span>
@@ -262,9 +263,9 @@ function PlanEditor({ title, form, busy, onChange, onSave, onClose }: {
               {MATERIALS.map(m => <option key={m} value={m}>{MATERIAL_LABEL[m]}</option>)}
             </select>
           ) })}
-          {F({ label: 'No. Kontainer', children: <input value={form.container_no} onChange={e => set('container_no', e.target.value.toUpperCase())} className={`${INPUT} uppercase`} /> })}
+          {F({ label: 'No. Kontainer', children: <><input value={form.container_no} onChange={e => set('container_no', e.target.value.toUpperCase())} className={`${INPUT} uppercase`} /><ContainerHint value={form.container_no} /></> })}
           {F({ label: 'No. DN', children: <input value={form.dn_no} onChange={e => set('dn_no', e.target.value.toUpperCase())} className={`${INPUT} uppercase`} /> })}
-          {F({ label: 'Trip ke- *', children: <input value={form.trip_no} inputMode="numeric" onChange={e => set('trip_no', e.target.value.replace(/\D/g, ''))} className={INPUT} /> })}
+          {F({ label: 'Trip ke-', children: <input value={form.trip_no} inputMode="numeric" placeholder="Kosong = belum tahu" onChange={e => set('trip_no', e.target.value.replace(/\D/g, ''))} className={INPUT} /> })}
           {F({ label: 'Chamber WH', children: (
             <select value={form.chamber} onChange={e => set('chamber', e.target.value)} className={INPUT}>
               <option value="">-</option>
