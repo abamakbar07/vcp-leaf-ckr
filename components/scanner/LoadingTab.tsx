@@ -40,7 +40,9 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
   const [preloadError, setPreloadError] = useState<string | null>(null);
   const [preloadPo, setPreloadPo] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const busyRef = useRef(false);
+  // Scan diproses berurutan: scan yang masuk saat request sebelumnya berjalan ikut antre, tidak hilang
+  const queueRef = useRef<Promise<void>>(Promise.resolve());
+  const pendingRef = useRef<Set<number>>(new Set());
 
   const byWh = allOrders.filter(o => whOf(o) === wh);
   const weeks = Array.from(new Set(byWh.map(o => getISOWeek(o.arrival_date))));
@@ -99,21 +101,7 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
   const preloadDone = poList.filter(po => monitorProgress(preload[po]).complete).length;
   const beetleTotal = poList.reduce((n, po) => n + (Number(preload[po]?.beetle_found) || 0), 0);
 
-  const handleScan = async (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
-    const raw = e.currentTarget.value.trim();
-    e.currentTarget.value = '';
-    if (!raw || busyRef.current) return;
-
-    const parsed = parseHMSBarcode(raw);
-    if (!parsed.isValid) return notify(`❌ ${parsed.message}`, 'error');
-
-    const box = logs.find(b => b.serial_number === parsed.serialNumber);
-    if (!box) return notify(`❌ SALAH BARANG! Box ${parsed.serialNumber} BUKAN milik RIT ini / Belum di-Picking!`, 'error');
-    if (box.is_loaded) return notify('⚠️ DUPLIKAT! Box ini SUDAH tervalidasi masuk truk.', 'warning');
-
-    busyRef.current = true;
+  const saveLoaded = async (box: LoadLog) => {
     try {
       // loaded_by = user yang login (diisi server)
       await api('/api/scanner/loading', { method: 'POST', json: { action: 'load', id: box.id } });
@@ -122,8 +110,26 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
         notify(`✅ VALID! Box Masuk Truk. ⚠️ Monitoring sebelum loading PO ${box.po_number} belum lengkap.`, 'warning');
       } else notify('✅ VALID! Box Masuk Truk.', 'success');
     } catch (err: any) {
-      notify(`❌ Gagal update status: ${err.message}`, 'error');
-    } finally { busyRef.current = false; }
+      notify(`❌ Box ...${box.serial_number.slice(-8)} BELUM tersimpan, scan ulang: ${err.message}`, 'error');
+    } finally { pendingRef.current.delete(box.id); }
+  };
+
+  const handleScan = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const raw = e.currentTarget.value.trim();
+    e.currentTarget.value = '';
+    if (!raw) return;
+
+    const parsed = parseHMSBarcode(raw);
+    if (!parsed.isValid) return notify(`❌ ${parsed.message}`, 'error');
+
+    const box = logs.find(b => b.serial_number === parsed.serialNumber);
+    if (!box) return notify(`❌ SALAH BARANG! Box ${parsed.serialNumber} BUKAN milik RIT ini / Belum di-Picking!`, 'error');
+    if (box.is_loaded || pendingRef.current.has(box.id)) return notify('⚠️ DUPLIKAT! Box ini SUDAH tervalidasi masuk truk.', 'warning');
+
+    pendingRef.current.add(box.id);
+    queueRef.current = queueRef.current.then(() => saveLoaded(box));
   };
 
   const selectCls = 'w-full min-h-12 border-2 border-gray-300 rounded-lg px-3 font-semibold bg-white disabled:opacity-50';

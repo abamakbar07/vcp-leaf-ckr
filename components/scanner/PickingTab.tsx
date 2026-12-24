@@ -440,7 +440,8 @@ function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify }: Prop
       {pending && (
         <BypassModal title={pending.title} message={pending.message} confirmLabel="TETAP SIMPAN (ENTER)"
           onConfirm={async () => { const p = pending; setPending(null); await p.onConfirm(); setTimeout(() => inputRef.current?.focus(), 0); }}
-          onCancel={() => { setPending(null); setTimeout(() => inputRef.current?.focus(), 0); }} />
+          onCancel={() => { setPending(null); setTimeout(() => inputRef.current?.focus(), 0); }}
+          onScanIgnored={() => notify('❌ Scan TIDAK diproses. Selesaikan konfirmasi dulu, lalu scan ulang box ini.', 'error')} />
       )}
 
       {showLogs && (

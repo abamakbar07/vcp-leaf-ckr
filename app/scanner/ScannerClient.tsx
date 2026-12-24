@@ -84,6 +84,9 @@ export default function ScannerApp() {
   const [statusBusy, setStatusBusy] = useState(false);
   const [pendingScan, setPendingScan] = useState<{ parsed: ValidBarcode; po: string; rit: string; title?: string; message: string; fum: FumCheck | null } | null>(null);
   const queueRef = useRef<Promise<void>>(Promise.resolve());
+  // Selama konfirmasi bypass terbuka, scan berikutnya di antrean menunggu (supaya konfirmasi tidak tertimpa)
+  const holdRef = useRef<{ wait: Promise<void>; release: () => void } | null>(null);
+  const releaseHold = useCallback(() => { holdRef.current?.release(); holdRef.current = null; }, []);
 
   // --- FEEDBACK: suara + getar + flash + toast ---
   const notify: Notify = useCallback((msg, type, silent = false) => {
@@ -269,6 +272,9 @@ export default function ScannerApp() {
       if (other) reasons.push(`SN [${parsed.serialNumber}] SUDAH DI-SCAN di PO [${other.po_number}] Jam [${other.arrival_time}].`);
       if (expired) reasons.push(`FUMIGASI MELEBIHI BATAS ${fumLimitRef.current} HARI\n${fum!.message}`);
       notify(expired ? '⚠️ Fumigasi melebihi batas!' : '⚠️ SN sudah pernah di-scan di PO lain', 'warning');
+      let release = () => {};
+      const wait = new Promise<void>(resolve => { release = resolve; });
+      holdRef.current = { wait, release };
       setPendingScan({
         parsed, po, rit, fum,
         title: expired ? `⚠️ FUMIGASI > ${fumLimitRef.current} HARI` : undefined,
@@ -333,10 +339,14 @@ export default function ScannerApp() {
   // Lewat antrean yang sama dengan scan biasa; SN yang sudah ada di PO ini (timbang ulang) dilewati tanpa error.
   const scanFromWeighing = useCallback((raw: string): Promise<ScanOutcome> => {
     const po = activePO, rit = activeRit;
-    const run = queueRef.current.then(() => processScan(raw, po, rit, true));
+    const run = queueRef.current.then(() => holdRef.current?.wait).then(() => processScan(raw, po, rit, true));
     queueRef.current = run.then(() => undefined, () => undefined);
     return run.catch(() => 'rejected' as const);
   }, [activePO, activeRit, processScan]);
+
+  const scanIgnored = useCallback(() => {
+    notify('❌ Scan TIDAK diproses. Selesaikan konfirmasi dulu, lalu scan ulang box ini.', 'error');
+  }, [notify]);
 
   // Baca nilai langsung dari input (bukan state) + antrekan scan supaya tidak balapan
   const handleScan = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -344,25 +354,27 @@ export default function ScannerApp() {
     e.preventDefault();
     const raw = e.currentTarget.value.trim();
     e.currentTarget.value = '';
-    if (!raw || pendingScan || statusConfirm) return;
+    if (!raw) return;
+    if (pendingScan || statusConfirm) return scanIgnored();
     if (!activePO) return notify('⚠️ Tolong PILIH PO TARGET terlebih dahulu!', 'warning');
 
     const po = activePO, rit = activeRit;
-    queueRef.current = queueRef.current.then(() => processScan(raw, po, rit)).then(() => undefined, () => undefined);
+    queueRef.current = queueRef.current.then(() => holdRef.current?.wait).then(() => processScan(raw, po, rit)).then(() => undefined, () => undefined);
   };
 
   const confirmBypass = useCallback(async () => {
     if (!pendingScan) return;
     const { parsed, po, rit, fum } = pendingScan;
     setPendingScan(null);
-    await executeSaveScan(parsed, po, rit, fum, true);
+    try { await executeSaveScan(parsed, po, rit, fum, true); } finally { releaseHold(); }
     inputRef.current?.focus();
-  }, [pendingScan, executeSaveScan]);
+  }, [pendingScan, executeSaveScan, releaseHold]);
 
   const cancelBypass = useCallback(() => {
     setPendingScan(null);
+    releaseHold();
     inputRef.current?.focus();
-  }, []);
+  }, [releaseHold]);
 
   // --- STATUS GROUPING & QC (popup konfirmasi -> timestamp tercatat) ---
   const requestStatus = (field: 'grouping' | 'qc') => {
@@ -768,7 +780,7 @@ _Reported via VCP-OP RF Scanner App_`;
           onClose={() => { setShowWeigh(false); setWeighTick(t => t + 1); inputRef.current?.focus(); }}
         />
       )}
-      {pendingScan && <BypassModal title={pendingScan.title} message={pendingScan.message} onConfirm={confirmBypass} onCancel={cancelBypass} />}
+      {pendingScan && <BypassModal title={pendingScan.title} message={pendingScan.message} onConfirm={confirmBypass} onCancel={cancelBypass} onScanIgnored={scanIgnored} />}
       {showLogs && activePO && (
         <LogsModal
           po={activePO} rit={activeRit} notify={notify}
