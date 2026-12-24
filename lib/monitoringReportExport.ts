@@ -44,7 +44,9 @@ function photoPaths(row: MonitoringReportRow, multiDay: boolean): { slotIdx: num
   })));
 }
 
-/** Unduh foto (paralel terbatas). Foto gagal -> tidak ada di map (dicatat, proses lanjut). */
+const FETCH_TIMEOUT_MS = 30000; // per foto; koneksi macet tidak boleh menahan seluruh export
+
+/** Unduh foto (paralel terbatas). Foto gagal / timeout -> tidak ada di map (dicatat, proses lanjut). */
 async function fetchBlobs(urls: string[], onProgress: Progress, label: string): Promise<{ blobs: Map<string, Blob>; failed: string[] }> {
   const blobs = new Map<string, Blob>();
   const failed: string[] = [];
@@ -53,11 +55,13 @@ async function fetchBlobs(urls: string[], onProgress: Progress, label: string): 
   const worker = async () => {
     while (idx < urls.length) {
       const url = urls[idx++];
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
       try {
-        const res = await fetch(url, { cache: 'no-store' });
+        const res = await fetch(url, { cache: 'no-store', signal: ctrl.signal });
         const b = res.ok ? await res.blob() : null;
         if (b && b.size > 0) blobs.set(url, b); else failed.push(url);
-      } catch { failed.push(url); }
+      } catch { failed.push(url); } finally { clearTimeout(timer); }
       onProgress(label, ++done, urls.length);
     }
   };
@@ -78,6 +82,42 @@ async function makeThumb(blob: Blob): Promise<Thumb | null> {
     canvas.getContext('2d')?.drawImage(bmp, 0, 0, w, h);
     bmp.close();
     const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+    return { base64: dataUrl.slice(dataUrl.indexOf(',') + 1), w, h };
+  } catch { return null; }
+}
+
+/**
+ * Thumbnail default "Photos Not Available" (4:3, sama dengan foto kamera), digambar di canvas saat export.
+ * Dipakai di setiap slot foto evidence yang kosong, URL-nya tidak valid, gagal diunduh / timeout, atau gagal dibaca.
+ */
+function makePlaceholderThumb(): Thumb | null {
+  try {
+    const w = THUMB_MAX, h = Math.round((THUMB_MAX * 3) / 4);
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = '#E5E7EB';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#9CA3AF';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, w - 6, h - 6);
+    // Ikon kamera dicoret
+    const cx = w / 2, cy = 62;
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#6B7280';
+    ctx.strokeRect(cx - 34, cy - 20, 68, 46);
+    ctx.strokeRect(cx - 12, cy - 30, 24, 10);
+    ctx.beginPath(); ctx.arc(cx, cy + 3, 13, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx - 44, cy + 36); ctx.lineTo(cx + 44, cy - 36); ctx.stroke();
+    // Teks besar supaya tetap terbaca setelah diperkecil di sel Excel
+    ctx.fillStyle = '#4B5563';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 44px Arial, Helvetica, sans-serif';
+    ctx.fillText('Photos', cx, 150);
+    ctx.fillText('Not Available', cx, 200, w - 20);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
     return { base64: dataUrl.slice(dataUrl.indexOf(',') + 1), w, h };
   } catch { return null; }
 }
@@ -164,6 +204,9 @@ export async function buildReportWorkbook(r: MonitoringReport, thumbs: Map<strin
   const rowPt = thumbs ? ROW_PT_PHOTO : ROW_PT_PLAIN;
   const cellHpx = (rowPt * 4) / 3;
   const imgIds = new Map<string, number>();
+  // Satu gambar placeholder di workbook, dipakai ulang di semua slot yang fotonya tidak tersedia
+  const placeholder = thumbs ? makePlaceholderThumb() : null;
+  let placeholderId: number | undefined;
 
   const multi = isMulti(r);
   const perDate = new Map<string, number>();
@@ -210,34 +253,44 @@ export async function buildReportWorkbook(r: MonitoringReport, thumbs: Map<strin
       const cell = xr.getCell(col);
       const list = row.photos[s.key].filter(p => isEvidenceUrl(p.url));
       if (list.length === 0) {
-        cell.value = '-';
+        cell.value = thumbs ? 'Photos Not Available' : '-';
         cell.font = { size: 9, color: { argb: 'FFAAAAAA' } };
-        return;
+      } else {
+        // Teks link selalu ada (terlihat bila foto tidak disisipkan)
+        cell.value = { text: list.length > 1 ? `Lihat foto (${list.length})` : 'Lihat foto', hyperlink: list[0].url, tooltip: list[0].label };
+        cell.font = { size: 9, color: { argb: 'FF1F4E99' }, underline: true };
       }
-      // Teks link selalu ada (terlihat bila foto tidak disisipkan / gagal diunduh)
-      cell.value = { text: list.length > 1 ? `Lihat foto (${list.length})` : 'Lihat foto', hyperlink: list[0].url, tooltip: list[0].label };
-      cell.font = { size: 9, color: { argb: 'FF1F4E99' }, underline: true };
       if (!thumbs) return;
 
-      const shown = list.filter(p => thumbs.has(p.url)).slice(0, 3);
+      // Mode dengan foto: setiap foto yang gagal diunduh / dibaca, atau slot tanpa foto sama sekali,
+      // diisi thumbnail default "Photos Not Available" supaya tidak ada sel foto yang kosong.
+      const items: { url: string | null; label: string; t: Thumb | null }[] = list.length === 0
+        ? [{ url: null, label: `${s.label}: foto belum ada`, t: placeholder }]
+        : list.slice(0, 3).map(p => ({ url: p.url, label: p.label, t: thumbs.get(p.url) ?? placeholder }));
+      const shown = items.filter((x): x is { url: string | null; label: string; t: Thumb } => x.t !== null);
       if (shown.length === 0) return;
       const cellWpx = COLS[col - 1].width * 7 + 5;
       const pad = 3;
       const slotW = (cellWpx - pad * (shown.length + 1)) / shown.length;
       const slotH = cellHpx - pad * 2;
       shown.forEach((p, k) => {
-        const t = thumbs.get(p.url)!;
+        const t = p.t;
+        const isPlaceholder = t === placeholder;
         const scale = Math.min(slotW / t.w, slotH / t.h);
         const w = Math.max(1, Math.floor(t.w * scale)), h = Math.max(1, Math.floor(t.h * scale));
-        let id = imgIds.get(p.url);
-        if (id === undefined) { id = wb.addImage({ base64: t.base64, extension: 'jpeg' }); imgIds.set(p.url, id); }
+        let id = isPlaceholder ? placeholderId : imgIds.get(p.url!);
+        if (id === undefined) {
+          id = wb.addImage({ base64: t.base64, extension: 'jpeg' });
+          if (isPlaceholder) placeholderId = id; else imgIds.set(p.url!, id);
+        }
         const left = pad + k * (slotW + pad) + (slotW - w) / 2;
         const top = pad + (slotH - h) / 2;
         ws.addImage(id, {
           tl: { nativeCol: col - 1, nativeColOff: Math.round(left * EMU), nativeRow: rn - 1, nativeRowOff: Math.round(top * EMU) } as never,
           ext: { width: w, height: h },
           editAs: 'oneCell',
-          hyperlinks: { hyperlink: p.url, tooltip: p.label },
+          // Placeholder dari foto yang gagal diunduh tetap bisa diklik ke foto aslinya
+          ...(p.url ? { hyperlinks: { hyperlink: p.url, tooltip: isPlaceholder ? `${p.label} (Photos Not Available)` : p.label } } : {}),
         });
       });
     });
