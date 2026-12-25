@@ -8,7 +8,7 @@ import { BTN_SECONDARY, FIELD, FIELD_LABEL, FIELD_LG } from '@/components/ui/sty
 import { DccCard, fmtDateTime, fmtNum, type Notify } from '@/components/dcc/ui';
 import {
   LOCATION_CAPACITY, isOffPlan, lineKey, scanMark,
-  type MovingCheckResponse, type MovingDetail, type MovingLocation, type MovingScan, type MovingScanResponse,
+  type MovingCheckResponse, type MovingDetail, type MovingLocation, type MovingPlanSn, type MovingScan, type MovingScanResponse,
 } from '@/lib/moving';
 import { MarkBadge } from './MarkBadge';
 import { ScanWarning } from './ScanWarning';
@@ -20,6 +20,7 @@ export function ScanTab({ detail, onDetail, onReload, notify }: {
 }) {
   const { job, lines } = detail;
   const isPlan = job.mode === 'PLAN';
+  const bySn = isPlan && job.plan_level === 'SN';
   const [locations, setLocations] = useState<MovingLocation[] | null>(null);
   const [dest, setDest] = useState('');
   const [destInput, setDestInput] = useState('');
@@ -32,6 +33,7 @@ export function ScanTab({ detail, onDetail, onReload, notify }: {
   const [wave, setWave] = useState('');
   const [checking, setChecking] = useState(false);
   const [checkInput, setCheckInput] = useState('');
+  const [sns, setSns] = useState<MovingPlanSn[]>([]);
   const [checked, setChecked] = useState<MovingCheckResponse | null>(null);
   const destRef = useRef<HTMLInputElement>(null);
   const snRef = useRef<HTMLInputElement>(null);
@@ -42,6 +44,15 @@ export function ScanTab({ detail, onDetail, onReload, notify }: {
   useEffect(() => {
     api<{ locations: MovingLocation[] }>('/api/moving/locations').then(r => setLocations(r.locations)).catch(e => notify((e as Error).message, 'error'));
   }, [notify]);
+
+  // detail.recent berubah tiap scan, jadi daftar SN dimuat ulang hanya saat sesi / versi berganti atau setelah pindah / batal scan
+  const loadSns = useCallback(async () => {
+    if (!bySn) return;
+    try { setSns((await api<{ sns: MovingPlanSn[] }>(`/api/moving/jobs/${job.id}/plan`)).sns); }
+    catch (e) { notify((e as Error).message, 'error'); }
+  }, [bySn, job.id, notify]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { void loadSns(); }, [loadSns, job.version]);
 
   useEffect(() => {
     if (pending) return;
@@ -62,6 +73,12 @@ export function ScanTab({ detail, onDetail, onReload, notify }: {
     return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   }, [active, wave]);
 
+  const snsOf = useMemo(() => {
+    const m = new Map<string, string[]>();
+    sns.filter(s => !s.moved).forEach(s => { const a = m.get(s.line_key); if (a) a.push(s.serial_no); else m.set(s.line_key, [s.serial_no]); });
+    return m;
+  }, [sns]);
+
   const chooseDest = (v: string) => { setDest(v); setDestInput(''); setUnknownDest(''); setLast(null); };
 
   const submitDest = () => {
@@ -75,6 +92,7 @@ export function ScanTab({ detail, onDetail, onReload, notify }: {
     setLast(r);
     if (moved) { void onReload(); return; }
     const b = r.box;
+    setSns(a => a.map(s => (s.serial_no === b.serial_no ? { ...s, moved: true } : s)));
     const row: MovingScan = {
       id: r.id!, serial_no: b.serial_no, sku: b.sku, sku_desc: b.sku_desc, lotnum: null, source_location: b.source_location, dest_location: b.dest_location!,
       plan_dest_location: b.plan_dest, previous_dest: null, plan_version: null, flags: b.flags, note: null, scanned_at: new Date().toISOString(), scanned_by: null,
@@ -145,7 +163,7 @@ export function ScanTab({ detail, onDetail, onReload, notify }: {
       await api(`/api/moving/jobs/${job.id}/scans?scan=${s.id}`, { method: 'DELETE' });
       notify(`Scan ${s.serial_no} dibatalkan.`);
       setLast(null);
-      await onReload();
+      await Promise.all([onReload(), loadSns()]);
     } catch (e) { notify((e as Error).message, 'error'); } finally { setBusy(false); }
   };
 
@@ -221,7 +239,7 @@ export function ScanTab({ detail, onDetail, onReload, notify }: {
                   <input ref={checkRef} value={checkInput} onChange={e => setCheckInput(e.target.value)} aria-label="SN yang dicek" autoComplete="off" autoCapitalize="characters" spellCheck={false}
                     placeholder="Scan SN untuk dicek..." className={`${FIELD_LG} font-mono text-base`} />
                 </form>
-                {checked && <CheckResult r={checked} />}
+                {checked && <CheckResult r={checked} bySn={bySn} />}
               </>
             )}
           </DccCard>
@@ -244,9 +262,12 @@ export function ScanTab({ detail, onDetail, onReload, notify }: {
                     </summary>
                     <ul className="mb-2 divide-y divide-gray-100 text-xs">
                       {a.map(l => (
-                        <li key={lineKey(l)} className="flex items-center justify-between gap-2 py-1">
-                          <span className="min-w-0"><b>{l.sku}</b> ke <span className="font-mono">{l.dest_location}</span></span>
-                          <span className="shrink-0 tabular-nums">{l.done}/{l.qty}</span>
+                        <li key={lineKey(l)} className="py-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="min-w-0"><b>{l.sku}</b> ke <span className="font-mono">{l.dest_location}</span></span>
+                            <span className="shrink-0 tabular-nums">{l.done}/{l.qty}</span>
+                          </div>
+                          {bySn && <ul className="mt-1 break-all font-mono text-gray-600">{(snsOf.get(lineKey(l)) ?? []).map(n => <li key={n} className="py-0.5">{n}</li>)}</ul>}
                         </li>
                       ))}
                     </ul>
@@ -294,7 +315,7 @@ function LastResult({ r, mode }: { r: MovingScanResponse; mode: 'PLAN' | 'MANUAL
   );
 }
 
-function CheckResult({ r }: { r: MovingCheckResponse }) {
+function CheckResult({ r, bySn }: { r: MovingCheckResponse; bySn: boolean }) {
   const b = r.box;
   const full = b.dests.length > 0 && b.dests.every(d => d.done >= d.qty);
   const suggested = full ? -1 : b.dests.findIndex(d => d.done < d.qty);
@@ -303,13 +324,13 @@ function CheckResult({ r }: { r: MovingCheckResponse }) {
       <div className="break-all font-mono font-bold">{b.serial_no}</div>
       <div className="text-gray-500">{b.known ? `${b.sku} · ${b.source_location ?? '-'}` : 'SN tidak ada di IB'}</div>
       {r.scan && <div className="mt-1 font-bold text-green-700">Sudah dipindah ke {r.scan.dest_location}, {fmtDateTime(r.scan.scanned_at)}{r.scan.scanned_by ? ` oleh ${r.scan.scanned_by}` : ''}</div>}
-      {b.known && b.dests.length === 0 && <div className="mt-1 font-bold text-red-700">SKU ini tidak ada di plan</div>}
-      {full && <div className="mt-1 font-bold text-amber-700">Qty plan sudah penuh</div>}
+      {(b.known || bySn) && b.dests.length === 0 && <div className="mt-1 font-bold text-red-700">{bySn ? 'SN' : 'SKU'} ini tidak ada di plan</div>}
+      {full && !bySn && <div className="mt-1 font-bold text-amber-700">Qty plan sudah penuh</div>}
       {b.dests.map((d, i) => (
         <div key={`${d.dest}-${d.source ?? ''}`} className="mt-2 flex flex-wrap items-center gap-2">
           <span className="font-mono text-base font-extrabold text-gray-900">{d.dest}</span>
-          {i === suggested && <span className="rounded bg-green-600 px-1.5 py-0.5 text-[11px] font-bold text-white">Disarankan</span>}
-          <span className="text-gray-500">sisa {Math.max(0, d.qty - d.done)} dari {d.qty} box · wave {d.wave}{d.source && d.source !== b.source_location ? ` · plan dari ${d.source}` : ''}</span>
+          {!bySn && i === suggested && <span className="rounded bg-green-600 px-1.5 py-0.5 text-[11px] font-bold text-white">Disarankan</span>}
+          <span className="text-gray-500">{bySn ? '' : `sisa ${Math.max(0, d.qty - d.done)} dari ${d.qty} box · `}wave {d.wave}{d.source && d.source !== b.source_location ? ` · plan dari ${d.source}` : ''}</span>
         </div>
       ))}
     </div>
