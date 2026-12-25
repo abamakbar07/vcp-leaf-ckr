@@ -129,7 +129,7 @@ async function exportExcel({ job, lines, scans, remaining }: MovingExport) {
       name: 'Rekap plan',
       rows: [
         ...lines.map(l => ({
-          'Wave': l.wave, 'Source Location': l.source_location ?? '', 'New Location': l.dest_location, 'SKU': l.sku, 'Deskripsi': l.sku_desc ?? '', 'Family': l.family ?? '',
+          'Wave': l.wave, 'Source Location': l.source_location ?? '', 'New Location': l.dest_location, 'SKU': l.sku,
           'Qty (box)': l.qty, 'Qty aktual': l.done, 'Selisih': l.done - l.qty, 'Status': lineStatus(l),
         })),
         {},

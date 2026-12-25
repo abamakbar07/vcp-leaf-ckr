@@ -47,8 +47,6 @@ export interface MovingLineInput {
   source_location: string | null;
   dest_location: string;
   sku: string;
-  sku_desc: string | null;
-  family: string | null;
   qty: number;
 }
 
@@ -169,12 +167,12 @@ export function verdict(job: MovingJob, lines: MovingLine[]): { ok: boolean; tex
 export const MOVING_SHEET = 'Moving List';
 
 export const MOVING_TEMPLATE = [
-  { 'Wave': 1, 'Source Location': 'FSUB-FUM02-A006-01', 'New Location': 'KR04-HMS-A001-01', 'SKU': 'LQ8695', 'Deskripsi': 'LQ8695-Krosok', 'Family': 'R1', 'Qty (box)': 3, 'Status': '' },
-  { 'Wave': 1, 'Source Location': '', 'New Location': 'KR04-HMS-A002-01', 'SKU': 'LQ8817', 'Deskripsi': 'LQ8817-Rajangan', 'Family': 'R1', 'Qty (box)': 30, 'Status': '' },
+  { 'Wave': 1, 'Source Location': 'FSUB-FUM02-A006-01', 'New Location': 'KR04-HMS-A001-01', 'SKU': 'LQ8695', 'Qty (box)': 3, 'Status': '' },
+  { 'Wave': 1, 'Source Location': '', 'New Location': 'KR04-HMS-A002-01', 'SKU': 'LQ8817', 'Qty (box)': 30, 'Status': '' },
 ];
 
 /** Baris di layar edit: semua teks, divalidasi saat pratinjau / simpan */
-export interface MovingDraftLine { wave: string; source_location: string; dest_location: string; sku: string; sku_desc: string; family: string; qty: string }
+export interface MovingDraftLine { wave: string; source_location: string; dest_location: string; sku: string; qty: string }
 
 const str = (v: unknown, max = 60) => String(v ?? '').trim().slice(0, max);
 
@@ -184,8 +182,6 @@ export function draftFromSheet(raw: Record<string, any>[]): MovingDraftLine[] {
     source_location: str(getVal(r, ['Source Location', 'Lokasi Asal'])).toUpperCase(),
     dest_location: str(getVal(r, ['New Location', 'Lokasi Tujuan'])).toUpperCase(),
     sku: str(getVal(r, ['SKU'])).toUpperCase(),
-    sku_desc: str(getVal(r, ['Deskripsi', 'Description']), 120),
-    family: str(getVal(r, ['Family'])),
     qty: str(getVal(r, ['Qty (box)', 'Qty'])),
   })).filter(l => l.source_location || l.dest_location || l.sku || l.qty);
 }
@@ -217,7 +213,7 @@ export function validateLines(v: unknown): { lines: MovingLineInput[]; errors: {
       else seen.set(key, row);
     }
     if (bad.length) errors.push({ row, error: bad.join('; ') });
-    else lines.push({ wave, source_location: source || null, dest_location: dest, sku, sku_desc: str(r?.sku_desc, 120) || null, family: str(r?.family) || null, qty });
+    else lines.push({ wave, source_location: source || null, dest_location: dest, sku, qty });
   });
   return { lines, errors };
 }

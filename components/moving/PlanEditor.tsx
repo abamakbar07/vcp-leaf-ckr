@@ -13,7 +13,7 @@ import {
 
 const SHOW = 200;
 const CELL = 'min-h-9 w-full rounded border border-gray-300 bg-white px-1.5 text-xs font-semibold';
-const EMPTY: MovingDraftLine = { wave: '1', source_location: '', dest_location: '', sku: '', sku_desc: '', family: '', qty: '' };
+const EMPTY: MovingDraftLine = { wave: '1', source_location: '', dest_location: '', sku: '', qty: '' };
 
 export const downloadTemplate = () => writeWorkbook([{ name: MOVING_SHEET, rows: MOVING_TEMPLATE }], 'Template_Moving.xlsx');
 
@@ -21,7 +21,7 @@ export function PlanEditor({ detail, notify, onSaved }: { detail?: MovingDetail;
   const job = detail?.job;
   const [name, setName] = useState(job?.name ?? '');
   const [rows, setRows] = useState<MovingDraftLine[]>(() => (detail?.lines ?? []).filter(l => !l.removed).map(l => ({
-    wave: String(l.wave), source_location: l.source_location ?? '', dest_location: l.dest_location, sku: l.sku, sku_desc: l.sku_desc ?? '', family: l.family ?? '', qty: String(l.qty),
+    wave: String(l.wave), source_location: l.source_location ?? '', dest_location: l.dest_location, sku: l.sku, qty: String(l.qty),
   })));
   const [q, setQ] = useState('');
   const [check, setCheck] = useState<MovingPlanCheck | null>(null);
@@ -103,9 +103,9 @@ export function PlanEditor({ detail, notify, onSaved }: { detail?: MovingDetail;
         )}
         {rows.length === 0 ? <p className="text-xs text-gray-500">Upload file Excel atau tambah baris satu per satu.</p> : (
           <div className="max-h-[55vh] overflow-auto rounded border border-gray-200">
-            <table className="w-full min-w-[760px] text-xs">
+            <table className="w-full min-w-[640px] text-xs">
               <thead className="sticky top-0 z-10 bg-gray-50"><tr className="text-left text-gray-500">
-                <th className="w-10 p-1.5">No</th><th className="w-14 p-1.5">Wave</th><th className="p-1.5">Source Location</th><th className="p-1.5">New Location</th><th className="w-28 p-1.5">SKU</th><th className="w-20 p-1.5">Qty (box)</th><th className="p-1.5">Deskripsi</th><th className="w-10" />
+                <th className="w-10 p-1.5">No</th><th className="w-14 p-1.5">Wave</th><th className="p-1.5">Source Location</th><th className="p-1.5">New Location</th><th className="w-28 p-1.5">SKU</th><th className="w-20 p-1.5">Qty (box)</th><th className="w-10" />
               </tr></thead>
               <tbody>
                 {shown.slice(0, SHOW).map(({ r, i }) => (
@@ -119,7 +119,6 @@ export function PlanEditor({ detail, notify, onSaved }: { detail?: MovingDetail;
                     </td>
                     <td className="p-1"><input value={r.sku} aria-label={`SKU baris ${i + 1}`} onChange={e => edit(i, 'sku', e.target.value.toUpperCase())} className={`${CELL} font-mono`} /></td>
                     <td className="p-1"><input value={r.qty} inputMode="numeric" aria-label={`Qty baris ${i + 1}`} onChange={e => edit(i, 'qty', e.target.value)} className={CELL} /></td>
-                    <td className="p-1"><input value={r.sku_desc} aria-label={`Deskripsi baris ${i + 1}`} onChange={e => edit(i, 'sku_desc', e.target.value)} className={CELL} /></td>
                     <td className="p-1"><button type="button" onClick={() => change(rows.filter((_, n) => n !== i))} aria-label={`Hapus baris ${i + 1}`} className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-md text-gray-500 hover:bg-red-50 hover:text-red-600"><Trash2 size={15} aria-hidden /></button></td>
                   </tr>
                 ))}
