@@ -94,7 +94,7 @@ export default function MovingClient() {
       <PageHeader
         title={job ? job.name : creating ? 'Plan moving baru' : 'Moving'}
         description={job
-          ? `${job.mode === 'PLAN' ? `Plan versi ${job.version}` : 'Manual, tanpa plan'} · ${isOpen ? 'berjalan' : `ditutup ${fmtDateTime(job.closed_at)}`} · dibuat ${job.created_by ?? '-'}, ${fmtDateTime(job.created_at)}`
+          ? `${job.mode === 'PLAN' ? `Plan ${job.plan_level === 'SN' ? 'per SN ' : ''}versi ${job.version}` : 'Manual, tanpa plan'} · ${isOpen ? 'berjalan' : `ditutup ${fmtDateTime(job.closed_at)}`} · dibuat ${job.created_by ?? '-'}, ${fmtDateTime(job.created_at)}`
           : 'Pindah box antar lokasi dengan scan per serial number'}
         actions={
           <>
@@ -127,7 +127,7 @@ export default function MovingClient() {
                       <span className="min-w-0 flex-1">
                         <span className="block font-bold text-gray-900">{j.name}</span>
                         <span className="block text-[11px] text-gray-500">
-                          {j.mode === 'PLAN' ? `Plan · ${fmtNum(j.scanned)} dari ${fmtNum(j.plan_qty)} box · IB ${fmtDate(j.ib_as_of_date)}` : `Manual · ${fmtNum(j.scanned)} box`} · {j.created_by ?? '-'}, {fmtDateTime(j.created_at)}
+                          {j.mode === 'PLAN' ? `${j.plan_level === 'SN' ? 'Plan per SN' : 'Plan'} · ${fmtNum(j.scanned)} dari ${fmtNum(j.plan_qty)} box · IB ${fmtDate(j.ib_as_of_date)}` : `Manual · ${fmtNum(j.scanned)} box`} · {j.created_by ?? '-'}, {fmtDateTime(j.created_at)}
                         </span>
                       </span>
                       {j.off_plan > 0 && <span className="shrink-0 rounded bg-red-600 px-1.5 py-0.5 text-[11px] font-bold text-white">{fmtNum(j.off_plan)} tidak sesuai</span>}

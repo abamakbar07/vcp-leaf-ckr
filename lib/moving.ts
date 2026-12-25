@@ -2,14 +2,15 @@
 // lib/moving.ts - tipe, konstanta & validasi modul Moving (pindah box antar lokasi per SN), dipakai browser dan server.
 import { getVal } from '@/lib/excel';
 
-export type MovingFlag = 'TUJUAN_BEDA' | 'LUAR_PLAN' | 'ASAL_BEDA' | 'LEBIH_QTY' | 'TAK_DIKENAL' | 'LOKASI_TAK_DIKENAL' | 'LEWAT_KAPASITAS';
+export type MovingFlag = 'TUJUAN_BEDA' | 'LUAR_PLAN' | 'SN_LUAR_PLAN' | 'ASAL_BEDA' | 'LEBIH_QTY' | 'TAK_DIKENAL' | 'LOKASI_TAK_DIKENAL' | 'LEWAT_KAPASITAS';
 
 /** Beda dari plan (sisanya = "Perlu cek"). Sama dengan daftar di moving_jobs_list() */
-export const PLAN_FLAGS: MovingFlag[] = ['TUJUAN_BEDA', 'LUAR_PLAN', 'ASAL_BEDA', 'LEBIH_QTY'];
+export const PLAN_FLAGS: MovingFlag[] = ['TUJUAN_BEDA', 'LUAR_PLAN', 'SN_LUAR_PLAN', 'ASAL_BEDA', 'LEBIH_QTY'];
 
 export const FLAG_LABEL: Record<MovingFlag, string> = {
   TUJUAN_BEDA: 'Tujuan beda dari plan',
   LUAR_PLAN: 'SKU tidak ada di plan',
+  SN_LUAR_PLAN: 'SN tidak ada di plan',
   ASAL_BEDA: 'Lokasi asal beda dari plan',
   LEBIH_QTY: 'Qty baris sudah penuh',
   TAK_DIKENAL: 'SN tidak ada di IB',
@@ -19,13 +20,16 @@ export const FLAG_LABEL: Record<MovingFlag, string> = {
 
 /** Batas box per lokasi (peringatan saja). Sama dengan angka di moving_evaluate() */
 export const LOCATION_CAPACITY = 99;
-export const PLAN_MAX_LINES = 3000;
+export const PLAN_MAX_LINES = 5000;
 
 export type MovingMode = 'PLAN' | 'MANUAL';
+/** QTY = plan per SKU + qty; SN = plan berisi daftar serial number */
+export type MovingPlanLevel = 'QTY' | 'SN';
 
 export interface MovingJob {
   id: number;
   mode: MovingMode;
+  plan_level: MovingPlanLevel;
   name: string;
   status: 'OPEN' | 'CLOSED';
   version: number;
@@ -44,6 +48,8 @@ export interface MovingJob {
 
 export interface MovingLineInput {
   wave: number;
+  /** Terisi di plan per SN: satu baris = satu box, sku boleh kosong */
+  serial_no?: string | null;
   source_location: string | null;
   dest_location: string;
   sku: string;
@@ -111,7 +117,10 @@ export interface MovingDetail {
   flagged: MovingScan[];
 }
 
-export interface MovingRemaining { serial_no: string; sku: string; sku_desc: string | null; source_location: string }
+export interface MovingRemaining { serial_no: string; sku: string; sku_desc: string | null; source_location: string | null; dest_location?: string }
+
+/** Satu SN di plan per SN. line_key menunjuk baris rangkumannya, lihat lineKey() */
+export interface MovingPlanSn { serial_no: string; line_key: string; moved: boolean }
 
 export interface MovingExport { job: MovingJob; lines: MovingLine[]; scans: MovingScan[]; remaining: MovingRemaining[] }
 
@@ -127,6 +136,9 @@ export interface MovingPlanCheck {
   qty_diff: { source_location: string | null; sku: string; plan: number; ib: number }[];
   over_capacity: { location_id: string; fill: number; incoming: number }[];
   unchecked_locations: string[];
+  /** Plan per SN: SN yang tidak ada di IB, dan SN yang SKU / lokasi asalnya di file beda dari IB (yang dipakai: IB) */
+  unknown_serials: string[];
+  sn_diff: { serial_no: string; plan: string; ib: string }[];
 }
 
 /** Sama dengan line_key di moving_save_plan() */
@@ -167,53 +179,67 @@ export function verdict(job: MovingJob, lines: MovingLine[]): { ok: boolean; tex
 export const MOVING_SHEET = 'Moving List';
 
 export const MOVING_TEMPLATE = [
-  { 'Wave': 1, 'Source Location': 'FSUB-FUM02-A006-01', 'New Location': 'KR04-HMS-A001-01', 'SKU': 'LQ8695', 'Qty (box)': 3, 'Status': '' },
-  { 'Wave': 1, 'Source Location': '', 'New Location': 'KR04-HMS-A002-01', 'SKU': 'LQ8817', 'Qty (box)': 30, 'Status': '' },
+  { 'Serial No': '', 'Wave': 1, 'Source Location': 'FSUB-FUM02-A006-01', 'New Location': 'KR04-HMS-A001-01', 'SKU': 'LQ8695', 'Qty (box)': 3, 'Status': '' },
+  { 'Serial No': '', 'Wave': 1, 'Source Location': '', 'New Location': 'KR04-HMS-A002-01', 'SKU': 'LQ8817', 'Qty (box)': 30, 'Status': '' },
+];
+
+/** Contoh plan per SN (sheet kedua di template): cukup Serial No + New Location */
+export const MOVING_SN_EXAMPLE = [
+  { 'Serial No': 'LQ869500000000000000000001', 'Wave': 1, 'Source Location': '', 'New Location': 'FSUB-FUM02-A006-01', 'SKU': '', 'Qty (box)': '', 'Status': '' },
+  { 'Serial No': 'LQ869500000000000000000002', 'Wave': 1, 'Source Location': '', 'New Location': 'FSUB-FUM02-A006-01', 'SKU': '', 'Qty (box)': '', 'Status': '' },
 ];
 
 /** Baris di layar edit: semua teks, divalidasi saat pratinjau / simpan */
-export interface MovingDraftLine { wave: string; source_location: string; dest_location: string; sku: string; qty: string }
+export interface MovingDraftLine { serial_no: string; wave: string; source_location: string; dest_location: string; sku: string; qty: string }
 
 const str = (v: unknown, max = 60) => String(v ?? '').trim().slice(0, max);
 
 export function draftFromSheet(raw: Record<string, any>[]): MovingDraftLine[] {
   return raw.map(r => ({
+    serial_no: str(getVal(r, ['Serial No', 'Serial Number', 'SN']), 80).toUpperCase(),
     wave: str(getVal(r, ['Wave'])),
     source_location: str(getVal(r, ['Source Location', 'Lokasi Asal'])).toUpperCase(),
     dest_location: str(getVal(r, ['New Location', 'Lokasi Tujuan'])).toUpperCase(),
     sku: str(getVal(r, ['SKU'])).toUpperCase(),
     qty: str(getVal(r, ['Qty (box)', 'Qty'])),
-  })).filter(l => l.source_location || l.dest_location || l.sku || l.qty);
+  })).filter(l => l.serial_no || l.source_location || l.dest_location || l.sku || l.qty);
 }
 
-/** Validasi baris plan. Nomor baris = urutan di plan (mulai 1). */
+export const isSnPlan = (rows: { serial_no?: unknown }[]) => rows.some(r => str(r?.serial_no) !== '');
+
+/** Validasi baris plan. Satu SN terisi = seluruh plan per SN: SKU dan Qty jadi opsional. Nomor baris = urutan di plan (mulai 1). */
 export function validateLines(v: unknown): { lines: MovingLineInput[]; errors: { row: number; error: string }[] } {
   const rows: any[] = Array.isArray(v) ? v : [];
   const lines: MovingLineInput[] = [];
   const errors: { row: number; error: string }[] = [];
   const seen = new Map<string, number>();
+  const bySn = isSnPlan(rows);
   rows.forEach((r, i) => {
     const row = i + 1;
     const source = str(r?.source_location).toUpperCase();
     const dest = str(r?.dest_location).toUpperCase();
     const sku = str(r?.sku).toUpperCase();
-    const qty = Number(r?.qty === '' || r?.qty === null || r?.qty === undefined ? NaN : r.qty);
+    const serial = str(r?.serial_no, 80).toUpperCase();
+    const qtyEmpty = str(r?.qty) === '';
+    const qty = bySn && qtyEmpty ? 1 : Number(r?.qty === '' || r?.qty === null || r?.qty === undefined ? NaN : r.qty);
     const waveRaw = str(r?.wave);
     const wave = waveRaw === '' ? 1 : Number(waveRaw);
     const bad: string[] = [];
     if (!dest) bad.push('New Location wajib diisi');
-    if (!sku) bad.push('SKU wajib diisi');
-    if (!Number.isInteger(qty) || qty < 1 || qty > 100000) bad.push('Qty harus angka bulat minimal 1');
+    if (bySn && !serial) bad.push('Serial No kosong, plan per SN harus mengisi SN di semua baris');
+    if (!bySn && !sku) bad.push('SKU wajib diisi');
+    if (bySn && qty !== 1) bad.push('Qty plan per SN harus 1 atau kosong');
+    else if (!Number.isInteger(qty) || qty < 1 || qty > 100000) bad.push('Qty harus angka bulat minimal 1');
     if (!Number.isInteger(wave) || wave < 1 || wave > 999) bad.push('Wave harus angka 1 sampai 999');
     if (source && source === dest) bad.push('lokasi asal dan tujuan sama');
-    const key = `${source}|${sku}|${dest}`;
-    if (dest && sku) {
+    const key = bySn ? serial : `${source}|${sku}|${dest}`;
+    if (bySn ? serial : dest && sku) {
       const first = seen.get(key);
-      if (first) bad.push(`sama dengan baris ${first} (asal, SKU, tujuan), gabungkan qty-nya`);
+      if (first) bad.push(bySn ? `SN sama dengan baris ${first}` : `sama dengan baris ${first} (asal, SKU, tujuan), gabungkan qty-nya`);
       else seen.set(key, row);
     }
     if (bad.length) errors.push({ row, error: bad.join('; ') });
-    else lines.push({ wave, source_location: source || null, dest_location: dest, sku, qty });
+    else lines.push({ ...(bySn ? { serial_no: serial } : {}), wave, source_location: source || null, dest_location: dest, sku, qty });
   });
   return { lines, errors };
 }

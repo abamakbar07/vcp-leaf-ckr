@@ -1,15 +1,15 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // lib/movingData.ts - SERVER ONLY. Modul Moving: plan + sesi manual, scan per SN, rekap & data export.
 // Dipanggil dari /api/moving/* setelah requireApiAuth. Scan memakai RPC Postgres (satu round trip per scan),
-// lihat supabase/migrations/20261222_moving.sql.
+// lihat supabase/migrations/20261222_moving.sql dan 20261225_moving_sn_plan.sql.
 import 'server-only';
 import { ApiError } from '@/lib/apiError';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { fetchPaged } from '@/lib/db';
 import {
-  LOCATION_CAPACITY, PLAN_FLAGS, PLAN_MAX_LINES, lineKey, remainingQty, validateLines,
+  LOCATION_CAPACITY, PLAN_FLAGS, PLAN_MAX_LINES, isSnPlan, lineKey, remainingQty, validateLines,
   type MovingCheckResponse, type MovingDetail, type MovingExport, type MovingJob, type MovingLine, type MovingLineInput,
-  type MovingLocation, type MovingPlanCheck, type MovingRemaining, type MovingScan, type MovingScanResponse,
+  type MovingLocation, type MovingPlanCheck, type MovingPlanSn, type MovingRemaining, type MovingScan, type MovingScanResponse,
 } from '@/lib/moving';
 
 export class MovingError extends ApiError {}
@@ -17,11 +17,11 @@ export class MovingError extends ApiError {}
 const T = {
   job: 'vcp-op-moving_jobs',
   item: 'vcp-op-moving_items',
+  sn: 'vcp-op-moving_sns',
   scan: 'vcp-op-moving_scans',
   loc: 'vcp-op-locations',
 } as const;
 
-const JOB_COLS = 'id, mode, name, status, version, ib_as_of_date, created_at, created_by, revised_at, revised_by, closed_at, closed_by';
 const SCAN_COLS = 'id, serial_no, sku, sku_desc, lotnum, source_location, dest_location, plan_dest_location, previous_dest, plan_version, flags, note, scanned_at, scanned_by';
 const RECENT_LIMIT = 30;
 const FLAGGED_LIMIT = 300;
@@ -61,7 +61,7 @@ export async function createManual(body: any, by: string): Promise<number> {
 async function getJob(id: number): Promise<MovingJob> {
   const scans = () => supabaseAdmin.from(T.scan).select('id', { count: 'exact', head: true }).eq('job_id', id).is('voided_at', null);
   const [job, all, off, flagged] = await Promise.all([
-    supabaseAdmin.from(T.job).select(JOB_COLS).eq('id', id).maybeSingle(),
+    supabaseAdmin.from(T.job).select('*').eq('id', id).maybeSingle(),
     scans(),
     scans().overlaps('flags', PLAN_FLAGS),
     scans().neq('flags', '{}'),
@@ -129,10 +129,47 @@ export async function savePlan(jobId: number | null, body: any, by: string): Pro
   });
 }
 
+/** Daftar SN versi plan yang berlaku + sudah di-scan atau belum. Kosong untuk plan per qty / manual. */
+export async function planSns(id: number): Promise<MovingPlanSn[]> {
+  const { data: job, error } = await supabaseAdmin.from(T.job).select('*').eq('id', id).maybeSingle();
+  if (error) throw error;
+  if (!job) throw new MovingError('Sesi moving tidak ditemukan.', 404);
+  if (job.plan_level !== 'SN') return [];
+  const [sns, scans] = await Promise.all([
+    fetchPaged<{ serial_no: string; line_key: string }>((f, t) => supabaseAdmin.from(T.sn).select('serial_no, line_key').eq('job_id', id).eq('version', job.version).order('serial_no').range(f, t)),
+    fetchPaged<{ serial_no: string }>((f, t) => supabaseAdmin.from(T.scan).select('serial_no').eq('job_id', id).is('voided_at', null).order('id').range(f, t)),
+  ]);
+  const moved = new Set(scans.map(s => s.serial_no));
+  return sns.map(s => ({ ...s, moved: moved.has(s.serial_no) }));
+}
+
+/** Plan per SN: lengkapi SKU + lokasi asal dari IB, lalu rangkum per asal + SKU + tujuan seperti moving_save_plan() */
+async function resolveSns(rows: MovingLineInput[], jobId: number | null) {
+  const found = await rpc<{ serial_no: string; sku: string; location_id: string | null }[]>('moving_sn_check', { p_job_id: jobId, p_serials: rows.map(r => r.serial_no) });
+  const ib = new Map(found.map(f => [f.serial_no, f]));
+  const lines = new Map<string, MovingLineInput>();
+  const unknown: string[] = [];
+  const diff: MovingPlanCheck['sn_diff'] = [];
+  for (const r of rows) {
+    const b = ib.get(r.serial_no!);
+    if (!b) unknown.push(r.serial_no!);
+    else if ((r.sku && r.sku !== b.sku) || (r.source_location && r.source_location !== b.location_id)) {
+      diff.push({ serial_no: r.serial_no!, plan: [r.sku, r.source_location].filter(Boolean).join(' di '), ib: `${b.sku} di ${b.location_id ?? '-'}` });
+    }
+    const l = { wave: r.wave, source_location: b ? b.location_id : r.source_location, dest_location: r.dest_location, sku: b?.sku ?? (r.sku || 'TANPA SKU'), qty: 1 };
+    const same = lines.get(lineKey(l));
+    if (same) same.qty += 1; else lines.set(lineKey(l), l);
+  }
+  return { lines: [...lines.values()], unknown, diff };
+}
+
 /** Pratinjau: bandingkan plan dengan IB terbaru. Untuk revisi, box yang sudah dipindah tidak dihitung lagi. */
 export async function checkPlan(body: any): Promise<MovingPlanCheck> {
-  const lines = planLines(body?.lines);
+  const input = planLines(body?.lines);
   const jobId = Number(body?.job_id) || null;
+  const bySn = isSnPlan(input);
+  const sn = bySn ? await resolveSns(input, jobId) : { lines: input, unknown: [], diff: [] };
+  const lines = sn.lines;
   const [r, progress] = await Promise.all([
     rpc<{
       snapshot: { as_of_date: string } | null;
@@ -165,10 +202,11 @@ export async function checkPlan(body: any): Promise<MovingPlanCheck> {
   const locs = r.locations;
   return {
     ib_as_of_date: r.snapshot?.as_of_date ?? null,
-    lines: lines.length,
+    lines: input.length,
     boxes: lines.reduce((s, l) => s + l.qty, 0),
     unknown_locations: locs.filter(l => !l.known || !l.active).map(l => l.location_id).sort(),
-    qty_diff: [...plan.values()]
+    // plan per SN tidak perlu dicocokkan qty-nya: tiap SN sudah dicek satu per satu
+    qty_diff: bySn ? [] : [...plan.values()]
       .map(p => ({ ...p, ib: (p.source_location ? ibAt.get(`${p.source_location}|${p.sku}`) : ibSku.get(p.sku)) ?? 0 }))
       // asal kosong: plan boleh mengambil sebagian stok, jadi hanya kekurangan yang ditampilkan
       .filter(p => (p.source_location ? p.plan !== p.ib : p.plan > p.ib)),
@@ -177,6 +215,8 @@ export async function checkPlan(body: any): Promise<MovingPlanCheck> {
       .map(l => ({ location_id: l.location_id, fill: l.fill!, incoming: incoming.get(l.location_id)! }))
       .sort((a, b) => b.fill + b.incoming - a.fill - a.incoming),
     unchecked_locations: locs.filter(l => incoming.has(l.location_id) && l.known && l.fill === null).map(l => l.location_id).sort(),
+    unknown_serials: sn.unknown,
+    sn_diff: sn.diff,
   };
 }
 
@@ -211,17 +251,21 @@ export const checkSerial = (jobId: number, sn: string) => rpc<MovingCheckRespons
 // ---------------------------------------------------------------------------------------------
 
 export async function exportJob(id: number): Promise<MovingExport> {
-  const [{ job, lines }, scans, items] = await Promise.all([
+  const [{ job, lines }, scans, items, sns] = await Promise.all([
     jobWithLines(id),
     fetchPaged<MovingScan>((f, t) => supabaseAdmin.from(T.scan).select(SCAN_COLS).eq('job_id', id).is('voided_at', null).order('id').range(f, t)),
     fetchPaged<MovingRemaining>((f, t) => supabaseAdmin.from(T.item).select('serial_no, sku, sku_desc, source_location').eq('job_id', id).order('serial_no').range(f, t)),
+    planSns(id),
   ]);
   // Belum dipindah: SN yang tersalin saat plan terbit, di asal + SKU yang masih punya sisa qty.
   // Baris tanpa lokasi asal tidak punya daftar SN pasti, sisanya terlihat di sheet Rekap plan.
   const open = new Set(lines.filter(l => l.source_location && remainingQty([l]) > 0).map(l => `${l.source_location}|${l.sku}`));
   const moved = new Set(scans.map(s => s.serial_no));
+  // Plan per SN: tepat SN di daftar yang belum di-scan.
+  const destOf = new Map(sns.map(s => [s.serial_no, s.line_key.split('|').pop()!]));
   const remaining = items
-    .filter(i => open.has(`${i.source_location}|${i.sku}`) && !moved.has(i.serial_no))
-    .sort((a, b) => a.source_location.localeCompare(b.source_location) || a.sku.localeCompare(b.sku) || a.serial_no.localeCompare(b.serial_no));
+    .filter(i => !moved.has(i.serial_no) && (job.plan_level === 'SN' ? destOf.has(i.serial_no) : open.has(`${i.source_location}|${i.sku}`)))
+    .map(i => (job.plan_level === 'SN' ? { ...i, dest_location: destOf.get(i.serial_no) } : i))
+    .sort((a, b) => (a.source_location ?? '').localeCompare(b.source_location ?? '') || a.sku.localeCompare(b.sku) || a.serial_no.localeCompare(b.serial_no));
   return { job, lines, scans, remaining };
 }

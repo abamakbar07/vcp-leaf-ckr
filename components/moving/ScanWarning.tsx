@@ -10,6 +10,7 @@ function detail(f: MovingFlag, b: MovingBox): string {
   switch (f) {
     case 'TUJUAN_BEDA': return `Menurut plan: ${[...new Set(b.dests.map(d => d.dest))].join(' atau ')}`;
     case 'LUAR_PLAN': return `${b.sku} tidak ada di plan ini`;
+    case 'SN_LUAR_PLAN': return 'SN ini tidak ada di daftar SN dari admin';
     case 'ASAL_BEDA': return `Menurut IB box ini dari ${b.source_location ?? '-'}`;
     case 'LEBIH_QTY': return `Plan ${b.line_qty} box, ini box ke-${(b.line_done ?? 0) + 1}`;
     case 'TAK_DIKENAL': return 'SKU dan lokasi asal tidak diketahui';

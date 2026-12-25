@@ -140,7 +140,7 @@ async function exportExcel({ job, lines, scans, remaining }: MovingExport) {
     { name: 'Tidak sesuai', rows: orEmpty(scans.filter(s => s.flags.length).map(scanRow), 'Tidak ada box yang bertanda') },
     ...(isPlan ? [{
       name: 'Belum dipindah',
-      rows: orEmpty(remaining.map(r => ({ 'Serial No': r.serial_no, 'SKU': r.sku, 'Deskripsi': r.sku_desc ?? '', 'Lokasi Asal': r.source_location })), 'Tidak ada'),
+      rows: orEmpty(remaining.map(r => ({ 'Serial No': r.serial_no, 'SKU': r.sku, 'Deskripsi': r.sku_desc ?? '', 'Lokasi Asal': r.source_location ?? '', ...(job.plan_level === 'SN' ? { 'Tujuan Plan': r.dest_location ?? '' } : {}) })), 'Tidak ada'),
     }] : []),
   ];
   await writeWorkbook(sheets, `Moving_${job.name.replace(/[^\w-]+/g, '_').slice(0, 60)}_${new Date().toLocaleDateString('sv-SE')}.xlsx`);

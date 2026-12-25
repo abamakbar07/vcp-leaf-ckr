@@ -1,39 +1,57 @@
 'use client';
 // Plan moving (Admin): upload Excel, ubah baris, pratinjau terhadap IB terbaru, lalu terbitkan / simpan sebagai versi baru.
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Plus, Trash2, Upload } from 'lucide-react';
 import { api } from '@/lib/apiClient';
 import { readNamedSheet, writeWorkbook } from '@/lib/excel';
 import { BTN_PRIMARY, BTN_SECONDARY, FIELD, FIELD_LABEL } from '@/components/ui/styles';
 import { DccCard, fmtDate, fmtNum, type Notify } from '@/components/dcc/ui';
 import {
-  LOCATION_CAPACITY, MOVING_SHEET, MOVING_TEMPLATE, PLAN_MAX_LINES, draftFromSheet, validateLines,
-  type MovingDetail, type MovingDraftLine, type MovingPlanCheck,
+  LOCATION_CAPACITY, MOVING_SHEET, MOVING_SN_EXAMPLE, MOVING_TEMPLATE, PLAN_MAX_LINES, draftFromSheet, isSnPlan, lineKey, validateLines,
+  type MovingDetail, type MovingDraftLine, type MovingPlanCheck, type MovingPlanSn,
 } from '@/lib/moving';
 
 const SHOW = 200;
 const CELL = 'min-h-9 w-full rounded border border-gray-300 bg-white px-1.5 text-xs font-semibold';
-const EMPTY: MovingDraftLine = { wave: '1', source_location: '', dest_location: '', sku: '', qty: '' };
+const EMPTY: MovingDraftLine = { serial_no: '', wave: '1', source_location: '', dest_location: '', sku: '', qty: '' };
 
-export const downloadTemplate = () => writeWorkbook([{ name: MOVING_SHEET, rows: MOVING_TEMPLATE }], 'Template_Moving.xlsx');
+export const downloadTemplate = () => writeWorkbook([{ name: MOVING_SHEET, rows: MOVING_TEMPLATE }, { name: 'Contoh per SN', rows: MOVING_SN_EXAMPLE }], 'Template_Moving.xlsx');
 
 export function PlanEditor({ detail, notify, onSaved }: { detail?: MovingDetail; notify: Notify; onSaved: (id: number) => void }) {
   const job = detail?.job;
   const [name, setName] = useState(job?.name ?? '');
-  const [rows, setRows] = useState<MovingDraftLine[]>(() => (detail?.lines ?? []).filter(l => !l.removed).map(l => ({
-    wave: String(l.wave), source_location: l.source_location ?? '', dest_location: l.dest_location, sku: l.sku, qty: String(l.qty),
+  const [rows, setRows] = useState<MovingDraftLine[]>(() => (job?.plan_level === 'SN' ? [] : detail?.lines ?? []).filter(l => !l.removed).map(l => ({
+    serial_no: '', wave: String(l.wave), source_location: l.source_location ?? '', dest_location: l.dest_location, sku: l.sku, qty: String(l.qty),
   })));
+  const [loading, setLoading] = useState(job?.plan_level === 'SN');
   const [q, setQ] = useState('');
   const [check, setCheck] = useState<MovingPlanCheck | null>(null);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  // Plan per SN: baris di layar = satu SN, diambil dari daftar SN versi yang berlaku
+  useEffect(() => {
+    if (!detail || detail.job.plan_level !== 'SN') return;
+    let live = true;
+    const lineOf = new Map(detail.lines.map(l => [lineKey(l), l]));
+    api<{ sns: MovingPlanSn[] }>(`/api/moving/jobs/${detail.job.id}/plan`).then(r => {
+      if (!live) return;
+      setRows(r.sns.map(s => {
+        const l = lineOf.get(s.line_key)!;
+        return { serial_no: s.serial_no, wave: String(l.wave), source_location: l.source_location ?? '', dest_location: l.dest_location, sku: l.sku === 'TANPA SKU' ? '' : l.sku, qty: '1' };
+      }));
+      setLoading(false);
+    }).catch(e => notify((e as Error).message, 'error'));
+    return () => { live = false; };
+  }, [detail, notify]);
+
+  const bySn = useMemo(() => isSnPlan(rows), [rows]);
   const { lines, errors } = useMemo(() => validateLines(rows), [rows]);
   const errorOf = useMemo(() => new Map(errors.map(e => [e.row - 1, e.error])), [errors]);
   const shown = useMemo(() => {
     const t = q.trim().toUpperCase();
     return rows.map((r, i) => ({ r, i })).filter(({ r, i }) =>
-      t === '!' ? errorOf.has(i) : !t || r.sku.toUpperCase().includes(t) || r.source_location.toUpperCase().includes(t) || r.dest_location.toUpperCase().includes(t));
+      t === '!' ? errorOf.has(i) : !t || r.serial_no.toUpperCase().includes(t) || r.sku.toUpperCase().includes(t) || r.source_location.toUpperCase().includes(t) || r.dest_location.toUpperCase().includes(t));
   }, [rows, q, errorOf]);
 
   const change = (next: MovingDraftLine[]) => { setRows(next); setCheck(null); };
@@ -85,13 +103,14 @@ export function PlanEditor({ detail, notify, onSaved }: { detail?: MovingDetail;
         <input id="mv-name" value={name} onChange={e => setName(e.target.value)} maxLength={120} placeholder="mis. Moving FSUB ke KR04, 22 Des" className={FIELD} />
         <p className="mt-2 text-[11px] text-gray-500">
           Sheet &quot;{MOVING_SHEET}&quot; dibaca otomatis. Wajib: New Location, SKU, Qty (box). Source Location boleh kosong, artinya box boleh dari lokasi mana saja.
+          {' '}Untuk plan per SN, isi Serial No di semua baris: cukup Serial No dan New Location, SKU dan lokasi asal diambil dari IB. SN di luar daftar akan memunculkan peringatan saat di-scan.
           {job && ' Scan yang sudah ada tidak hilang, dan tandanya tetap mengikuti versi plan saat box di-scan.'}
         </p>
       </DccCard>
 
-      <DccCard title={`Baris plan (${fmtNum(rows.length)})`} actions={
+      <DccCard title={`Baris plan${bySn ? ' per SN' : ''} (${fmtNum(rows.length)})`} actions={
         <div className="flex flex-wrap items-center gap-2">
-          {rows.length > 0 && <input value={q === '!' ? '' : q} onChange={e => setQ(e.target.value)} placeholder="Cari SKU / lokasi" aria-label="Cari baris" className={`${FIELD} !w-44`} />}
+          {rows.length > 0 && <input value={q === '!' ? '' : q} onChange={e => setQ(e.target.value)} placeholder="Cari SN / SKU / lokasi" aria-label="Cari baris" className={`${FIELD} !w-44`} />}
           <button type="button" onClick={() => { change([{ ...EMPTY }, ...rows]); setQ(''); }} className={BTN_SECONDARY}><Plus size={14} aria-hidden /> Tambah baris</button>
         </div>
       }>
@@ -101,18 +120,19 @@ export function PlanEditor({ detail, notify, onSaved }: { detail?: MovingDetail;
             <button type="button" onClick={() => setQ(q === '!' ? '' : '!')} className="underline">{q === '!' ? 'Tampilkan semua' : 'Tampilkan baris itu saja'}</button>
           </div>
         )}
-        {rows.length === 0 ? <p className="text-xs text-gray-500">Upload file Excel atau tambah baris satu per satu.</p> : (
+        {loading ? <p className="text-xs text-gray-500">Memuat daftar SN...</p> : rows.length === 0 ? <p className="text-xs text-gray-500">Upload file Excel atau tambah baris satu per satu.</p> : (
           <div className="max-h-[55vh] overflow-auto rounded border border-gray-200">
-            <table className="w-full min-w-[640px] text-xs">
+            <table className="w-full min-w-[920px] text-xs">
               <thead className="sticky top-0 z-10 bg-gray-50"><tr className="text-left text-gray-500">
-                <th className="w-10 p-1.5">No</th><th className="w-14 p-1.5">Wave</th><th className="p-1.5">Source Location</th><th className="p-1.5">New Location</th><th className="w-28 p-1.5">SKU</th><th className="w-20 p-1.5">Qty (box)</th><th className="w-10" />
+                <th className="w-10 p-1.5">No</th><th className="w-72 p-1.5">Serial No</th><th className="w-14 p-1.5">Wave</th><th className="p-1.5">Source Location</th><th className="p-1.5">New Location</th><th className="w-28 p-1.5">SKU</th><th className="w-20 p-1.5">Qty (box)</th><th className="w-10" />
               </tr></thead>
               <tbody>
                 {shown.slice(0, SHOW).map(({ r, i }) => (
                   <tr key={i} className={`border-t border-gray-100 align-top ${errorOf.has(i) ? 'bg-red-50' : ''}`}>
                     <td className="p-1.5 text-gray-500">{i + 1}</td>
+                    <td className="p-1"><input value={r.serial_no} placeholder={bySn ? 'wajib' : 'opsional'} aria-label={`Serial No baris ${i + 1}`} onChange={e => edit(i, 'serial_no', e.target.value.toUpperCase())} className={`${CELL} font-mono`} /></td>
                     <td className="p-1"><input value={r.wave} inputMode="numeric" aria-label={`Wave baris ${i + 1}`} onChange={e => edit(i, 'wave', e.target.value)} className={CELL} /></td>
-                    <td className="p-1"><input value={r.source_location} placeholder="mana saja" aria-label={`Source Location baris ${i + 1}`} onChange={e => edit(i, 'source_location', e.target.value.toUpperCase())} className={`${CELL} font-mono`} /></td>
+                    <td className="p-1"><input value={r.source_location} placeholder={bySn ? 'dari IB' : 'mana saja'} aria-label={`Source Location baris ${i + 1}`} onChange={e => edit(i, 'source_location', e.target.value.toUpperCase())} className={`${CELL} font-mono`} /></td>
                     <td className="p-1">
                       <input value={r.dest_location} aria-label={`New Location baris ${i + 1}`} onChange={e => edit(i, 'dest_location', e.target.value.toUpperCase())} className={`${CELL} font-mono`} />
                       {errorOf.has(i) && <div className="mt-0.5 text-[11px] font-semibold text-red-700">{errorOf.get(i)}</div>}
@@ -150,7 +170,7 @@ export function PlanEditor({ detail, notify, onSaved }: { detail?: MovingDetail;
 }
 
 function CheckSummary({ c }: { c: MovingPlanCheck }) {
-  const clean = !c.unknown_locations.length && !c.qty_diff.length && !c.over_capacity.length && !c.unchecked_locations.length;
+  const clean = !c.unknown_locations.length && !c.qty_diff.length && !c.over_capacity.length && !c.unchecked_locations.length && !c.unknown_serials.length && !c.sn_diff.length;
   return (
     <div className="space-y-3 text-xs">
       <p className="text-sm"><b>{fmtNum(c.lines)}</b> baris, <b>{fmtNum(c.boxes)}</b> box. Dibandingkan dengan IB {fmtDate(c.ib_as_of_date)}.</p>
@@ -158,6 +178,8 @@ function CheckSummary({ c }: { c: MovingPlanCheck }) {
       {!clean && <p className="text-gray-500">Peringatan di bawah tidak menghalangi plan untuk disimpan.</p>}
       <Group title={`Isi lokasi tujuan akan lewat ${LOCATION_CAPACITY} box`} items={c.over_capacity.map(o => `${o.location_id}: ${o.fill} sekarang + ${o.incoming} dari plan = ${o.fill + o.incoming} box`)} />
       <Group title="Qty plan beda dari IB" items={c.qty_diff.map(d => `${d.sku} di ${d.source_location ?? 'semua lokasi'}: plan ${d.plan}, IB ${d.ib}`)} />
+      <Group title="SN tidak ada di IB terbaru" items={c.unknown_serials} />
+      <Group title="SKU atau lokasi asal di file beda dari IB (yang dipakai: IB)" items={c.sn_diff.map(d => `${d.serial_no}: file ${d.plan}, IB ${d.ib}`)} />
       <Group title="Lokasi tidak ada di master atau tidak aktif" items={c.unknown_locations} />
       <Group title="Isi lokasi tidak bisa dicek (gudangnya tidak ada di IB terbaru)" items={c.unchecked_locations} />
     </div>
