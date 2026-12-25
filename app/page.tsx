@@ -45,6 +45,14 @@ async function LandingContent({
       publicAccess: false,
     },
     {
+      key: 'moving',
+      title: 'Moving',
+      description: 'Pindah box antar lokasi dengan scan per SN: mengikuti plan admin atau manual, peringatan kalau beda dari plan, dan report rekap Excel.',
+      links: [{ label: 'Buka Moving', href: '/moving' }],
+      authorized: user ? canAccessModule(user.role, 'moving') : false,
+      publicAccess: false,
+    },
+    {
       key: 'dashboard',
       title: 'Dashboard',
       description: 'Warehouse performance KPIs, PO/Lot/RIT tracking, and operational monitoring.',
