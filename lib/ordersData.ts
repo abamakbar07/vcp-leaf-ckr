@@ -8,6 +8,7 @@ import { fetchByPo, fetchPaged } from '@/lib/db';
 import { ApiError } from '@/lib/apiError';
 import type { OrderHeaderEdit, OrderItemRow } from '@/lib/orders';
 import { withSfpWeights } from '@/lib/sfpWeighingData';
+import { SCAN_QUERY_MAX_DAYS, SCAN_QUERY_SELECT, type ScanQueryPage, type ScanQueryRow } from '@/lib/scanQuery';
 
 const T_ORD = 'vcp-op-orders';
 const T_ITEMS = 'vcp-op-order_items';
@@ -41,6 +42,20 @@ export function reqDate(v: unknown): string {
   const s = String(v ?? '').trim();
   if (!DATE_RE.test(s)) throw new OrderError(`Tanggal harus format YYYY-MM-DD: ${s || '(kosong)'}`);
   return s;
+}
+
+/** Rentang tanggal from s/d to (kedua tanggal ikut) */
+export function parseDateRange(fromRaw: unknown, toRaw: unknown): { from: string; to: string } {
+  const [from, to] = [reqDate(fromRaw), reqDate(toRaw)];
+  const [a, b] = [from, to].map(d => {
+    const t = Date.parse(`${d}T00:00:00Z`);
+    // Tanggal seperti 2026-02-30 ditolak, bukan digeser ke bulan berikutnya
+    if (Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== d) throw new OrderError(`Tanggal tidak valid: ${d}`);
+    return t;
+  });
+  if (a > b) throw new OrderError('Tanggal from tidak boleh setelah tanggal to.');
+  if ((b - a) / 86_400_000 + 1 > SCAN_QUERY_MAX_DAYS) throw new OrderError(`Rentang tanggal maksimal ${SCAN_QUERY_MAX_DAYS} hari.`);
+  return { from, to };
 }
 
 function reqQty(v: unknown): number {
@@ -144,6 +159,34 @@ export async function scanLogsPage(pos: string[] | null, offset: number, limit: 
   if (error) throw error;
   // Box WH SFP yang ditimbang: ikut kolom berat aktual + status timbang
   return withSfpWeights(data || []);
+}
+
+const SCAN_QUERY_ORDERS = 100;
+
+/** Data scan untuk order ber-arrival_date from s/d to, per 100 order (JOIN lewat po_number + arrival_time) */
+export async function scanQueryPage(from: string, to: string, offset: number): Promise<ScanQueryPage> {
+  // head: hitung dulu, karena .range() di luar jumlah baris menghasilkan error 416
+  const { count, error: countError } = await supabaseAdmin.from(T_ORD).select('id', { count: 'exact', head: true })
+    .gte('arrival_date', from).lte('arrival_date', to);
+  if (countError) throw countError;
+  const totalOrders = count ?? 0;
+  if (offset >= totalOrders) return { rows: [], next: null, totalOrders };
+
+  const { data, error } = await supabaseAdmin.from(T_ORD).select('po_number, arrival_time, arrival_date, wh_id')
+    .gte('arrival_date', from).lte('arrival_date', to)
+    .order('arrival_date').order('id').range(offset, offset + SCAN_QUERY_ORDERS - 1);
+  if (error) throw error;
+  const orderOf = new Map((data || []).map(o => [`${o.po_number}___${o.arrival_time}`, o] as const));
+  const logs = await fetchByPo<any>(T_SCAN, SCAN_QUERY_SELECT, Array.from(new Set((data || []).map(o => o.po_number))), ['id'], undefined, supabaseAdmin);
+
+  const rows: ScanQueryRow[] = [];
+  logs.forEach(({ po_number, arrival_time, ...l }) => {
+    // PO yang sama dengan RIT lain (di luar rentang / halaman ini) dilewati
+    const o = orderOf.get(`${po_number}___${arrival_time}`);
+    if (o) rows.push({ ...l, wh_id: o.wh_id, po_reference: po_number, arrival_date: o.arrival_date });
+  });
+  const end = offset + SCAN_QUERY_ORDERS;
+  return { rows, next: end < totalOrders ? end : null, totalOrders };
 }
 
 // ---------------------------------------------------------------------------------------------
