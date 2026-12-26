@@ -2,6 +2,7 @@
 // lib/orders.ts - query order berbasis rentang tanggal (tidak lagi menarik seluruh riwayat order)
 // Data diambil lewat /api/orders* dan /api/admin/orders* (sesi login), bukan query Supabase langsung dari browser.
 import { api } from './apiClient';
+import { compareScanRows, type ScanQueryPage, type ScanQueryRow } from './scanQuery';
 
 export const todayLocal = () => new Date().toLocaleDateString('sv-SE'); // YYYY-MM-DD, zona waktu perangkat
 
@@ -101,6 +102,19 @@ export async function deleteOrderGroups(groups: { rit: string; pos: string[] }[]
   let deleted = 0;
   for (const b of batches) deleted += (await api<{ deleted: number }>('/api/admin/orders', { method: 'DELETE', json: { groups: b } })).deleted;
   return deleted;
+}
+
+/** Data scan semua order dengan tanggal kirim from s/d to, urut tanggal kirim lalu waktu scan */
+export async function fetchScanQuery(from: string, to: string, onProgress?: (doneOrders: number, totalOrders: number) => void): Promise<ScanQueryRow[]> {
+  // Map per id: order yang bergeser halaman saat data berubah tidak menghasilkan baris dobel
+  const byId = new Map<number, ScanQueryRow>();
+  for (let offset: number | null = 0; offset !== null;) {
+    const page: ScanQueryPage = await api<ScanQueryPage>(`/api/admin/scan-query?${new URLSearchParams({ from, to, offset: String(offset) })}`);
+    page.rows.forEach(r => byId.set(Number(r.id), r));
+    onProgress?.(page.next ?? page.totalOrders, page.totalOrders);
+    offset = page.next;
+  }
+  return Array.from(byId.values()).sort(compareScanRows);
 }
 
 /** Scan log untuk export, diambil per halaman. `pos` null = semua PO. */
