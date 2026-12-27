@@ -33,10 +33,13 @@ export function useFailedScans<C>(storageKey: string) {
     setState({ key: storageKey, items: next });
   }, [storageKey]);
 
+  /** Mengembalikan id catatan. Scan yang sama (raw + ctx) diganti, bukan digandakan. */
   const add = useCallback((f: Omit<FailedScan<C>, 'id' | 'at'>) => {
     const at = new Date().toISOString();
+    const id = `${at}-${Math.random().toString(36).slice(2, 8)}`;
     change(items => [...items.filter(i => !(i.raw === f.raw && JSON.stringify(i.ctx) === JSON.stringify(f.ctx))),
-      { ...f, id: `${at}-${Math.random().toString(36).slice(2, 8)}`, at }]);
+      { ...f, id, at }]);
+    return id;
   }, [change]);
   const remove = useCallback((id: string) => change(items => items.filter(i => i.id !== id)), [change]);
   return { failed: state.key === storageKey ? state.items : [], add, remove };

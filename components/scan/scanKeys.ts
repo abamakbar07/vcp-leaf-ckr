@@ -24,6 +24,8 @@ export function createScanDetector() {
       }
       return { burst: recent, scan: null };
     },
+    /** Scan yang dimulai sebelum tombol ini masih berjalan */
+    pending(e: KeyboardEvent) { return text !== '' && e.timeStamp - lastAt < SCAN_GAP_MS; },
     reset() { text = ''; },
   };
 }
@@ -43,7 +45,8 @@ export function useStrayScan(active: boolean, onScan: (raw: string) => void) {
     if (!active) return;
     const det = createScanDetector();
     const handler = (e: KeyboardEvent) => {
-      if (isTextField(e.target)) { det.reset(); return; }
+      // Fokus pindah ke kolom di tengah scan (mis. data selesai dimuat): sisanya tetap ditangkap, barcode tidak terpotong dua
+      if (isTextField(e.target) && !det.pending(e)) { det.reset(); return; }
       if (e.repeat) return;
       const { burst, scan } = det.feed(e);
       if (burst) { e.preventDefault(); e.stopPropagation(); }

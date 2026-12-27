@@ -1,12 +1,16 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
-import { MutableRefObject, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '@/lib/apiClient';
+import { MutableRefObject, ReactNode, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ApiError, api, apiScan } from '@/lib/apiClient';
+import { isTextField, useStrayScan } from '@/components/scan/scanKeys';
 import { parseHMSBarcode, getISOWeek } from '@/lib/utils';
 import PickingLogsModal from './PickingLogsModal';
-import BypassModal from './BypassModal';
+import { ensureIb, unsentReason, type ScanCtx, type ScanOutcome, type SettledOutcome } from './useScanQueue';
 import { DEFAULT_FUM_LIMIT, IbCache, checkFumigation, fmtDate, ibStaleness, loadFumigationLimit, type FumCheck, type SnapshotMeta } from '@/lib/inventory';
-import { Notify, Order } from './types';
+import { AskOperator, LoadState, Notify, Order } from './types';
+
+type PickingCtx = Extract<ScanCtx, { tab: 'picking' }>;
+const LOAD_TIMEOUT_MS = 15000;
 
 interface Props {
   active: boolean;
@@ -15,19 +19,29 @@ interface Props {
   skuRef: MutableRefObject<Map<string, number>>;
   typeMap: Map<string, string>;
   notify: Notify;
+  ask: AskOperator;
+  /** Popup konfirmasi sedang terbuka */
+  dialogOpen: boolean;
+  submit: (raw: string, label: string, ctx: ScanCtx, send: () => Promise<SettledOutcome>) => Promise<ScanOutcome>;
+  /** Diisi tab ini: pengirim 1 box picking, dipakai juga untuk kirim ulang dari tab lain */
+  sendRef: MutableRefObject<((raw: string, ctx: PickingCtx, resend: boolean) => Promise<SettledOutcome>) | null>;
+  backlog: ReactNode;
 }
+
+interface SavedPick { lot: string; net: number; ok: boolean }
 
 const whOf = (o: Order) => o.wh_id || 'WH01';
 type RowStatus = 'OPEN' | 'PARTIAL' | 'DONE' | 'OVER' | 'DI LUAR ORDER';
 
-function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify }: Props) {
+function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify, ask, dialogOpen, submit, sendRef, backlog }: Props) {
   const [wh, setWh] = useState('');
   const [week, setWeek] = useState('');
   const [date, setDate] = useState('');
   const [targets, setTargets] = useState<Map<string, number>>(new Map());   // lot -> target CT
   const [pickedKg, setPickedKg] = useState<Map<string, number>>(new Map()); // lot -> total kg
   const [boxes, setBoxes] = useState<Map<string, number>>(new Map());       // lot -> jumlah box
-  const [loaded, setLoaded] = useState(false);
+  const [load, setLoad] = useState<LoadState>('idle');
+  const loaded = load === 'ready';
   const [keyboardOn, setKeyboardOn] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
   const [mode, setMode] = useState<'scan' | 'manual'>('scan');
@@ -38,16 +52,22 @@ function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify }: Prop
   const [ibMeta, setIbMeta] = useState<SnapshotMeta | null>(null);
   const [ibTick, setIbTick] = useState(0);
   const [fumLimit, setFumLimit] = useState(DEFAULT_FUM_LIMIT);
-  const [pending, setPending] = useState<{ title: string; message: string; onConfirm: () => Promise<void> } | null>(null);
 
   const ibRef = useRef(new IbCache());
   const fumLimitRef = useRef(DEFAULT_FUM_LIMIT);
   const okKgRef = useRef(okKg);
   const manualRef = useRef(manual);
   const inputRef = useRef<HTMLInputElement>(null);
-  const queueRef = useRef<Promise<void>>(Promise.resolve());
   const targetsRef = useRef(targets);
   const pickedRef = useRef(pickedKg);
+  // Pilihan di layar (WH + tanggal) dan pilihan yang datanya sudah tampil. Scan hanya diterima kalau keduanya sama.
+  const keyRef = useRef('');
+  const loadedKeyRef = useRef('');
+  // Total per LOT = daftar SN dari server + SN yang baru tersimpan dari halaman ini (digabung per SN, jadi tidak pernah dobel / hilang)
+  const serverPicks = useRef<Map<string, SavedPick>>(new Map());
+  const recentPicks = useRef<Map<string, SavedPick & { at: number }>>(new Map());
+  const clockRef = useRef(0);
+  const loadSeqRef = useRef(0);
 
   const applyTargets = (m: Map<string, number>) => { targetsRef.current = m; setTargets(m); };
   const applyPicked = (kg: Map<string, number>, bx: Map<string, number>) => { pickedRef.current = kg; setPickedKg(kg); setBoxes(bx); };
@@ -55,12 +75,34 @@ function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify }: Prop
   const applyManual = (m: Map<string, number>) => { manualRef.current = m; setManual(m); };
   const stdOf = (lot: string) => skuRef.current.get(lot) || 200;
 
+  const showPicks = useCallback(() => {
+    const kg = new Map<string, number>(), bx = new Map<string, number>(), ok = new Map<string, number>();
+    new Map<string, SavedPick>([...recentPicks.current, ...serverPicks.current]).forEach(p => {
+      kg.set(p.lot, (kg.get(p.lot) || 0) + p.net);
+      bx.set(p.lot, (bx.get(p.lot) || 0) + 1);
+      if (p.ok) ok.set(p.lot, (ok.get(p.lot) || 0) + p.net);
+    });
+    applyOk(ok);
+    applyPicked(kg, bx);
+  }, []);
+
   useEffect(() => {
     loadFumigationLimit().then(n => { fumLimitRef.current = n; setFumLimit(n); });
     ibRef.current.loadMeta().then(m => setIbMeta(m));
   }, []);
 
-  useEffect(() => { if (active) setTimeout(() => inputRef.current?.focus(), 0); }, [active]);
+  const focusScan = () => setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 0);
+  useEffect(() => { if (active) focusScan(); }, [active]);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !dialogOpen && active) focusScan();
+    wasOpen.current = dialogOpen;
+    // Popup muncul di tengah scan: sisa ketikan di kolom dibuang supaya tidak menempel ke barcode berikutnya
+    if (dialogOpen && inputRef.current?.value) {
+      inputRef.current.value = '';
+      notify('❌ Scan TIDAK diproses. Selesaikan konfirmasi dulu, lalu scan ulang box ini.', 'error');
+    }
+  }, [dialogOpen, active, notify]);
 
   // --- dropdown turunan ---
   const byWH = allOrders.filter(o => whOf(o) === wh);
@@ -70,23 +112,19 @@ function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify }: Prop
   // --- load target (semua PO di tanggal + WH ini) & hasil picking ---
   const loadData = useCallback(async (w: string, d: string) => {
     if (!w || !d) return;
+    const key = `${w}|${d}`;
+    const seq = ++loadSeqRef.current;
+    const startedAt = ++clockRef.current;
+    const stale = () => keyRef.current !== key || seq !== loadSeqRef.current; // sudah pindah tanggal / ada permintaan yang lebih baru
     try {
       // Server: item semua PO (WH + tanggal) yang sudah difilter per PO+RIT, hasil scan picking & picking manual
       const { items, logs, manual } = await api<{ items: any[]; logs: any[]; manual: { lot_code: string; qty_ct: number }[] }>(
-        `/api/scanner/picking?${new URLSearchParams({ wh: w, date: d })}`);
+        `/api/scanner/picking?${new URLSearchParams({ wh: w, date: d })}`, { timeoutMs: LOAD_TIMEOUT_MS });
+      if (stale()) return;
 
       const t = new Map<string, number>();
       items.forEach(i => {
         t.set(i.lot_code, +((t.get(i.lot_code) || 0) + Number(i.qty_usage_ct)).toFixed(2));
-      });
-
-      const kg = new Map<string, number>();
-      const bx = new Map<string, number>();
-      const ok = new Map<string, number>();
-      logs.forEach(l => {
-        kg.set(l.lot_code, (kg.get(l.lot_code) || 0) + Number(l.net_weight_kg));
-        bx.set(l.lot_code, (bx.get(l.lot_code) || 0) + 1);
-        if (l.fum_status === 'OK') ok.set(l.lot_code, (ok.get(l.lot_code) || 0) + Number(l.net_weight_kg));
       });
 
       // Picking manual (tabel opsional; kalau belum ada server mengembalikan [])
@@ -94,26 +132,34 @@ function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify }: Prop
       manual.forEach(r => man.set(r.lot_code, Number(r.qty_ct)));
 
       // Inventory Balance untuk LOT di order ini + LOT yang sudah ter-scan
-      try {
-        await ibRef.current.ensureLots(Array.from(new Set([...t.keys(), ...kg.keys()])));
-        setIbTick(x => x + 1);
-      } catch (e) { console.error('Load IB:', e); }
+      const ibOk = await ensureIb(ibRef.current, Array.from(new Set([...t.keys(), ...logs.map(l => l.lot_code)])));
+      if (stale()) return;
+      if (ibOk) setIbTick(x => x + 1);
 
-      applyOk(ok);
+      serverPicks.current = new Map(logs.map(l => [l.serial_number, { lot: l.lot_code, net: Number(l.net_weight_kg), ok: l.fum_status === 'OK' }]));
+      // Yang tersimpan sebelum permintaan ini dikirim sudah tercakup di jawaban server (atau sudah dihapus dari Log)
+      recentPicks.current.forEach((p, sn) => { if (p.at <= startedAt) recentPicks.current.delete(sn); });
+      showPicks();
       applyManual(man);
       setDrafts({});
       applyTargets(t);
-      applyPicked(kg, bx);
-      setLoaded(true);
+      loadedKeyRef.current = key;
+      setLoad('ready');
     } catch (err: any) {
+      if (stale()) return;
       notify(`❌ Gagal load data picking: ${err.message}`, 'error');
+      if (loadedKeyRef.current !== key) setLoad('error');
     }
-  }, [notify]);
+  }, [notify, showPicks]);
 
-  const resetData = () => { applyTargets(new Map()); applyPicked(new Map(), new Map()); applyOk(new Map()); applyManual(new Map()); setDrafts({}); setLoaded(false); };
+  const resetData = (w = '', d = '') => {
+    keyRef.current = w && d ? `${w}|${d}` : ''; loadedKeyRef.current = '';
+    serverPicks.current = new Map(); recentPicks.current = new Map();
+    applyTargets(new Map()); showPicks(); applyManual(new Map()); setDrafts({}); setLoad(keyRef.current ? 'loading' : 'idle');
+  };
   const onWh = (v: string) => { setWh(v); setWeek(''); setDate(''); resetData(); };
   const onWeek = (v: string) => { setWeek(v); setDate(''); resetData(); };
-  const onDate = (v: string) => { setDate(v); resetData(); if (v) loadData(wh, v); setTimeout(() => inputRef.current?.focus(), 0); };
+  const onDate = (v: string) => { setDate(v); resetData(wh, v); if (v) loadData(wh, v); focusScan(); };
 
   // --- tabel per LOT (picked = hasil scan + isian manual) ---
   const rows = useMemo(() => {
@@ -158,71 +204,76 @@ function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify }: Prop
   const totalManual = rows.reduce((s, r) => s + r.manualCt, 0);
   const pct = totalTarget > 0 ? Math.round((fulfilled / totalTarget) * 100) : 0;
 
-  // --- simpan 1 scan picking ---
-  const saveScan = useCallback(async (parsed: any, w: string, d: string, fum: FumCheck | null) => {
-    // scanned_by = user yang login (server); sqlMissing = kolom fumigasi belum ada, scan tetap tersimpan
-    let res: { duplicate: boolean; sqlMissing: boolean };
-    try {
-      res = await api('/api/scanner/picking', {
-        method: 'POST',
-        json: {
-          wh: w, date: d,
-          scan: {
-            serial_number: parsed.serialNumber, lot_code: parsed.lotCode, pmi_run_no: parsed.pmiRunNo, case_number: parsed.caseNo,
-            gross_weight_kg: parsed.grossWeight, net_weight_kg: parsed.netWeight, moisture: parsed.moisture, grade_code: parsed.gradeCode,
-          },
-          fum: { fumigation_date: fum?.fumDate ?? null, aging_days: fum?.ageDays ?? null, fum_status: fum?.status ?? null },
-        },
-      });
-    } catch (err: any) {
-      return notify(`❌ DB Error: ${err.message}`, 'error');
-    }
-    if (res.duplicate) return notify('⚠️ SN sudah pernah di-scan picking pada tanggal ini (tidak dihitung dobel).', 'warning');
-    const { sqlMissing } = res;
-
-    const std = skuRef.current.get(parsed.lotCode) || 200;
-    const curKg = pickedRef.current.get(parsed.lotCode) || 0;
-    const target = targetsRef.current.get(parsed.lotCode);
-    const projected = (curKg + parsed.netWeight) / std + (manualRef.current.get(parsed.lotCode) || 0);
-
-    const kg = new Map(pickedRef.current);
-    kg.set(parsed.lotCode, curKg + parsed.netWeight);
-    setBoxes(prev => { const n = new Map<string, number>(prev); n.set(parsed.lotCode, (n.get(parsed.lotCode) || 0) + 1); return n; });
-    pickedRef.current = kg;
-    setPickedKg(kg);
-    if (fum?.status === 'OK') { const ok = new Map(okKgRef.current); ok.set(parsed.lotCode, (ok.get(parsed.lotCode) || 0) + parsed.netWeight); applyOk(ok); }
-
-    if (sqlMissing) notify(`⚠️ [${parsed.lotCode}] tersimpan, tapi kolom fumigasi belum ada di database (jalankan SQL inventory).`, 'warning');
-    else if (fum?.status === 'EXPIRED') notify(`⚠️ [${parsed.lotCode}] tersimpan: fumigasi > ${fumLimitRef.current} hari (${fum.ageDays} hr)`, 'warning');
-    else if (fum?.status === 'UNKNOWN' || fum?.status === 'NOT_IN_IB') notify(`⚠️ [${parsed.lotCode}] tersimpan, ${fum.message}`, 'warning');
-    else if (target === undefined) notify(`⚠️ LOT [${parsed.lotCode}] DI LUAR ORDER tanggal ini (tersimpan).`, 'warning');
-    else if (projected > target + 0.05) notify(`⚠️ OVER! LOT [${parsed.lotCode}] melebihi target (tersimpan).`, 'warning');
-    else notify(`✅ [${parsed.lotCode}] OK`, 'success');
-  }, [notify, skuRef]);
-
-  // --- scan: tidak ada yang memblokir kecuali SN dobel; umur fumigasi > batas memunculkan popup konfirmasi ---
-  const processScan = useCallback(async (raw: string, w: string, d: string) => {
+  // --- kirim 1 scan picking ke WH + tanggal yang dibawa scan (ctx), bukan yang sedang tampil ---
+  // Tidak ada yang memblokir kecuali SN dobel; umur fumigasi > batas memunculkan popup konfirmasi.
+  // Melempar error = box belum tersimpan (masuk daftar kirim ulang).
+  const sendPicking = useCallback(async (raw: string, ctx: PickingCtx, resend: boolean): Promise<SettledOutcome> => {
+    const { wh: w, date: d } = ctx;
     const parsed = parseHMSBarcode(raw);
-    if (!parsed.isValid) return notify(`❌ ${parsed.message}`, 'error');
+    if (!parsed.isValid) { notify(`❌ ${parsed.message}`, 'error'); return 'rejected'; }
+    const lot = parsed.lotCode, box = `Box ${parsed.caseNo}`;
+    if (resend && !ibRef.current.metaLoaded) throw new Error('Data fumigasi masih dimuat. Tekan Kirim ulang sebentar lagi.');
 
     // Umur fumigasi sampai tanggal order/pengiriman (d)
     let fum: FumCheck | null = null;
     if (ibRef.current.meta) {
-      try { await ibRef.current.ensureLots([parsed.lotCode]); } catch (e) { console.error('ensure IB:', e); }
+      await ensureIb(ibRef.current, [lot]);
       fum = checkFumigation(ibRef.current.lookup(parsed.serialNumber), d, fumLimitRef.current);
     }
     if (fum?.status === 'EXPIRED') {
-      const f = fum;
       notify('⚠️ Fumigasi melebihi batas!', 'warning');
-      setPending({
+      const ok = await ask({
         title: `⚠️ FUMIGASI > ${fumLimitRef.current} HARI`,
-        message: `SN [${parsed.serialNumber}]\n${f.message}\n\nTetap catat sebagai picked?`,
-        onConfirm: () => saveScan(parsed, w, d, f),
+        message: `${box} · tgl ${fmtDate(d)}\nSN [${parsed.serialNumber}]\n${fum.message}\n\nTetap catat sebagai picked?`,
+        confirmLabel: 'TETAP SIMPAN',
       });
-      return;
+      if (!ok) { notify(`${box} dibatalkan, TIDAK disimpan.`, 'warning'); return 'rejected'; }
     }
-    await saveScan(parsed, w, d, fum);
-  }, [notify, saveScan]);
+
+    // scanned_by = user yang login (server); sqlMissing = kolom fumigasi belum ada, scan tetap tersimpan
+    let res: { duplicate: boolean; sqlMissing: boolean }, retried: boolean;
+    try {
+      ({ data: res, retried } = await apiScan<{ duplicate: boolean; sqlMissing: boolean }>('/api/scanner/picking', {
+        method: 'POST',
+        json: {
+          wh: w, date: d,
+          scan: {
+            serial_number: parsed.serialNumber, lot_code: lot, pmi_run_no: parsed.pmiRunNo, case_number: parsed.caseNo,
+            gross_weight_kg: parsed.grossWeight, net_weight_kg: parsed.netWeight, moisture: parsed.moisture, grade_code: parsed.gradeCode,
+          },
+          fum: { fumigation_date: fum?.fumDate ?? null, aging_days: fum?.ageDays ?? null, fum_status: fum?.status ?? null },
+        },
+      }));
+    } catch (e) {
+      if (unsentReason(e) !== null) throw e;
+      notify(`❌ ${box}: ${(e as ApiError).message}`, 'error');
+      return 'rejected';
+    }
+    // Duplikat setelah kirim ulang = kiriman sebelumnya ternyata sampai, hanya jawabannya yang hilang
+    if (res.duplicate && !retried && !resend) {
+      notify(`⚠️ ${box}: SN sudah pernah di-scan picking pada tanggal ini (tidak dihitung dobel).`, 'warning');
+      return 'already';
+    }
+
+    if (keyRef.current !== `${w}|${d}`) { // operator sudah pindah tanggal: angka di layar bukan milik box ini
+      notify(`✅ [${lot}] OK (tgl ${fmtDate(d)})`, 'success');
+      return 'saved';
+    }
+    recentPicks.current.set(parsed.serialNumber, { lot, net: parsed.netWeight, ok: fum?.status === 'OK', at: ++clockRef.current });
+    showPicks();
+    const target = targetsRef.current.get(lot);
+    const picked = (pickedRef.current.get(lot) || 0) / (skuRef.current.get(lot) || 200) + (manualRef.current.get(lot) || 0);
+
+    if (res.sqlMissing) notify(`⚠️ [${lot}] tersimpan, tapi kolom fumigasi belum ada di database (jalankan SQL inventory).`, 'warning');
+    else if (fum?.status === 'EXPIRED') notify(`⚠️ [${lot}] tersimpan: fumigasi > ${fumLimitRef.current} hari (${fum.ageDays} hr)`, 'warning');
+    else if (fum?.status === 'UNKNOWN' || fum?.status === 'NOT_IN_IB') notify(`⚠️ [${lot}] tersimpan, ${fum.message}`, 'warning');
+    else if (loadedKeyRef.current !== keyRef.current) notify(`✅ [${lot}] OK`, 'success');
+    else if (target === undefined) notify(`⚠️ LOT [${lot}] DI LUAR ORDER tanggal ini (tersimpan).`, 'warning');
+    else if (picked > target + 0.05) notify(`⚠️ OVER! LOT [${lot}] melebihi target (tersimpan).`, 'warning');
+    else notify(`✅ [${lot}] OK`, 'success');
+    return 'saved';
+  }, [ask, notify, showPicks, skuRef]);
+  useEffect(() => { sendRef.current = sendPicking; }, [sendRef, sendPicking]);
 
   // --- picking MANUAL (tanpa scan): isi qty CT per LOT ---
   const commitManual = async (lot: string, qtyRaw: number) => {
@@ -239,14 +290,16 @@ function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify }: Prop
     let flag: 'OK' | 'EXCEEDS_ELIGIBLE' | 'NO_IB' = st && st.total > 0 ? 'OK' : 'NO_IB';
     if (st && st.total > 0 && q > 0 && q + scanOkCt > st.eligible + 0.05) flag = 'EXCEEDS_ELIGIBLE';
 
+    const key = `${wh}|${date}`;
     const doSave = async () => {
       try {
         await api('/api/scanner/picking/manual', {
-          method: 'PUT', json: { wh, date, lot, qty_ct: q, eligible_ct: st ? st.eligible : null, fum_flag: flag },
+          method: 'PUT', timeoutMs: LOAD_TIMEOUT_MS, json: { wh, date, lot, qty_ct: q, eligible_ct: st ? st.eligible : null, fum_flag: flag },
         });
       } catch (err: any) {
         return notify(`❌ Gagal simpan manual (SQL sudah dijalankan?): ${err.message}`, 'error');
       }
+      if (keyRef.current !== key) return notify(`✅ [${lot}] manual ${q} CT tersimpan (tgl ${fmtDate(date)})`, 'success');
       const m = new Map(manualRef.current); if (q > 0) m.set(lot, q); else m.delete(lot);
       applyManual(m);
       setDrafts(p => { const n = { ...p }; delete n[lot]; return n; });
@@ -256,14 +309,27 @@ function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify }: Prop
     };
 
     if (flag === 'EXCEEDS_ELIGIBLE' && st) {
-      setPending({
+      const ok = await ask({
         title: '⚠️ STOK VALID IB KURANG',
         message: `LOT ${lot}: manual ${q} CT + scan valid ${+scanOkCt.toFixed(2)} CT = ${+(q + scanOkCt).toFixed(2)} CT, tetapi stok IB yang valid (fumigasi ≤ ${fumLimitRef.current} hari s/d ${fmtDate(date)}) hanya ${st.eligible} CT.\n\nSebagian material kemungkinan berumur > ${fumLimitRef.current} hari atau tanpa tanggal fumigasi.\n\nTetap simpan?`,
-        onConfirm: doSave,
+        confirmLabel: 'TETAP SIMPAN',
       });
-      return;
+      if (!ok) return notify(`[${lot}] manual ${q} CT TIDAK disimpan.`, 'warning');
     }
     await doSave();
+  };
+
+  const onScan = (raw: string) => {
+    if (!raw) return;
+    if (dialogOpen) return notify('❌ Scan TIDAK diproses. Selesaikan konfirmasi dulu, lalu scan ulang box ini.', 'error');
+    if (!wh || !date) return notify('⚠️ Pilih WHID dan Tanggal Order dulu!', 'warning');
+    if (loadedKeyRef.current !== `${wh}|${date}`) {
+      return notify('❌ Scan TIDAK diproses: data tanggal ini belum selesai dimuat. Tunggu LOT tampil, lalu scan ulang box ini.', 'error');
+    }
+    const parsed = parseHMSBarcode(raw);
+    if (!parsed.isValid) return notify(`❌ ${parsed.message}`, 'error');
+    const ctx: PickingCtx = { tab: 'picking', wh, date };
+    submit(raw, parsed.serialNumber, ctx, () => sendPicking(raw, ctx, false));
   };
 
   const handleScan = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -271,16 +337,21 @@ function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify }: Prop
     e.preventDefault();
     const raw = e.currentTarget.value.trim();
     e.currentTarget.value = '';
-    if (!raw || pending) return;
-    if (!wh || !date) return notify('⚠️ Pilih WHID dan Tanggal Order dulu!', 'warning');
-    const w = wh, d = date;
-    queueRef.current = queueRef.current.then(() => processScan(raw, w, d)).catch(() => {});
+    onScan(raw);
   };
 
+  // Scan saat fokus tertinggal di tombol (Refresh, urut, dropdown) tetap diproses
+  useStrayScan(active && !dialogOpen, raw => {
+    if (showLogs) return notify('❌ Scan TIDAK diproses. Tutup jendela ini dulu, lalu scan ulang box ini.', 'error');
+    if (mode !== 'scan') return notify('❌ Scan TIDAK diproses. Pindah ke mode Scan dulu, lalu scan ulang box ini.', 'error');
+    onScan(raw);
+  });
+
+  const canFocusRef = useRef(false);
+  useEffect(() => { canFocusRef.current = active && !showLogs && !dialogOpen && mode === 'scan'; });
   const handleRootClick = (e: React.MouseEvent) => {
-    if (!active || showLogs || pending || mode !== 'scan') return;
-    if ((e.target as HTMLElement).closest('button,select,input,textarea,a,label')) return;
-    inputRef.current?.focus();
+    if ((e.target as HTMLElement).closest('select,input,textarea,a,label')) return;
+    setTimeout(() => { if (canFocusRef.current && !isTextField(document.activeElement)) inputRef.current?.focus({ preventScroll: true }); }, 0);
   };
 
   const toggleKeyboard = () => {
@@ -303,7 +374,7 @@ function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify }: Prop
           {loaded && (
             <div className="flex gap-2">
               <div className="flex rounded-md overflow-hidden border border-gray-300">
-                <button onClick={() => { setMode('scan'); setTimeout(() => inputRef.current?.focus(), 0); }} className={`px-3 min-h-10 text-xs font-bold ${mode === 'scan' ? 'bg-gray-900 text-white' : 'bg-white'}`}>📷 Scan</button>
+                <button onClick={() => { setMode('scan'); focusScan(); }} className={`px-3 min-h-10 text-xs font-bold ${mode === 'scan' ? 'bg-gray-900 text-white' : 'bg-white'}`}>📷 Scan</button>
                 <button onClick={() => setMode('manual')} className={`px-3 min-h-10 text-xs font-bold ${mode === 'manual' ? 'bg-gray-900 text-white' : 'bg-white'}`}>✍️ Manual</button>
               </div>
               <button onClick={() => loadData(wh, date)} className="px-3 min-h-10 rounded-md bg-white border border-gray-300 text-xs font-bold">🔄 Refresh</button>
@@ -360,8 +431,8 @@ function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify }: Prop
       </div>
 
       {/* INPUT SCAN */}
-      <div className={`sticky top-0 z-50 bg-neutral-900 border-2 border-neutral-700 focus-within:border-amber-500 rounded-lg p-3 mb-3 shadow-lg ${mode === 'scan' ? '' : 'hidden'}`}>
-        <div className="flex justify-between items-center mb-1.5">
+      <div className={`sticky top-0 z-50 bg-neutral-900 border-2 border-neutral-700 focus-within:border-amber-500 rounded-lg p-3 mb-3 shadow-lg ${mode === 'scan' || backlog ? '' : 'hidden'}`}>
+        <div className={mode === 'scan' ? 'flex justify-between items-center mb-1.5' : 'hidden'}>
           <label className="text-xs font-bold text-amber-200">Scan picking (31 karakter)</label>
           <button type="button" onClick={toggleKeyboard}
             className={`min-h-8 px-2.5 text-xs font-semibold rounded-md border ${keyboardOn ? 'bg-amber-500 border-amber-500 text-gray-900' : 'border-neutral-500 text-neutral-200'}`}>
@@ -377,8 +448,9 @@ function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify }: Prop
           autoCapitalize="off"
           spellCheck={false}
           placeholder="Siap scan..."
-          className="w-full min-h-14 bg-white border-2 border-amber-500 rounded-lg text-center font-mono font-bold text-xl tracking-wider text-gray-900 focus:outline-none focus:ring-4 focus:ring-amber-300"
+          className={`w-full min-h-14 bg-white border-2 border-amber-500 rounded-lg text-center font-mono font-bold text-xl tracking-wider text-gray-900 focus:outline-none focus:ring-4 focus:ring-amber-300 ${mode === 'scan' ? '' : 'hidden'}`}
         />
+        {backlog}
       </div>
 
       {/* TABEL PER LOT */}
@@ -400,7 +472,11 @@ function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify }: Prop
             <tbody>
               {rows.length === 0 && (
                 <tr><td colSpan={7} className="p-3 text-center text-gray-400">
-                  {loaded ? 'Tidak ada order / scan pada tanggal ini' : 'Pilih WHID dan Tanggal Order'}
+                  {loaded ? 'Tidak ada order / scan pada tanggal ini' : load === 'loading' ? '⏳ Memuat data picking...' : load === 'error' ? (
+                    <button type="button" onClick={() => { setLoad('loading'); loadData(wh, date); }} className="min-h-11 rounded-lg bg-red-700 px-4 text-sm font-bold text-white">
+                      Gagal memuat data. Muat ulang
+                    </button>
+                  ) : 'Pilih WHID dan Tanggal Order'}
                 </td></tr>
               )}
               {rows.map(r => {
@@ -436,13 +512,6 @@ function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify }: Prop
           </table>
         </div>
       </div>
-
-      {pending && (
-        <BypassModal title={pending.title} message={pending.message} confirmLabel="TETAP SIMPAN (ENTER)"
-          onConfirm={async () => { const p = pending; setPending(null); await p.onConfirm(); setTimeout(() => inputRef.current?.focus(), 0); }}
-          onCancel={() => { setPending(null); setTimeout(() => inputRef.current?.focus(), 0); }}
-          onScanIgnored={() => notify('❌ Scan TIDAK diproses. Selesaikan konfirmasi dulu, lalu scan ulang box ini.', 'error')} />
-      )}
 
       {showLogs && (
         <PickingLogsModal

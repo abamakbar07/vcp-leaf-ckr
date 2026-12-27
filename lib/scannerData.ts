@@ -8,12 +8,14 @@ import { supabaseAdmin as db } from '@/lib/supabaseAdmin';
 import { fetchPaged, whOf } from '@/lib/db';
 import { kainMoriFromOrders } from '@/lib/kainMori';
 import { SFP_WEIGHING_TABLE } from '@/lib/sfpWeighing';
+import { DEFAULT_STD_NET } from '@/lib/sku';
 
 export class ScannerError extends ApiError {}
 
 const T_ORD = 'vcp-op-orders';
 const T_ITEMS = 'vcp-op-order_items';
 const T_SCAN = 'vcp-op-scan_logs';
+const T_SKU = 'vcp-op-sku_master';
 const T_STATUS = 'vcp-op-po_status';
 const T_DISPATCH = 'vcp-op-outbound_dispatch_sessions';
 const T_MON = 'vcp-op-staging_monitoring_logs';
@@ -176,21 +178,64 @@ export async function insertScan(body: any, by: string) {
   // Perlu konfirmasi operator dulu (tidak disimpan): SN sudah di-scan di PO lain, atau klien minta tahan (fumigasi > batas).
   // Setelah operator setuju, klien kirim ulang dengan confirmed: true.
   if (body?.confirmed !== true && (used.length > 0 || body?.hold === true)) {
+    // Box yang pasti ditolak tidak perlu ditanyakan dulu ke operator
+    await assertWithinTarget(po, rit, scan.lot_code, scan.net_weight_kg);
     return { saved: false as const, usage: used, sqlMissing: false };
   }
 
-  const base = { po_number: po, arrival_time: rit, ...scan, is_bypassed: body?.is_bypassed === true || used.length > 0, scanned_by: by };
+  const row = { po_number: po, arrival_time: rit, ...scan, is_bypassed: body?.is_bypassed === true || used.length > 0, scanned_by: by };
   const fum = fumFields(body?.fum);
+  // Batas target dijaga database (baris LOT dikunci), jadi aman walau dua HP scan LOT yang sama bersamaan
+  const { data, error: rpcError } = await db.rpc('save_monitoring_scan', { p_scan: { ...row, ...fum, ...loc }, p_tolerance_ct: SCAN_TOLERANCE_CT });
+  if (!rpcError) {
+    const r = data as { result: string; lot_net_kg?: number; scanned_ct?: number; target_ct?: number };
+    if (r.result === 'saved') return { saved: true as const, usage: used, sqlMissing: false, lotNetKg: Number(r.lot_net_kg) };
+    if (r.result === 'duplicate') throw new ScannerError(DUPLICATE_SCAN_MSG, 409);
+    if (r.result === 'over') throw overTargetError(scan.lot_code, Number(r.scanned_ct), Number(r.target_ct));
+    if (r.result === 'no_lot') throw new ScannerError(`LOT ${scan.lot_code} tidak ada dalam PO ${po}.`, 409);
+    throw new ScannerError(`PO ${po} (RIT ${rit}) tidak ditemukan.`, 404);
+  }
+  if (!SCAN_RPC_MISSING_RE.test(`${rpcError.code} ${rpcError.message}`)) throw rpcError;
+
+  // Migration 20261227 belum dijalankan: cek target tanpa kunci, lalu simpan seperti sebelumnya
+  const before = await assertWithinTarget(po, rit, scan.lot_code, scan.net_weight_kg);
+  const lotNetKg = before + scan.net_weight_kg;
   // 23505 = scan yang sama masuk bersamaan (2 device / kirim ulang), ditolak unique index PO + RIT + SN
   const duplicate = (e: any) => (e?.code === '23505' ? new ScannerError(DUPLICATE_SCAN_MSG, 409) : e);
   if (loc) {
-    const { error } = await db.from(T_SCAN).insert([{ ...base, ...fum, ...loc }]);
-    if (!error) return { saved: true as const, usage: used, sqlMissing: false };
+    const { error } = await db.from(T_SCAN).insert([{ ...row, ...fum, ...loc }]);
+    if (!error) return { saved: true as const, usage: used, sqlMissing: false, lotNetKg };
     if (!LOC_COLS_RE.test(error.message) && !FUM_COLS_RE.test(error.message)) throw duplicate(error);
   }
-  const { error, sqlMissing } = await insertWithFum(T_SCAN, base, fum);
+  const { error, sqlMissing } = await insertWithFum(T_SCAN, row, fum);
   if (error) throw duplicate(error);
-  return { saved: true as const, usage: used, sqlMissing };
+  return { saved: true as const, usage: used, sqlMissing, lotNetKg };
+}
+
+/** Toleransi kelebihan target per LOT (CT), sama dengan tampilan scanner */
+const SCAN_TOLERANCE_CT = 0.05;
+// Fungsi belum ada (PGRST202 / 42883) atau kolom opsional scan_logs belum ada (42703)
+const SCAN_RPC_MISSING_RE = /PGRST202|42883|42703/;
+
+const overTargetError = (lot: string, scannedCt: number, targetCt: number) =>
+  new ScannerError(`OVER PICKING! LOT [${lot}] sudah FULFILLED! (${+scannedCt.toFixed(2)} dari ${+targetCt.toFixed(2)} CT)`, 409);
+
+/** Tolak kalau box ini membuat LOT melebihi target PO. Mengembalikan total net (kg) LOT yang sudah ter-scan. */
+async function assertWithinTarget(po: string, rit: string, lot: string, netKg: number): Promise<number> {
+  const [item, sku, scans] = await Promise.all([
+    db.from(T_ITEMS).select('qty_usage_ct').eq('po_number', po).eq('arrival_time', rit).eq('lot_code', lot).order('id').limit(1),
+    db.from(T_SKU).select('std_net_weight_kg').eq('lot_code', lot).limit(1),
+    fetchPaged<{ net_weight_kg: number }>((f, t) => db.from(T_SCAN).select('net_weight_kg')
+      .eq('po_number', po).eq('arrival_time', rit).eq('lot_code', lot).order('id').range(f, t)),
+  ]);
+  if (item.error) throw item.error;
+  if (sku.error) throw sku.error;
+  const std = Number(sku.data?.[0]?.std_net_weight_kg) || DEFAULT_STD_NET;
+  const target = Number(item.data?.[0]?.qty_usage_ct) || 0;
+  const sum = scans.reduce((n, s) => n + Number(s.net_weight_kg), 0);
+  const scannedCt = +(sum / std).toFixed(2);
+  if (+(scannedCt + netKg / std).toFixed(6) > +(target + SCAN_TOLERANCE_CT).toFixed(6)) throw overTargetError(lot, scannedCt, target);
+  return sum;
 }
 
 const LOC_COLS_RE = /location_id|zone_id|zone_group/;
@@ -267,9 +312,21 @@ export async function loadedByPo(po: string) {
   return data || [];
 }
 
-export async function setLoaded(id: number, loaded: boolean, by: string) {
-  const patch = loaded ? { is_loaded: true, loaded_at: new Date().toISOString(), loaded_by: by } : { is_loaded: false };
-  const { data, error } = await db.from(T_SCAN).update(patch).eq('id', id).select('id, po_number, serial_number').maybeSingle();
+/** Tandai box masuk truk. PO + RIT = truk yang sedang dimuat menurut scanner; box dari RIT lain ditolak. */
+export async function loadBox(id: number, po: string, rit: string, by: string) {
+  const { data, error } = await db.from(T_SCAN).update({ is_loaded: true, loaded_at: new Date().toISOString(), loaded_by: by })
+    .eq('id', id).eq('po_number', po).eq('arrival_time', rit).select('id, po_number, serial_number').maybeSingle();
+  if (error) throw error;
+  if (data) return data;
+  const { data: box, error: e2 } = await db.from(T_SCAN).select('po_number, arrival_time').eq('id', id).maybeSingle();
+  if (e2) throw e2;
+  if (!box) throw new ScannerError('Box tidak ditemukan. Mungkin scan monitoring-nya sudah dihapus.', 404);
+  throw new ScannerError(`SALAH TRUK! Box ini milik PO ${box.po_number} RIT ${box.arrival_time}, bukan RIT ${rit}.`, 409);
+}
+
+/** Batalkan muat (halaman /loading) */
+export async function unloadBox(id: number) {
+  const { data, error } = await db.from(T_SCAN).update({ is_loaded: false }).eq('id', id).select('id, po_number, serial_number').maybeSingle();
   if (error) throw error;
   if (!data) throw new ScannerError('Box tidak ditemukan.', 404);
   return data;
@@ -388,8 +445,9 @@ export async function pickingData(wh: string, date: string) {
 
   const selectPicks = (cols: string) => fetchPaged<any>((f, t) => db.from(T_PICK).select(cols).eq('wh_id', wh).eq('order_date', date).order('id').range(f, t));
   let logs: any[];
-  try { logs = await selectPicks('lot_code, net_weight_kg, fum_status'); }
-  catch (e: any) { if (FUM_COLS_RE.test(e?.message || '')) logs = await selectPicks('lot_code, net_weight_kg'); else throw e; }
+  // serial_number: scanner menggabungkan daftar ini dengan scan yang baru saja tersimpan tanpa menghitung dobel
+  try { logs = await selectPicks('serial_number, lot_code, net_weight_kg, fum_status'); }
+  catch (e: any) { if (FUM_COLS_RE.test(e?.message || '')) logs = await selectPicks('serial_number, lot_code, net_weight_kg'); else throw e; }
 
   // Picking manual (tabel opsional; kalau belum ada cukup diabaikan)
   const man = await db.from(T_MANUAL).select('lot_code, qty_ct').eq('wh_id', wh).eq('order_date', date);

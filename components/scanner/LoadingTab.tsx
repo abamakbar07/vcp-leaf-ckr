@@ -1,13 +1,18 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
-import { useCallback, useRef, useState } from 'react';
+import { MutableRefObject, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/apiClient';
+import { useStrayScan } from '@/components/scan/scanKeys';
 import { parseHMSBarcode, getISOWeek } from '@/lib/utils';
 import DispatchModal from './DispatchModal';
 import PreloadMonitoringModal, { type PreloadRow } from './PreloadMonitoringModal';
 import { monitorProgress } from '@/lib/preloadMonitoring';
 import GenerateReportButton from '@/components/reports/GenerateReportButton';
-import { Notify, Order } from './types';
+import type { ScanCtx } from './useScanQueue';
+import { LoadState, Notify, Order } from './types';
+
+type LoadingCtx = Extract<ScanCtx, { tab: 'loading' }>;
+const LOAD_TIMEOUT_MS = 15000;
 
 interface Props {
   allOrders: Order[];
@@ -17,6 +22,13 @@ interface Props {
   /** Admin/Administrator: foto AFTER boleh diupload walau scan loading belum lengkap */
   isAdmin?: boolean;
   notify: Notify;
+  /** Popup konfirmasi (dari scan tab lain) sedang terbuka */
+  dialogOpen: boolean;
+  /** Masukkan 1 box ke antrean kirim */
+  onScan: (raw: string, label: string, ctx: LoadingCtx) => void;
+  /** Diisi tab ini: dipanggil setelah 1 box tersimpan. true = box ada di RIT yang sedang tampil (pesan sudah ditampilkan) */
+  loadedListenerRef: MutableRefObject<((ctx: LoadingCtx) => boolean) | null>;
+  backlog: ReactNode;
   onDone: () => void; // dipanggil setelah dispatch selesai (kembali ke tab Picking)
 }
 
@@ -25,7 +37,7 @@ interface LoadLog { id: number; po_number: string; serial_number: string; is_loa
 const whOf = (o: Order) => o.wh_id || 'WH01';
 const ritOf = (o: Order) => o.arrival_time || '-';
 
-export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, isAdmin = false, notify, onDone }: Props) {
+export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, isAdmin = false, notify, dialogOpen, onScan, loadedListenerRef, backlog, onDone }: Props) {
   const [wh, setWh] = useState(defaultWH);
   const [week, setWeek] = useState('');
   const [date, setDate] = useState('');
@@ -40,9 +52,11 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
   const [preloadError, setPreloadError] = useState<string | null>(null);
   const [preloadPo, setPreloadPo] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  // Scan diproses berurutan: scan yang masuk saat request sebelumnya berjalan ikut antre, tidak hilang
-  const queueRef = useRef<Promise<void>>(Promise.resolve());
-  const pendingRef = useRef<Set<number>>(new Set());
+  // WH + tanggal + RIT yang dipilih. Jawaban untuk pilihan lain dibuang; scan hanya diterima setelah datanya tampil ('ready').
+  const keyRef = useRef('');
+  const [load, setLoad] = useState<LoadState>('idle');
+  // Box yang tersimpan selama daftar sedang dimuat: jawaban server bisa belum memuatnya
+  const savedSinceLoad = useRef<Set<number>>(new Set());
 
   const byWh = allOrders.filter(o => whOf(o) === wh);
   const weeks = Array.from(new Set(byWh.map(o => getISOWeek(o.arrival_date))));
@@ -50,46 +64,62 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
   const rits = Array.from(new Set(byWh.filter(o => o.arrival_date === date).map(ritOf)));
 
   // Monitoring kain mori sebelum loading (per PO dalam RIT ini) - lewat API karena tabelnya server-only
-  const loadPreload = useCallback(async (r: string, pos: string[]) => {
+  const loadPreload = useCallback(async (key: string, r: string, pos: string[]) => {
     if (pos.length === 0) return;
     try {
       const q = new URLSearchParams([['rit', r], ...Array.from(new Set(pos)).map(p => ['po', p])]);
       const res = await fetch(`/api/scanner/preload-monitoring?${q}`, { cache: 'no-store' });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
+      if (keyRef.current !== key) return;
       const map: Record<string, PreloadRow> = {};
       (j.rows || []).forEach((row: PreloadRow) => { map[row.po_number] = row; });
       setPreload(map);
       setStagingMori(j.stagingMori || {});
-    } catch (err: any) { setPreloadError(err.message); }
+    } catch (err: any) { if (keyRef.current === key) setPreloadError(err.message); }
   }, []);
 
+  const resetRit = () => {
+    keyRef.current = '';
+    setLogs([]); setLoad('idle'); setPanelOpen(false);
+    setPoList([]); setPreload({}); setStagingMori({}); setPreloadError(null);
+  };
   const fetchLogs = useCallback(async (w: string, d: string, r: string) => {
+    const key = `${w}|${d}|${r}`;
+    keyRef.current = key;
+    savedSinceLoad.current = new Set();
+    // Box RIT sebelumnya dikosongkan dulu: selama memuat (atau kalau gagal) tidak ada box RIT lain yang bisa tervalidasi
+    setLogs([]); setLoad('loading'); setPanelOpen(true);
     notify('⏳ Memuat data staging RIT...', 'warning', true);
-    setPanelOpen(true);
     try {
       const poList = allOrders
         .filter(o => whOf(o) === w && o.arrival_date === d && ritOf(o) === r)
         .map(o => o.po_number);
       setPoList(Array.from(new Set(poList)).sort());
       setPreload({});
+      setStagingMori({});
       setPreloadError(null);
-      loadPreload(r, poList);
+      loadPreload(key, r, poList);
       const q = new URLSearchParams({ rit: r });
       Array.from(new Set(poList)).forEach(po => q.append('po', po));
-      const { logs: data } = await api<{ logs: any[] }>(`/api/scanner/loading?${q}`);
-      setLogs(data);
+      const { logs: data } = await api<{ logs: LoadLog[] }>(`/api/scanner/loading?${q}`, { timeoutMs: LOAD_TIMEOUT_MS });
+      if (keyRef.current !== key) return;
+      setLogs(data.map(b => (savedSinceLoad.current.has(b.id) ? { ...b, is_loaded: true } : b)));
+      setLoad('ready');
       setTimeout(() => inputRef.current?.focus(), 0);
-    } catch (err: any) { notify(`❌ Error loading data: ${err.message}`, 'error'); }
+    } catch (err: any) {
+      if (keyRef.current !== key) return;
+      setLoad('error');
+      notify(`❌ Gagal memuat box RIT ${r}: ${err.message}`, 'error');
+    }
   }, [allOrders, notify, loadPreload]);
 
-  const resetPreload = () => { setPoList([]); setPreload({}); setStagingMori({}); setPreloadError(null); };
-  const onWh = (v: string) => { setWh(v); setWeek(''); setDate(''); setRit(''); setLogs([]); setPanelOpen(false); resetPreload(); };
-  const onWeek = (v: string) => { setWeek(v); setDate(''); setRit(''); setLogs([]); setPanelOpen(false); resetPreload(); };
-  const onDate = (v: string) => { setDate(v); setRit(''); setLogs([]); setPanelOpen(false); resetPreload(); };
+  const onWh = (v: string) => { setWh(v); setWeek(''); setDate(''); setRit(''); resetRit(); };
+  const onWeek = (v: string) => { setWeek(v); setDate(''); setRit(''); resetRit(); };
+  const onDate = (v: string) => { setDate(v); setRit(''); resetRit(); };
   const onRit = (v: string) => {
     setRit(v);
-    if (!v) { setPanelOpen(false); setLogs([]); resetPreload(); return; }
+    if (!v) return resetRit();
     fetchLogs(wh, date, v);
   };
 
@@ -101,17 +131,31 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
   const preloadDone = poList.filter(po => monitorProgress(preload[po]).complete).length;
   const beetleTotal = poList.reduce((n, po) => n + (Number(preload[po]?.beetle_found) || 0), 0);
 
-  const saveLoaded = async (box: LoadLog) => {
-    try {
-      // loaded_by = user yang login (diisi server)
-      await api('/api/scanner/loading', { method: 'POST', json: { action: 'load', id: box.id } });
-      setLogs(prev => prev.map(b => (b.id === box.id ? { ...b, is_loaded: true } : b)));
-      if (!preloadError && !monitorProgress(preload[box.po_number]).complete) {
-        notify(`✅ VALID! Box Masuk Truk. ⚠️ Monitoring sebelum loading PO ${box.po_number} belum lengkap.`, 'warning');
+  useEffect(() => {
+    loadedListenerRef.current = ctx => {
+      savedSinceLoad.current.add(ctx.id);
+      setLogs(prev => prev.map(b => (b.id === ctx.id ? { ...b, is_loaded: true } : b)));
+      if (rit !== ctx.rit || !poList.includes(ctx.po)) return false;
+      if (!preloadError && !monitorProgress(preload[ctx.po]).complete) {
+        notify(`✅ VALID! Box Masuk Truk. ⚠️ Monitoring sebelum loading PO ${ctx.po} belum lengkap.`, 'warning');
       } else notify('✅ VALID! Box Masuk Truk.', 'success');
-    } catch (err: any) {
-      notify(`❌ Box ...${box.serial_number.slice(-8)} BELUM tersimpan, scan ulang: ${err.message}`, 'error');
-    } finally { pendingRef.current.delete(box.id); }
+      return true;
+    };
+    return () => { loadedListenerRef.current = null; };
+  });
+
+  const scanBox = (raw: string) => {
+    if (!raw) return;
+    if (dialogOpen) return notify('❌ Scan TIDAK diproses. Selesaikan konfirmasi dulu, lalu scan ulang box ini.', 'error');
+    if (!rit) return notify('⚠️ Pilih RIT / Jam dulu!', 'warning');
+    if (load !== 'ready') return notify(`❌ Scan TIDAK diproses: box RIT ${rit} belum selesai dimuat. Tunggu, lalu scan ulang box ini.`, 'error');
+    const parsed = parseHMSBarcode(raw);
+    if (!parsed.isValid) return notify(`❌ ${parsed.message}`, 'error');
+
+    const box = logs.find(b => b.serial_number === parsed.serialNumber);
+    if (!box) return notify(`❌ SALAH BARANG! Box ${parsed.serialNumber} BUKAN milik RIT ini / Belum di-Picking!`, 'error');
+    if (box.is_loaded) return notify('⚠️ DUPLIKAT! Box ini SUDAH tervalidasi masuk truk.', 'warning');
+    onScan(raw, parsed.serialNumber, { tab: 'loading', po: box.po_number, rit, date, id: box.id });
   };
 
   const handleScan = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -119,18 +163,20 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
     e.preventDefault();
     const raw = e.currentTarget.value.trim();
     e.currentTarget.value = '';
-    if (!raw) return;
-
-    const parsed = parseHMSBarcode(raw);
-    if (!parsed.isValid) return notify(`❌ ${parsed.message}`, 'error');
-
-    const box = logs.find(b => b.serial_number === parsed.serialNumber);
-    if (!box) return notify(`❌ SALAH BARANG! Box ${parsed.serialNumber} BUKAN milik RIT ini / Belum di-Picking!`, 'error');
-    if (box.is_loaded || pendingRef.current.has(box.id)) return notify('⚠️ DUPLIKAT! Box ini SUDAH tervalidasi masuk truk.', 'warning');
-
-    pendingRef.current.add(box.id);
-    queueRef.current = queueRef.current.then(() => saveLoaded(box));
+    scanBox(raw);
   };
+
+  // Scan saat fokus tidak di kolom scan (mis. setelah menutup form PO) tetap diproses
+  useStrayScan(!dialogOpen, raw => {
+    if (preloadPo || showDispatch) return notify('❌ Scan TIDAK diproses. Tutup jendela ini dulu, lalu scan ulang box ini.', 'error');
+    scanBox(raw);
+  });
+  const focusScan = () => inputRef.current?.focus({ preventScroll: true });
+  useEffect(() => {
+    if (!dialogOpen || !inputRef.current?.value) return;
+    inputRef.current.value = '';
+    notify('❌ Scan TIDAK diproses. Selesaikan konfirmasi dulu, lalu scan ulang box ini.', 'error');
+  }, [dialogOpen, notify]);
 
   const selectCls = 'w-full min-h-12 border-2 border-gray-300 rounded-lg px-3 font-semibold bg-white disabled:opacity-50';
 
@@ -171,8 +217,16 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
         </div>
       </div>
 
+      {!panelOpen && backlog && <div className="mt-3 pb-3">{backlog}</div>}
+
       {panelOpen && (
         <div className="mt-3">
+          {load === 'error' && (
+            <button type="button" onClick={() => fetchLogs(wh, date, rit)} className="mb-3 min-h-12 w-full rounded-lg bg-red-700 font-bold text-white">
+              Gagal memuat box RIT {rit}. Muat ulang
+            </button>
+          )}
+          {load === 'loading' && <p role="status" className="mb-3 text-center text-sm font-bold text-gray-600">⏳ Memuat box RIT {rit}...</p>}
           <div className="bg-blue-50 border border-dashed border-orange-500 rounded-lg p-3 mb-3 text-sm">
             <div className="flex justify-between mb-1"><span>Total Box di Staging:</span><strong>{total} Box</strong></div>
             <div className="flex justify-between mb-2"><span>Tervalidasi Masuk Truk:</span><strong className="text-green-600">{loaded} Box</strong></div>
@@ -231,6 +285,7 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
               placeholder="Scan Serial Number..."
               className="w-full min-h-14 border-2 border-orange-500 rounded-lg text-center font-mono font-bold text-xl tracking-wider focus:outline-none focus:ring-4 focus:ring-orange-200"
             />
+            {backlog}
           </div>
 
           <button
@@ -265,7 +320,7 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
           existing={preload[preloadPo] || null}
           stagingMori={stagingMori[preloadPo] || null}
           checkerName={checkerName} notify={notify}
-          onClose={() => setPreloadPo(null)}
+          onClose={() => { setPreloadPo(null); focusScan(); }}
           onSaved={row => {
             setPreload(p => ({ ...p, [row.po_number]: row }));
             setPreloadPo(null);
@@ -283,7 +338,7 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
           allLoaded={canDispatch}
           adminBypass={isAdmin && !canDispatch}
           notify={notify}
-          onClose={() => { setShowDispatch(false); setDispatchTick(t => t + 1); }}
+          onClose={() => { setShowDispatch(false); setDispatchTick(t => t + 1); focusScan(); }}
           onDone={() => { setShowDispatch(false); onDone(); }}
         />
       )}
