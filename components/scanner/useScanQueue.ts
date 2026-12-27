@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, SCAN_TIMEOUT_MS } from '@/lib/apiClient';
 import type { IbCache } from '@/lib/inventory';
 import { useFailedScans, useUnsentWarning, type FailedScan } from '@/components/scan/ScanBacklog';
+import { mark } from './scanMark';
 import type { Notify } from './types';
 
 /** Tujuan scan, dibawa sejak box di-scan. Pilihan di layar boleh berubah selama box masih di antrean. */
@@ -57,7 +58,7 @@ export function useScanQueue(notify: Notify) {
   const submit = useCallback((raw: string, label: string, ctx: ScanCtx, send: () => Promise<SettledOutcome>): Promise<ScanOutcome> => {
     const key = keyOf(raw, ctx);
     if (inFlight.current.has(key)) {
-      notify(`⚠️ Box ${label} masih dikirim. Tunggu sebentar.`, 'warning');
+      notify(`⚠️ Box ${label} masih dikirim. Tunggu sebentar.`, 'warning', false, mark('MASIH DIKIRIM', raw));
       return Promise.resolve('rejected');
     }
     inFlight.current.set(key, add({ raw, label, reason: NOT_SENT, ctx }));
@@ -72,7 +73,7 @@ export function useScanQueue(notify: Notify) {
         outcome = 'failed';
         const reason = unsentReason(e) ?? (e as Error).message;
         add({ raw, label, reason, ctx });
-        notify(`❌ Box ${label} BELUM tersimpan. ${reason}`, 'error');
+        notify(`❌ Box ${label} BELUM tersimpan. ${reason}`, 'error', false, mark('BELUM TERSIMPAN', raw));
       }
       inFlight.current.delete(key);
       setSendingKeys(new Set(inFlight.current.keys()));

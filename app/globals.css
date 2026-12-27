@@ -80,6 +80,14 @@
   --spacing-tap: 2.75rem;
   --spacing-act: 3.5rem;
 
+  /* Hasil scan baru: satu hentakan singkat */
+  --animate-pop: pop 0.18s ease-out;
+  @keyframes pop {
+    from {
+      transform: scale(0.96);
+    }
+  }
+
   /* Netral hangat untuk utilitas lama. gray-400 ke atas terbaca sebagai teks di atas putih (>= 4.5:1). */
   --color-gray-50: #faf8f5;
   --color-gray-100: #f3f0ea;

@@ -16,8 +16,15 @@ export interface OrderItem {
 
 export type FeedbackType = 'success' | 'error' | 'warning';
 
-// silent = true -> hanya toast, tanpa suara/getar/flash (setara showFeedback di versi statis)
-export type Notify = (msg: string, type: FeedbackType, silent?: boolean) => void;
+/** Judul besar di panel hasil scan: apa yang terjadi, pada box mana */
+export interface ScanMark { word: string; box: string }
+
+// silent = true -> hanya toast, tanpa suara/getar/kilat dan tidak mengganti hasil scan terakhir
+export type Notify = (msg: string, type: FeedbackType, silent?: boolean, mark?: ScanMark) => void;
+
+export interface ScanNote { msg: string; type: FeedbackType; mark?: ScanMark }
+/** Hasil terakhir; tetap tampil sampai scan berikutnya / diketuk. items[0] = yang utama (box ditolak didahulukan). */
+export interface ScanResult { seq: number; items: ScanNote[] }
 
 /** Popup persetujuan; hasilnya true kalau operator mengetuk tombol setuju */
 export type AskOperator = (q: { title?: string; message: string; confirmLabel?: string }) => Promise<boolean>;

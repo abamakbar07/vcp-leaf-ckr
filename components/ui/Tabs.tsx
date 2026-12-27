@@ -33,7 +33,7 @@ export function SegmentedTabs<K extends string>({ items, value, onChange, fullWi
             role="tab"
             aria-selected={active}
             onClick={() => onChange(item.key)}
-            className={`${fullWidth ? 'flex-1 px-1 text-center leading-tight' : 'whitespace-nowrap px-4'} flex min-w-0 items-center justify-center gap-1.5 border-b-4 pt-1 -outline-offset-4 ${
+            className={`${fullWidth ? 'flex-1 flex-wrap px-1 text-center leading-tight' : 'whitespace-nowrap px-4'} flex min-w-min items-center justify-center gap-1.5 border-b-4 pt-1 -outline-offset-4 ${
               size === 'lg' ? 'min-h-12 text-note min-[380px]:text-body' : 'min-h-12 text-xs sm:text-note'
             } ${active ? 'border-gold font-extrabold text-ink' : 'border-transparent font-semibold text-mute hover:text-ink'}`}
           >
