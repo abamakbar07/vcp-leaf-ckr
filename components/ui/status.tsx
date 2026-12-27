@@ -17,5 +17,5 @@ export function StatusIcon({ tone, size = 20, className = '' }: { tone: StatusTo
   return <Icon size={size} strokeWidth={3} aria-hidden className={`shrink-0 ${className}`} />;
 }
 
-/** Pesan tanpa emoji di awal baris: tandanya sudah dari StatusIcon */
-export const plainText = (msg: string) => msg.replace(/^[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\uFE0F\u200D \t]+/gmu, '');
+/** Pesan tanpa emoji: tandanya sudah dari StatusIcon */
+export const plainText = (msg: string) => msg.replace(/(?:\p{Extended_Pictographic}[\uFE0F\u200D]*)+ ?/gu, '');

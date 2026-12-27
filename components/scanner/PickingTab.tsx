@@ -439,19 +439,20 @@ function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify, ask, d
             return (
               <Fragment key={r.lot}>
                 <tr className={`align-top ${mode === 'manual' ? '' : 'border-b border-line'}`}>
-                  <td className="w-[34%] py-2 pl-3 pr-2">
+                  <td className="w-[31%] py-2 pl-3 pr-1">
                     <span className="block text-body font-bold">{r.lot}</span>
                     {r.type && <span className="block text-note text-mute">{r.type}</span>}
                     <LotStatus tone={STATUS[r.status].tone}>{STATUS[r.status].text}</LotStatus>
                   </td>
                   <td className="px-2 py-2">
-                    <strong>{r.picked} CT</strong> <span className="text-note text-mute">({r.boxes} bx{r.manualCt > 0 ? ` + ${r.manualCt} man` : ''})</span>
+                    <span className="whitespace-nowrap"><strong>{r.picked} CT</strong> <span className="text-note text-mute">({r.boxes} bx)</span></span>
+                    {r.manualCt > 0 && <span className="block text-note text-mute">+ {r.manualCt} CT manual</span>}
                     {r.inOrder && <span className="block text-note text-mute">dari {r.target} CT</span>}
                     {r.inOrder && <ProgressBar pct={r.target > 0 ? (r.picked / r.target) * 100 : 100} className="mt-1 !h-1.5" />}
                   </td>
-                  <td className={`px-2 py-2 font-bold ${r.inOrder && sisa < -0.05 ? 'text-bad-ink' : ''}`}>{r.inOrder ? `${sisa} CT` : '-'}</td>
+                  <td className={`whitespace-nowrap px-2 py-2 font-bold ${r.inOrder && sisa < -0.05 ? 'text-bad-ink' : ''}`}>{r.inOrder ? `${sisa} CT` : '-'}</td>
                   <td className={`py-2 pl-2 pr-3 font-bold ${short ? 'text-bad-ink' : ''}`} title={st ? `Total ${st.total} · >${fumLimit}hr ${st.expired} · tanpa tgl ${st.noDate}` : ''}>
-                    {st ? st.eligible : '-'}{short && ' kurang'}{st && st.total > st.eligible && <span className="block text-note font-normal text-mute">dari {st.total}</span>}
+                    {st ? st.eligible : '-'}{short && <span className="block text-note">kurang</span>}{st && st.total > st.eligible && <span className="block text-note font-normal text-mute">dari {st.total}</span>}
                   </td>
                 </tr>
                 {mode === 'manual' && (

@@ -13,25 +13,25 @@ export function SfpSummary({ rows }: { rows: SfpRecord[] }) {
   const ok = rows.filter(r => r.status === 'OK').length;
   const box = (label: string, val: number, cls: string) => (
     <div className={`rounded-lg border p-2 text-center ${cls}`}>
-      <div className="text-[10px] font-bold uppercase">{label}</div>
+      <div className="text-note font-bold uppercase">{label}</div>
       <div className="text-lg font-extrabold tabular-nums">{val}</div>
     </div>
   );
   return (
     <div className="grid grid-cols-3 gap-2">
-      {box('Total Box', rows.length, 'border-gray-200 bg-gray-50 text-gray-800')}
-      {box('OK', ok, 'border-green-200 bg-green-50 text-green-800')}
-      {box('NOT OK', rows.length - ok, rows.length - ok > 0 ? 'border-red-300 bg-red-50 text-red-700' : 'border-gray-200 bg-gray-50 text-gray-500')}
+      {box('Total Box', rows.length, 'border-line bg-soft text-ink')}
+      {box('OK', ok, 'border-green-200 bg-green-50 text-ok-ink')}
+      {box('NOT OK', rows.length - ok, rows.length - ok > 0 ? 'border-red-300 bg-red-50 text-bad-ink' : 'border-line bg-soft text-mute')}
     </div>
   );
 }
 
 export function SfpRecordTable({ rows, showPo = true, onDelete }: { rows: SfpRecord[]; showPo?: boolean; onDelete?: (r: SfpRecord) => void }) {
-  if (rows.length === 0) return <p className="text-center text-xs text-gray-400 py-4">Belum ada data penimbangan.</p>;
+  if (rows.length === 0) return <p className="text-center text-note text-mute py-4">Belum ada data penimbangan.</p>;
   return (
-    <div className="max-h-[45vh] overflow-auto border border-gray-200 rounded-lg">
-      <table className="w-full text-[11px] text-left whitespace-nowrap">
-        <thead className="bg-gray-900 text-white sticky top-0">
+    <div className="max-h-[45vh] overflow-auto border border-line">
+      <table className="w-full text-note text-left whitespace-nowrap">
+        <thead className="sticky top-0 bg-soft text-mute shadow-[inset_0_-3px_0_var(--ink)]">
           <tr>
             {showPo && <th className="p-1.5">PO</th>}
             <th className="p-1.5">Serial No</th><th className="p-1.5 text-right">Net</th><th className="p-1.5 text-right">Actual</th>
@@ -44,8 +44,8 @@ export function SfpRecordTable({ rows, showPo = true, onDelete }: { rows: SfpRec
             const c = recordCalc(r);
             const bad = r.status !== 'OK';
             return (
-              <tr key={r.id} className={`border-b ${bad ? 'bg-red-50 text-red-800' : ''}`}>
-                {showPo && <td className="p-1.5 font-semibold">{r.po_number}<div className="text-[10px] text-gray-500">{r.arrival_date || "-"} · {r.arrival_time.slice(0, 5)}</div></td>}
+              <tr key={r.id} className={`border-b ${bad ? 'bg-red-50 text-bad-ink' : ''}`}>
+                {showPo && <td className="p-1.5 font-semibold">{r.po_number}<div className="text-note text-mute">{r.arrival_date || "-"} · {r.arrival_time.slice(0, 5)}</div></td>}
                 <td className="p-1.5 font-mono">{r.serial_number}</td>
                 <td className="p-1.5 text-right tabular-nums">{fmtKg(Number(r.net_weight_kg))}</td>
                 <td className="p-1.5 text-right tabular-nums">{fmtKg(Number(r.actual_weight_kg))}</td>
@@ -55,10 +55,10 @@ export function SfpRecordTable({ rows, showPo = true, onDelete }: { rows: SfpRec
                 <td className="p-1.5">
                   <span className={`inline-block px-1.5 py-0.5 rounded font-extrabold ${bad ? 'bg-red-600 text-white' : 'bg-green-100 text-green-900'}`}>{r.status}</span>
                 </td>
-                <td className="p-1.5">{fmtWib(r.weighed_at)}<div className="text-[10px] text-gray-500">{r.weighed_by || '-'}</div></td>
+                <td className="p-1.5">{fmtWib(r.weighed_at)}<div className="text-note text-mute">{r.weighed_by || '-'}</div></td>
                 {onDelete && (
                   <td className="p-1.5">
-                    <button onClick={() => onDelete(r)} className="px-2 min-h-8 rounded-md bg-red-600 text-white text-[11px] font-bold">Hapus</button>
+                    <button onClick={() => onDelete(r)} className="px-2 min-h-tap border border-mute bg-page text-note font-bold text-ink">Hapus</button>
                   </td>
                 )}
               </tr>
@@ -123,8 +123,8 @@ export default function SfpWeighingList({ defaultPo = '', notify }: { defaultPo?
     } finally { setExporting(false); }
   };
 
-  const cls = 'w-full border border-gray-300 rounded-md p-2 bg-white font-semibold text-sm';
-  const lbl = 'block text-xs font-bold text-gray-500 mb-1';
+  const cls = 'w-full border border-line p-2 bg-white font-semibold text-sm';
+  const lbl = 'block text-note font-semibold text-mute mb-1';
 
   return (
     <div className="space-y-3">
@@ -139,11 +139,11 @@ export default function SfpWeighingList({ defaultPo = '', notify }: { defaultPo?
           </select></div>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <button onClick={load} disabled={busy} className="min-h-10 rounded-md bg-gray-900 text-white text-xs font-bold disabled:opacity-60">
-          {busy ? '⏳ Memuat...' : '🔍 Tampilkan'}
+        <button onClick={load} disabled={busy} className="min-h-tap bg-gray-900 text-white text-note font-bold disabled:opacity-60">
+          {busy ? 'Memuat...' : 'Tampilkan'}
         </button>
-        <button onClick={doExport} disabled={exporting || !rows?.length} className="min-h-10 rounded-md bg-green-700 text-white text-xs font-bold disabled:opacity-50">
-          {exporting ? '⏳ Menyiapkan...' : '📥 Export Excel'}
+        <button onClick={doExport} disabled={exporting || !rows?.length} className="min-h-tap bg-ink text-page text-note font-bold disabled:opacity-50">
+          {exporting ? 'Menyiapkan...' : 'Export Excel'}
         </button>
       </div>
       {rows && (

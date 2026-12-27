@@ -21,7 +21,7 @@ export default function BypassModal({ title = '⚠️ DUPLICATE SN DETECTED', co
 
   return (
     <Modal tone="warning" title={<span className="flex items-center gap-3"><StatusIcon tone="warning" size={36} />{plainText(title)}</span>}>
-      <p className="text-lead mb-4 whitespace-pre-line [overflow-wrap:anywhere]">{plainText(message)}</p>
+      <p className="text-body font-medium mb-4 whitespace-pre-line [overflow-wrap:anywhere]">{plainText(message)}</p>
       <div className="grid grid-cols-2 gap-2.5">
         <button type="button" onClick={onCancel} className="min-h-16 border-[3px] border-on-gold bg-[#fff] text-lead font-extrabold text-on-gold">
           BATAL

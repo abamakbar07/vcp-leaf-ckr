@@ -34,7 +34,7 @@ function ResultPanel({ result, idle, onClear }: { result: ScanResult | null; idl
       <div role={main.type === 'error' ? 'alert' : 'status'} data-scan-result data-seq={result.seq} onClick={onClear}
         className={`relative h-full overflow-y-auto ${STATUS_BLOCK[main.type]}`}>
         <div key={result.seq} className="flex min-h-full flex-col justify-center p-4 motion-safe:animate-pop">
-          <div className="flex items-center gap-4 pr-10">
+          <div className="flex items-center gap-4">
             <StatusIcon tone={main.type} size={main.mark ? 92 : 64} />
             {main.mark ? (
               <div className="min-w-0">

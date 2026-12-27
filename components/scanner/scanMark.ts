@@ -1,10 +1,10 @@
 import { parseHMSBarcode } from '@/lib/utils';
 import type { ScanMark } from './types';
 
-/** "FX2115 · Box 00008" dari barcode 31 karakter */
+/** "FX2115 · Box 00008" (spasi tak-putus sebelum nomor) dari barcode 31 karakter */
 export const boxName = (raw: string) => {
   const p = parseHMSBarcode(raw);
-  return p.isValid ? `${p.lotCode} · Box ${p.caseNo}` : raw;
+  return p.isValid ? `${p.lotCode} · Box\u00a0${p.caseNo}` : raw;
 };
 
 export const mark = (word: string, raw: string): ScanMark => ({ word, box: boxName(raw) });

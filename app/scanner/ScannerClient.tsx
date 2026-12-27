@@ -7,7 +7,6 @@ import { ApiError, api, apiScan } from '@/lib/apiClient';
 import { loadSkuMaps } from '@/lib/sku';
 import { fetchOrders, findOrdersByPo } from '@/lib/orders';
 import { parseHMSBarcode, playAudio, triggerHaptic, getISOWeek } from '@/lib/utils';
-import { ClipboardCopy, List } from 'lucide-react';
 import BypassModal from '@/components/scanner/BypassModal';
 import ScanBacklog, { type FailedScan } from '@/components/scan/ScanBacklog';
 import { isTextField, useStrayScan } from '@/components/scan/scanKeys';
@@ -61,7 +60,11 @@ export default function ScannerApp() {
   const recentErrors = useRef<{ note: ScanNote; at: number }[]>([]);
   const ackRef = useRef(0); // terakhir kali operator mengetuk layar / men-scan
   useEffect(() => {
-    const ack = (e: Event) => { if (!(e instanceof KeyboardEvent) || e.key === 'Enter') ackRef.current = Date.now(); };
+    const ack = (e: Event) => {
+      const tap = e.type === 'pointerdown';
+      if (tap || (e as KeyboardEvent).key === 'Enter') ackRef.current = Date.now();
+      if (tap) setFeedback(f => (f && !f.silent ? null : f)); // pesan lama tidak ikut menutupi dialog yang baru dibuka
+    };
     window.addEventListener('pointerdown', ack, true);
     window.addEventListener('keydown', ack, true);
     return () => { window.removeEventListener('pointerdown', ack, true); window.removeEventListener('keydown', ack, true); };
@@ -689,10 +692,10 @@ _Reported via VCP-OP RF Scanner App_`;
             placeholder="Siap scan..." label="Scan barcode box (31 karakter)" autoFocus backlog={backlog} />
 
           {activePO && poItems.length > 0 && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 pt-3">
+            <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
               <span className="flex-1 whitespace-nowrap tabular-nums"><strong className="text-title font-extrabold">{+totalScannedCT.toFixed(1)}</strong> / {totalTargetCT} CT <span className="text-mute">({pct}%)</span></span>
-              <button type="button" onClick={() => setShowLogs(true)} className={BTN_SECONDARY}><List size={18} aria-hidden /> Log</button>
-              <button type="button" onClick={copyWA} className={BTN_SECONDARY}><ClipboardCopy size={18} aria-hidden /> Copy WA</button>
+              <button type="button" onClick={() => setShowLogs(true)} className={BTN_SECONDARY}>Log</button>
+              <button type="button" onClick={copyWA} className={BTN_SECONDARY}>Copy WA</button>
             </div>
           )}
 
