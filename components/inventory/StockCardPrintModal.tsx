@@ -18,6 +18,29 @@ interface StockCardPrintModalProps {
   items: StockCardItem[];
 }
 
+// Kertas 200 mm: header + 28 baris. Zona yang LOT-nya lebih dari itu dilanjutkan ke lembar berikutnya, supaya tidak ada LOT terpotong.
+const SINGLE_SHEET_ROWS = 28;
+// Lembar bersambung menyisakan tempat untuk catatan bawah
+const MULTI_SHEET_ROWS = 26;
+
+type SheetRow =
+  | { kind: 'lot'; no: number; item: StockCardItem }
+  | { kind: 'blank'; no: number }
+  | { kind: 'total'; lots: number; boxes: number };
+
+/** Baris kartu stock satu lokasi, sudah dibagi per lembar */
+function paginateSheet(items: StockCardItem[], blankRows: number): SheetRow[][] {
+  const rows: SheetRow[] = items.map((item, i) => ({ kind: 'lot', no: i + 1, item }));
+  for (let i = 0; i < blankRows; i++) rows.push({ kind: 'blank', no: items.length + i + 1 });
+  if (items.length <= SINGLE_SHEET_ROWS) return [rows];
+
+  const boxes = +items.reduce((t, i) => t + (Number(i.stock_box) || 0), 0).toFixed(2);
+  rows.push({ kind: 'total', lots: items.length, boxes });
+  const pages: SheetRow[][] = [];
+  for (let i = 0; i < rows.length; i += MULTI_SHEET_ROWS) pages.push(rows.slice(i, i + MULTI_SHEET_ROWS));
+  return pages;
+}
+
 const MONTH_SHORT = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
@@ -172,7 +195,11 @@ export default function StockCardPrintModal({
   if (!isOpen) return null;
 
   const mutationColumns = Array.from({ length: mutationCount }, (_, idx) => idx + 1);
-  const blankRowsArray = Array.from({ length: Math.max(0, blankRowCount) }, (_, idx) => idx);
+  const sheets = selectedLocations.flatMap((loc) => {
+    const locItems = groupedByLocation.get(loc) || [];
+    const pages = paginateSheet(locItems, Math.max(0, blankRowCount));
+    return pages.map((rows, i) => ({ loc, rows, page: i + 1, pageCount: pages.length }));
+  });
   const formattedMonth = formatMonthLabel(selectedMonth);
 
   // Kalkulasi lebar kolom presisi dalam mm untuk total lebar 285mm (A4 Landscape - margin)
@@ -311,7 +338,7 @@ export default function StockCardPrintModal({
                     Print Kartu Stock Gudang (A4 Landscape)
                 </h2>
                 <p className="text-xs text-slate-300">
-                    1 Lokasi = 1 Lembar Kertas A4 • Dilengkapi kolom PIC & Blank Row Moving
+                    Lokasi dengan banyak LOT dicetak bersambung (Halaman 1/2, 2/2) • Dilengkapi kolom PIC & Blank Row Moving
                 </p>
                 </div>
             </div>
@@ -514,7 +541,7 @@ export default function StockCardPrintModal({
                     className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300"
                 >
                     <Printer className="h-4 w-4" />
-                    Print {selectedLocations.length > 0 ? `${selectedLocations.length} Lembar A4` : 'Kartu Stock'}
+                    Print {selectedLocations.length > 0 ? `${sheets.length} Lembar A4` : 'Kartu Stock'}
                 </button>
                 </div>
             </div>
@@ -528,17 +555,15 @@ export default function StockCardPrintModal({
                     Belum Ada Lokasi yang Dipilih
                     </p>
                     <p className="mt-1 max-w-md text-xs text-slate-500">
-                    Centang satu atau beberapa lokasi di panel sebelah kiri untuk membuat form Kartu Stock otomatis (1 lokasi per halaman A4 Landscape).
+                    Centang satu atau beberapa lokasi di panel sebelah kiri untuk membuat form Kartu Stock otomatis (A4 Landscape, 1 lokasi per lembar; bersambung kalau LOT banyak).
                     </p>
                 </div>
                 ) : (
                 <div id="stock-card-print-root" className="space-y-8">
-                    {selectedLocations.map((loc) => {
-                    const locItems = groupedByLocation.get(loc) || [];
-
+                    {sheets.map(({ loc, rows, page, pageCount }) => {
                     return (
                         <div
-                            key={loc}
+                            key={`${loc}-${page}`}
                             className="stock-card-sheet mx-auto bg-white p-4 shadow-md"
                         >
                         {/* HEADER KARTU STOCK */}
@@ -562,6 +587,11 @@ export default function StockCardPrintModal({
                                 <td className="border border-black bg-white px-4 py-1.5 italic text-slate-700">
                                     Generated: {generatedAt}
                                 </td>
+                                {pageCount > 1 && (
+                                <td className="border border-black bg-white px-4 py-1.5 text-center text-sm font-extrabold text-black">
+                                    Halaman {page}/{pageCount}
+                                </td>
+                                )}
                                 </tr>
                             </tbody>
                             </table>
@@ -678,20 +708,32 @@ export default function StockCardPrintModal({
                             </thead>
 
                             <tbody>
-                            {/* Baris Item Terdaftar */}
-                            {locItems.map((item, idx) => (
-                                <tr key={`${loc}-${item.lot_code}-${idx}`} className="h-[23px] text-[10px]">
-                                <td className="border border-black px-0.5 text-center font-bold">
-                                    {idx + 1}
+                            {/* LOT terdaftar, lalu blank row untuk moving material di luar list, lalu total (hanya zona bersambung) */}
+                            {rows.map((row) => row.kind === 'total' ? (
+                                <tr key="total" className="h-[23px] text-[10px]" style={{ backgroundColor: '#EDEDED' }}>
+                                <td colSpan={2} className="border border-black px-1 text-center font-extrabold">
+                                    TOTAL ZONA
+                                </td>
+                                <td className="border-y border-l border-r-2 border-black px-1.5 text-right font-extrabold">
+                                    {row.boxes}
+                                </td>
+                                <td colSpan={mutationCount * 5} className="border border-black px-1.5 font-bold">
+                                    Total seluruh zona {loc}: {row.lots} LOT, {row.boxes} box ({pageCount} halaman)
+                                </td>
+                                </tr>
+                            ) : (
+                                <tr key={row.no} className="h-[23px] text-[10px]">
+                                <td className={`border border-black px-0.5 text-center ${row.kind === 'lot' ? 'font-bold' : 'font-semibold text-slate-600'}`}>
+                                    {row.no}
                                 </td>
                                 <td className="truncate border border-black px-1.5 font-bold">
-                                    {item.lot_code}
+                                    {row.kind === 'lot' && row.item.lot_code}
                                 </td>
                                 <td className="border-y border-l border-r-2 border-black px-1.5 text-right font-bold">
-                                    {item.stock_box}
+                                    {row.kind === 'lot' && row.item.stock_box}
                                 </td>
                                 {mutationColumns.map((m) => (
-                                    <React.Fragment key={`cell-${idx}-${m}`}>
+                                    <React.Fragment key={`cell-${m}`}>
                                     <td className="border-y border-l-2 border-r border-black" />
                                     <td className="border border-black" />
                                     <td className="border border-black" />
@@ -701,29 +743,6 @@ export default function StockCardPrintModal({
                                 ))}
                                 </tr>
                             ))}
-
-                            {/* Blank Rows untuk Operation Moving Material di luar list */}
-                            {blankRowsArray.map((bIdx) => {
-                                const rowNum = locItems.length + bIdx + 1;
-                                return (
-                                <tr key={`${loc}-blank-${bIdx}`} className="h-[23px] text-[10px]">
-                                    <td className="border border-black px-0.5 text-center font-semibold text-slate-600">
-                                    {rowNum}
-                                    </td>
-                                    <td className="border border-black px-1.5" />
-                                    <td className="border-y border-l border-r-2 border-black px-1.5" />
-                                    {mutationColumns.map((m) => (
-                                    <React.Fragment key={`blank-cell-${bIdx}-${m}`}>
-                                        <td className="border-y border-l-2 border-r border-black" />
-                                        <td className="border border-black" />
-                                        <td className="border border-black" />
-                                        <td className="border border-black" />
-                                        <td className="border-y border-l border-r-2 border-black" />
-                                    </React.Fragment>
-                                    ))}
-                                </tr>
-                                );
-                            })}
                             </tbody>
                         </table>
 
