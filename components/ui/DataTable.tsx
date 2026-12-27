@@ -118,8 +118,8 @@ export function useDataTable<T>({ data, columns, getRowId, pageSize, initialSort
   });
 }
 
-/** Ada filter (kolom / global) yang sedang aktif? */
-export const hasActiveFilter = <T,>(table: Table<T>) => table.getState().columnFilters.length > 0 || !!table.getState().globalFilter;
+/** Ada filter (kolom / global) yang sedang aktif? Pencarian yang hanya berisi spasi / koma tidak dihitung. */
+export const hasActiveFilter = <T,>(table: Table<T>) => table.getState().columnFilters.length > 0 || tokens(table.getState().globalFilter).length > 0;
 
 const colLabel = <T,>(c: Column<T, unknown>) => c.columnDef.meta?.label ?? (typeof c.columnDef.header === 'string' ? c.columnDef.header : c.id);
 const alignCls = (a?: 'left' | 'center' | 'right') => (a === 'center' ? 'text-center' : a === 'right' ? 'text-right' : 'text-left');

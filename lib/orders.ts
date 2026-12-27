@@ -84,12 +84,13 @@ export async function existingOrderKeys(pos: string[]): Promise<{ po_number: str
   return (await api<{ rows: { po_number: string; arrival_time: string }[] }>('/api/admin/orders/existing', { method: 'POST', json: { pos } })).rows;
 }
 
-/** Hapus PO per RIT beserta item, scan log, monitoring, status */
-export async function deleteOrderGroups(groups: { rit: string; pos: string[] }[]): Promise<number> {
-  // Maks 200 PO per request supaya hapus massal tidak kena batas waktu fungsi server
+type OrderGroup = { rit: string; pos: string[] };
+
+// Maks 200 PO per request supaya hapus massal tidak kena batas waktu fungsi server
+function orderGroupBatches(groups: OrderGroup[]): OrderGroup[][] {
   const MAX = 200;
-  const batches: { rit: string; pos: string[] }[][] = [];
-  let cur: { rit: string; pos: string[] }[] = [];
+  const batches: OrderGroup[][] = [];
+  let cur: OrderGroup[] = [];
   let size = 0;
   for (const g of groups) {
     for (let i = 0; i < g.pos.length; i += MAX) {
@@ -99,8 +100,23 @@ export async function deleteOrderGroups(groups: { rit: string; pos: string[] }[]
     }
   }
   if (cur.length) batches.push(cur);
+  return batches;
+}
+
+/** Jumlah PO dan scan log di database yang akan ikut terhapus oleh deleteOrderGroups */
+export async function countOrderGroups(groups: OrderGroup[]): Promise<{ orders: number; scans: number }> {
+  const sum = { orders: 0, scans: 0 };
+  for (const b of orderGroupBatches(groups)) {
+    const n = await api<{ orders: number; scans: number }>('/api/admin/orders/delete-preview', { method: 'POST', json: { groups: b } });
+    sum.orders += n.orders; sum.scans += n.scans;
+  }
+  return sum;
+}
+
+/** Hapus PO per RIT beserta item, scan log, monitoring, status */
+export async function deleteOrderGroups(groups: OrderGroup[]): Promise<number> {
   let deleted = 0;
-  for (const b of batches) deleted += (await api<{ deleted: number }>('/api/admin/orders', { method: 'DELETE', json: { groups: b } })).deleted;
+  for (const b of orderGroupBatches(groups)) deleted += (await api<{ deleted: number }>('/api/admin/orders', { method: 'DELETE', json: { groups: b } })).deleted;
   return deleted;
 }
 
@@ -117,17 +133,24 @@ export async function fetchScanQuery(from: string, to: string, onProgress?: (don
   return Array.from(byId.values()).sort(compareScanRows);
 }
 
-/** Scan log untuk export, diambil per halaman. `pos` null = semua PO. */
-export async function fetchScanLogs(pos: string[] | null): Promise<any[]> {
-  const PAGE = 5000;
+/** Satu halaman scan log. `total` hanya ada di halaman pertama; `until` = batas id yang dikirim lagi untuk halaman berikutnya. */
+export interface ScanLogsPage { rows: any[]; until: number; total?: number }
+
+/** Semua scan log untuk daftar PO (semua RIT). Error kalau jumlahnya tidak sama dengan hitungan database. */
+export async function fetchScanLogs(pos: string[]): Promise<any[]> {
   const out: any[] = [];
-  const groups: (string[] | null)[] = pos === null ? [null] : Array.from({ length: Math.ceil(pos.length / 100) }, (_, i) => pos.slice(i * 100, i * 100 + 100));
-  for (const g of groups) {
-    for (let offset = 0; ; offset += PAGE) {
-      const { rows } = await api<{ rows: any[] }>('/api/admin/scan-logs', { method: 'POST', json: { pos: g, offset, limit: PAGE } });
-      out.push(...rows);
-      if (rows.length < PAGE) break;
-    }
+  for (let i = 0; i < pos.length; i += 100) {
+    const group = pos.slice(i, i + 100);
+    let after = 0, until: number | undefined, total = 0, got = 0;
+    do {
+      const page: ScanLogsPage = await api<ScanLogsPage>('/api/admin/scan-logs', { method: 'POST', json: { pos: group, after, until, limit: 1000 } });
+      if (until === undefined) { until = page.until; total = page.total ?? NaN; }
+      if (page.rows.length === 0) break;
+      out.push(...page.rows);
+      got += page.rows.length;
+      after = Number(page.rows[page.rows.length - 1].id);
+    } while (got < total);
+    if (got !== total) throw new Error(`Data scan tidak lengkap (${got} dari ${total}). File tidak dibuat, coba export lagi.`);
   }
   return out;
 }

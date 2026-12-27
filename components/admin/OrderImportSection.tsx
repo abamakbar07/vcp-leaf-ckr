@@ -3,7 +3,7 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { existingOrderKeys, importOrders } from '@/lib/orders';
-import { getVal, parseExcelDate, parseExcelTime, readFirstSheet, writeWorkbook, ORDER_TEMPLATE } from '@/lib/excel';
+import { getVal, parseExcelDate, parseExcelTime, parseQtyCell, readFirstSheetRows, writeWorkbook, ORDER_TEMPLATE } from '@/lib/excel';
 import type { ToastType } from '@/components/ui/Toast';
 
 interface Props {
@@ -20,28 +20,33 @@ interface DraftItem {
 
 const DATE_OK = /^\d{4}-\d{2}-\d{2}$/;
 const SHOW_LIMIT = 500;
+const QTY_KEYS = ['qty_usage_ct', 'qty usage', 'qty ct', 'qty (ct)', 'qty', 'carton'];
 
 export default function OrderImportSection({ skuMap, onSaved, notify }: Props) {
   const [draft, setDraft] = useState<DraftItem[]>([]);
+  const [badQty, setBadQty] = useState<{ no: number; po: string; lot: string; value: string }[]>([]); // baris file dengan qty tidak valid
   const [existingKeys, setExistingKeys] = useState<Set<string>>(new Set()); // `${po}___${rit}` yang sudah ada di database
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const onFile = async (file: File) => {
     try {
-      const raw = await readFirstSheet(file);
+      const raw = await readFirstSheetRows(file);
       if (raw.length === 0) return notify('❌ File Order kosong!', 'error');
 
       const agg = new Map<string, DraftItem>();
-      raw.forEach(row => {
+      const bad: typeof badQty = [];
+      raw.forEach(({ no, row, source }) => {
         const po = String(getVal(row, ['po_number', 'po number', 'po', 'no po'])).trim();
         const lot = String(getVal(row, ['lot_code', 'lot code', 'sku', 'lot'])).trim();
-        const qty = parseFloat(getVal(row, ['qty_usage_ct', 'qty usage', 'qty ct', 'qty', 'carton'])) || 1.0;
         const wh = String(getVal(row, ['wh_id', 'whid', 'warehouse', 'wh'])).trim() || 'WH01';
         const blend = String(getVal(row, ['blend_code', 'blend code', 'blend'])).trim() || '-';
         const date = parseExcelDate(getVal(row, ['arrival_date', 'arrival date', 'date', 'tanggal']));
         const time = parseExcelTime(getVal(row, ['arrival_time', 'time', 'jam', 'rit', 'ritase'])) || '06:00';
         if (!po || !lot) return;
+        const qtyCell = getVal(source, QTY_KEYS);
+        const qty = parseQtyCell(qtyCell);
+        if (qty === null) { bad.push({ no, po, lot, value: String(qtyCell).trim() || '(kosong)' }); return; }
         const key = `${po}___${time}___${lot}`;
         const ex = agg.get(key);
         if (ex) { ex.qty_usage_ct += qty; ex.qty_spare_ct += qty; }
@@ -49,8 +54,9 @@ export default function OrderImportSection({ skuMap, onSaved, notify }: Props) {
       });
 
       const rows = Array.from(agg.values());
-      if (rows.length === 0) return notify('❌ Format tidak sesuai! Kolom PO & SKU/Lot wajib ada.', 'error');
+      if (rows.length === 0 && bad.length === 0) return notify('❌ Format tidak sesuai! Kolom PO & SKU/Lot wajib ada.', 'error');
       setDraft(rows);
+      setBadQty(bad);
     } catch (err: any) { notify(`❌ Gagal membaca file Order: ${err.message}`, 'error'); }
     if (fileRef.current) fileRef.current.value = '';
   };
@@ -83,7 +89,7 @@ export default function OrderImportSection({ skuMap, onSaved, notify }: Props) {
     return { missing, badDates, poCount: pos.size, updateCount: updates.size, totalCt };
   }, [draft, skuMap, existingKeys]);
 
-  const canSave = draft.length > 0 && check.missing.size === 0 && check.badDates.size === 0;
+  const canSave = draft.length > 0 && badQty.length === 0 && check.missing.size === 0 && check.badDates.size === 0;
 
   const save = async () => {
     if (!canSave) return;
@@ -124,6 +130,16 @@ export default function OrderImportSection({ skuMap, onSaved, notify }: Props) {
         <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) onFile(f); }} />
       </div>
 
+      {badQty.length > 0 && (
+        <div className="mt-3 p-2 rounded-md bg-red-50 border border-red-200 text-red-800 text-xs font-semibold">
+          ❌ ORDER DITOLAK: qty tidak valid di {badQty.length} baris. Belum ada yang disimpan. Perbaiki di file lalu upload ulang.
+          Isi angka lebih dari 0; desimal pakai koma (12,5) dan ribuan tanpa titik (1250).
+          <ul className="mt-1 max-h-48 overflow-auto font-normal">
+            {badQty.map(b => <li key={b.no}>Baris {b.no}: <strong>{b.value}</strong> (PO {b.po}, LOT {b.lot})</li>)}
+          </ul>
+        </div>
+      )}
+
       {draft.length > 0 && (
         <div className="mt-3">
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm mb-2">
@@ -144,7 +160,7 @@ export default function OrderImportSection({ skuMap, onSaved, notify }: Props) {
           )}
           {canSave && (
             <div className="mb-2 p-2 rounded-md bg-green-50 border border-green-200 text-green-800 text-xs font-semibold">
-              ✅ Seluruh SKU terdaftar dan format tanggal valid. Siap disimpan.
+              ✅ Seluruh SKU terdaftar, qty dan format tanggal valid. Siap disimpan.
             </div>
           )}
           <div className="max-h-80 overflow-auto border border-gray-200 rounded-md">

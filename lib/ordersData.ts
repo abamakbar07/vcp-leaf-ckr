@@ -6,7 +6,7 @@ import 'server-only';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { fetchByPo, fetchPaged } from '@/lib/db';
 import { ApiError } from '@/lib/apiError';
-import type { OrderHeaderEdit, OrderItemRow } from '@/lib/orders';
+import type { OrderHeaderEdit, OrderItemRow, ScanLogsPage } from '@/lib/orders';
 import { withSfpWeights } from '@/lib/sfpWeighingData';
 import { SCAN_QUERY_MAX_DAYS, SCAN_QUERY_SELECT, type ScanQueryPage, type ScanQueryRow } from '@/lib/scanQuery';
 
@@ -151,14 +151,26 @@ export async function orderDetail(po: string, rit: string) {
   return { items, scanned: Array.from(scanned), hasMonitoring, locked: logs.length > 0 || hasMonitoring };
 }
 
-/** Halaman scan log untuk export (urut id). `pos` null = semua PO. */
-export async function scanLogsPage(pos: string[] | null, offset: number, limit: number): Promise<any[]> {
-  let q: any = supabaseAdmin.from(T_SCAN).select('*');
-  if (pos) q = q.in('po_number', pos);
-  const { data, error } = await q.order('id').range(offset, offset + limit - 1);
+/**
+ * Halaman scan log untuk export (urut id, lanjut setelah id `after`). Tanpa `until` = halaman pertama: ikut `total`
+ * dan batas id, supaya scan yang masuk selama export tidak ikut terhitung. Isi halaman bisa kurang dari `limit`
+ * (setelan max-rows project), jadi selesai atau belum ditentukan dari `total`.
+ */
+export async function scanLogsPage(pos: string[], after: number, until: number | null, limit: number): Promise<ScanLogsPage> {
+  let total: number | undefined;
+  if (until === null) {
+    const last = await supabaseAdmin.from(T_SCAN).select('id').in('po_number', pos).order('id', { ascending: false }).limit(1);
+    if (last.error) throw last.error;
+    until = Number(last.data?.[0]?.id ?? 0);
+    const { count, error } = await supabaseAdmin.from(T_SCAN).select('id', { count: 'exact', head: true }).in('po_number', pos).lte('id', until);
+    if (error) throw error;
+    if (count === null) throw new Error('Jumlah scan tidak terbaca.');
+    total = count;
+  }
+  const { data, error } = await supabaseAdmin.from(T_SCAN).select('*').in('po_number', pos).gt('id', after).lte('id', until).order('id').limit(limit);
   if (error) throw error;
   // Box WH SFP yang ditimbang: ikut kolom berat aktual + status timbang
-  return withSfpWeights(data || []);
+  return { rows: await withSfpWeights(data || []), until, ...(total === undefined ? {} : { total }) };
 }
 
 const SCAN_QUERY_ORDERS = 100;
@@ -322,6 +334,30 @@ export async function importOrders(items: ReturnType<typeof parseImportItems>): 
   const { data, error } = await supabaseAdmin.rpc('import_orders', { p_items: items });
   if (error) throw error;
   return data as { orders: number; items: number };
+}
+
+export function parseOrderGroups(raw: unknown): { rit: string; pos: string[] }[] {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > 500) throw new OrderError('Daftar PO yang dihapus tidak valid.');
+  return raw.map((g: { rit?: unknown; pos?: unknown }) => ({ rit: reqTime(g?.rit), pos: stringList(g?.pos, 'PO', 20000) }));
+}
+
+/** Jumlah PO dan scan log yang akan ikut terhapus oleh deleteOrderGroups (untuk konfirmasi hapus massal) */
+export async function countOrderGroups(groups: { rit: string; pos: string[] }[]): Promise<{ orders: number; scans: number }> {
+  const count = async (table: string) => {
+    let sum = 0;
+    for (const g of groups) {
+      for (let i = 0; i < g.pos.length; i += 100) {
+        const { count: n, error } = await supabaseAdmin.from(table).select('id', { count: 'exact', head: true })
+          .in('po_number', g.pos.slice(i, i + 100)).eq('arrival_time', g.rit);
+        if (error) throw error;
+        if (n === null) throw new Error(`Jumlah baris ${table} tidak terbaca.`);
+        sum += n;
+      }
+    }
+    return sum;
+  };
+  const [orders, scans] = await Promise.all([count(T_ORD), count(T_SCAN)]);
+  return { orders, scans };
 }
 
 const CHILD_TABLES = [T_SCAN, T_MON, T_STATUS, T_ITEMS];

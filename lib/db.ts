@@ -6,17 +6,26 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 const PAGE = 1000;
 const CHUNK = 100;
 
+// Respons terbesar yang baru diterima = bukti minimal setelan max-rows project (bisa di bawah PAGE).
+// Dilupakan tiap menit supaya perubahan setelan itu ikut terbaca oleh server yang sedang jalan.
+let biggestPage = 0;
+let biggestPageAt = 0;
+
 export async function fetchPaged<T = any>(
   build: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>
 ): Promise<T[]> {
   const out: T[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await build(from, from + PAGE - 1);
+  for (;;) {
+    if (Date.now() - biggestPageAt > 60_000) { biggestPage = 0; biggestPageAt = Date.now(); }
+    const { data, error } = await build(out.length, out.length + PAGE - 1);
     if (error) throw error;
+    const n = data?.length ?? 0;
     out.push(...(data || []));
-    if (!data || data.length < PAGE) break;
+    // Halaman pendek belum tentu yang terakhir: bisa dipotong max-rows. Yakin habis hanya kalau kosong,
+    // atau lebih pendek dari respons yang terbukti bisa lolos.
+    if (n < biggestPage || n === 0) return out;
+    biggestPage = n;
   }
-  return out;
 }
 
 // Ambil semua baris dari tabel untuk daftar PO (di-chunk supaya URL tidak kepanjangan, di-page per 1000)
