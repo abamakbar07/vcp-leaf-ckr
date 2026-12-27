@@ -2,7 +2,7 @@
 // Detail 1 kedatangan: edit data registrasi, arahan chamber/dock, link ke plan, data kontainer/seal/DN, foto gate, status, foto proses, report WA.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  CHAMBERS, DIRECTION_SHORT, DOCK_ACTIONS, GATE_PHOTOS, MATERIAL_LABEL, PROCESS_PHOTOS, planDiffLabel,
+  CHAMBERS, DIRECTION_SHORT, DOCK_ACTIONS, GATE_PHOTOS, MATERIAL_LABEL, PROCESS_PHOTOS, missingGatePhotos, planDiffLabel,
   type DockAction,
 } from '@/config/dockTimeslot';
 import { fmtDate, fmtDateTime, fmtEta } from '@/config/reportShare';
@@ -31,6 +31,13 @@ const formOf = (a: ArrivalDetail): FormState => ({
   trip_no: a.trip_no ? String(a.trip_no) : '', chamber: a.chamber || '', dock_no: a.dock_no || '',
 });
 
+/** Isian yang belum disimpan dipertahankan; kolom yang tidak disentuh mengikuti data server */
+const keepTyped = (typed: FormState, before: ArrivalDetail, now: ArrivalDetail): FormState => {
+  const old = formOf(before), out = formOf(now);
+  for (const k of Object.keys(out) as (keyof FormState)[]) if (typed[k] !== old[k]) out[k] = typed[k];
+  return out;
+};
+
 export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose, onChanged }: Props) {
   const [a, setA] = useState<ArrivalDetail | null>(null);
   const [form, setForm] = useState<FormState | null>(null);
@@ -38,8 +45,6 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
   const [q, setQ] = useState('');
   const [found, setFound] = useState<PlanItem[] | null>(null);
   const [editing, setEditing] = useState(false);
-
-  const apply = useCallback((d: ArrivalDetail) => { setA(d); setForm(formOf(d)); onChanged(); }, [onChanged]);
 
   const load = useCallback(async () => {
     try {
@@ -58,16 +63,21 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
   const aRef = useRef<ArrivalDetail | null>(null);
   const formRef = useRef<FormState | null>(null);
   useEffect(() => { aRef.current = a; formRef.current = form; }, [a, form]);
+  /** Data terbaru dari server tanpa menghapus isian form yang belum disimpan (foto, link plan, total koli) */
+  const applyKeepForm = useCallback((d: ArrivalDetail) => {
+    const prev = aRef.current, f = formRef.current;
+    setA(d);
+    setForm(prev && f ? keepTyped(f, prev, d) : formOf(d));
+  }, []);
+  const onPhotos = useCallback((d: ArrivalDetail) => { applyKeepForm(d); onChanged(); }, [applyKeepForm, onChanged]);
   const refresh = useCallback(async () => {
     try {
       const { arrival } = await api<{ arrival: ArrivalDetail }>(`/api/dock/arrivals/${arrivalId}`);
-      const prev = aRef.current, f = formRef.current;
-      const wasDirty = !!(prev && f && JSON.stringify(f) !== JSON.stringify(formOf(prev)));
-      setA(arrival);
-      if (!wasDirty) setForm(formOf(arrival));
+      const prev = aRef.current;
+      applyKeepForm(arrival);
       if (prev && arrival.photos.length !== prev.photos.length) onChanged();
     } catch { /* abaikan, coba lagi di putaran berikut */ }
-  }, [arrivalId, onChanged]);
+  }, [arrivalId, applyKeepForm, onChanged]);
 
   // Selama link driver aktif, cek foto baru tiap 20 detik
   const driverLinkActive = !!a?.driver_token && a.status !== 'DEPARTED' && a.status !== 'CANCELLED';
@@ -95,7 +105,9 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
     }
     setBusy(true);
     try {
-      apply((await api<{ arrival: ArrivalDetail }>(`/api/dock/arrivals/${arrivalId}`, { method: 'PATCH', json: body })).arrival);
+      const { arrival } = await api<{ arrival: ArrivalDetail }>(`/api/dock/arrivals/${arrivalId}`, { method: 'PATCH', json: body });
+      if ('seal_no' in body) { setA(arrival); setForm(formOf(arrival)); } else applyKeepForm(arrival); // isian form ikut tersimpan atau tidak
+      onChanged();
       notify(okMsg, 'success');
       return true;
     } catch (e) {
@@ -117,7 +129,7 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
   const saveKoli = async (n: number | null) => {
     try {
       const { arrival } = await api<{ arrival: ArrivalDetail }>(`/api/dock/arrivals/${arrivalId}`, { method: 'PATCH', json: { total_koli: n } });
-      setA(arrival); onChanged();
+      onPhotos(arrival);
       notify(n === null ? 'Total koli dikosongkan.' : '✅ Total koli tersimpan.', 'success');
       return true;
     } catch (e) {
@@ -146,7 +158,8 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
   const actions = (Object.keys(DOCK_ACTIONS) as DockAction[])
     .filter(k => (DOCK_ACTIONS[k].from as readonly string[]).includes(a.status))
     .filter(k => k !== 'cancel' || isAdmin);
-  const gateMissing = a.gateMissing;
+  // Ikut no. kontainer yang sedang diisi: Gate OK menyimpan isian itu juga, jadi fotonya sudah wajib
+  const gateMissing = missingGatePhotos(!!form.container_no.trim(), a.photos.map(p => p.category)).map(c => c.key);
   const place = [a.chamber, a.dock_no && `Dock ${a.dock_no}`].filter(Boolean).join(' · ');
 
   // Konteks yang di-burn ke foto evidence: antrian, plat, kontainer
@@ -253,7 +266,7 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
       {/* Foto gate */}
       <Card title={`Evidence gate · wajib kurang ${gateMissing.length}`}>
         <PhotoChecklist arrivalId={a.id} stampContext={stampContext} categories={GATE_PHOTOS.filter(c => !c.containerOnly || !!form.container_no || a.photos.some(p => p.category === c.key))}
-          photos={a.photos} missing={gateMissing} disabled={a.status === 'CANCELLED'} notify={notify} onChange={apply} />
+          photos={a.photos} missing={gateMissing} disabled={a.status === 'CANCELLED'} notify={notify} onChange={onPhotos} />
         {!a.container_no && <p className="text-[11px] text-gray-500 mt-1">Foto no. kontainer & seal muncul setelah No. Kontainer diisi (armada tanpa kontainer tidak wajib).</p>}
         {a.photos.some(p => p.source === 'DRIVER') && <p className="text-[11px] text-indigo-700 font-semibold mt-1">Foto bertanda DRIVER dikirim lewat link. Periksa dulu; hapus & minta ulang kalau tidak jelas, baru Gate OK.</p>}
       </Card>
@@ -282,7 +295,7 @@ export default function ArrivalDetailPanel({ arrivalId, isAdmin, notify, onClose
             onSave={saveKoli} />
           {a.status === 'DONE' && (a.total_koli ?? null) === null && <p className="text-[11px] text-orange-700 font-semibold mt-1">Proses sudah selesai tapi total koli belum diisi.</p>}
         </div>
-        <PhotoChecklist arrivalId={a.id} stampContext={stampContext} categories={PROCESS_PHOTOS} photos={a.photos} disabled={a.status === 'CANCELLED'} notify={notify} onChange={apply} />
+        <PhotoChecklist arrivalId={a.id} stampContext={stampContext} categories={PROCESS_PHOTOS} photos={a.photos} disabled={a.status === 'CANCELLED'} notify={notify} onChange={onPhotos} />
       </Card>
 
       {/* Report WA */}

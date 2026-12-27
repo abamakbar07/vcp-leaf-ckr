@@ -3,7 +3,7 @@
 // status lokasi kembali ke Belum (atau Selesai kalau sebelumnya sudah pernah selesai).
 import { useState } from 'react';
 import { api } from '@/lib/apiClient';
-import { ConfirmDialog, type Notify } from './ui';
+import { ConfirmDialog, dropScan, type Notify } from './ui';
 
 export function VoidCountDialog({ target, notify, onClose, onDone }: {
   target: { countId: number; locationId: string } | null; notify: Notify; onClose: () => void; onDone: () => void;
@@ -28,7 +28,7 @@ export function VoidCountDialog({ target, notify, onClose, onDone }: {
   return (
     <ConfirmDialog open={!!target} title={`Batalkan hitungan ${target?.locationId ?? ''}?`} confirmLabel="Ya, batalkan" danger busy={busy}
       body="Hasil scan yang sudah masuk diabaikan dan lokasi kembali ke status sebelumnya. Riwayat batal tetap tercatat."
-      onConfirm={run} onClose={close}>
+      onConfirm={run} onClose={close} onScanInField={scan => setReason(dropScan(scan))}>
       <input value={reason} onChange={e => setReason(e.target.value)} maxLength={200} placeholder="Alasan (opsional)" aria-label="Alasan batal"
         className="mt-3 min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900" />
     </ConfirmDialog>
