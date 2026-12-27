@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 // Scanner RF mengetik barcode lalu Enter dalam hitungan milidetik. Ketikan secepat itu tidak pernah dari jari operator.
 const SCAN_GAP_MS = 150;
 const SCAN_MIN_CHARS = 4;
+const FIELD_SCAN_MIN_CHARS = 8; // di kolom isian: lebih panjang dari kata yang diketik cepat
 
 /** Mengenali rentetan ketikan scanner. feed() mengembalikan teks scan saat Enter penutupnya datang. */
 export function createScanDetector() {
@@ -57,15 +58,22 @@ export function useStrayScan(active: boolean, onScan: (raw: string) => void) {
 /**
  * Pengaman dialog: Enter dari scanner tidak pernah menekan tombol apa pun. Esc = batal.
  * tapOnly = Enter / spasi selalu diabaikan (persetujuan wajib diketuk).
+ * onScanInField = box ter-scan ke kolom isian dialog (alasan / catatan); teksnya diberikan supaya bisa dibuang dari isian.
  */
-export function useDialogScanGuard(open: boolean, opt: { onCancel: () => void; onScanIgnored?: () => void; tapOnly?: boolean }) {
+export function useDialogScanGuard(open: boolean, opt: { onCancel: () => void; onScanIgnored?: () => void; tapOnly?: boolean; onScanInField?: (scan: string) => void }) {
   const ref = useRef(opt);
   useEffect(() => { ref.current = opt; });
   useEffect(() => {
     if (!open) return;
     const det = createScanDetector();
+    const field = createScanDetector();
     const handler = (e: KeyboardEvent) => {
-      if (isTextField(e.target)) { det.reset(); return; }
+      if (isTextField(e.target)) {
+        det.reset();
+        const { scan } = ref.current.onScanInField ? field.feed(e) : { scan: null };
+        if (scan && scan.length >= FIELD_SCAN_MIN_CHARS) { e.preventDefault(); e.stopPropagation(); ref.current.onScanInField?.(scan); }
+        if (e.key !== 'Escape') return;
+      }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); ref.current.onCancel(); return; }
       const press = e.key === 'Enter' || e.key === ' ';
       if (e.repeat) { if (press) e.preventDefault(); return; }

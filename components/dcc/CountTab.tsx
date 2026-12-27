@@ -4,7 +4,9 @@ import { useMemo, useState } from 'react';
 import { api } from '@/lib/apiClient';
 import { DCC_STATUS_LABEL, type DccCountDetail, type DccLocRow, type DccOverview } from '@/lib/dcc';
 import { sortLayouts } from '@/config/dccLayouts';
+import ScanBacklog, { useFailedScans, type FailedScan } from '@/components/scan/ScanBacklog';
 import { CountScreen } from './CountScreen';
+import { DCC_FAILED_KEY, describeDccScan, postDccScan, type DccScanCtx } from './postScan';
 import { VoidCountDialog } from './VoidCountDialog';
 import { DccCard, fmtDate, fmtNum, fmtPct, type Notify } from './ui';
 
@@ -20,6 +22,8 @@ export function CountTab({ data, notify, active, onActive, onChanged }: {
   const [planOnly, setPlanOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [voidTarget, setVoidTarget] = useState<{ countId: number; locationId: string } | null>(null);
+
+  const { failed, add, remove } = useFailedScans<DccScanCtx>(DCC_FAILED_KEY);
 
   const inCycle = useMemo(() => data.locations.filter(l => l.in_cycle && l.active), [data.locations]);
   const layouts = useMemo(() => sortLayouts(inCycle.map(l => l.layout)), [inCycle]);
@@ -43,10 +47,29 @@ export function CountTab({ data, notify, active, onActive, onChanged }: {
     }
   };
 
+  // Kirim ulang untuk hitungan yang tidak sedang dibuka; layar hitung punya antreannya sendiri
+  const retry = async (f: FailedScan<DccScanCtx>) => {
+    try {
+      await postDccScan(f.ctx, f.raw, true);
+      remove(f.id);
+      notify(`${f.raw} tersimpan di ${f.ctx.location}.`);
+      onChanged();
+    } catch (e) { add({ raw: f.raw, label: f.label, ctx: f.ctx, reason: (e as Error).message }); }
+  };
+  const others = failed.filter(f => f.ctx.countId !== active?.id);
+  const backlog = <ScanBacklog waiting={0} failed={others} onRetry={f => void retry(f)} onRemove={remove} describe={describeDccScan} />;
+
   if (active) {
-    return <CountScreen key={active.id} initial={active} notify={notify} onExit={changed => { onActive(null); if (changed) onChanged(); }} />;
+    return (
+      <>
+        {others.length > 0 && <div className="mx-auto max-w-xl">{backlog}</div>}
+        <CountScreen key={active.id} initial={active} notify={notify} onExit={changed => { onActive(null); if (changed) onChanged(); }}
+          failed={failed.filter(f => f.ctx.countId === active.id)} onFail={add} onRemoveFailed={remove} />
+      </>
+    );
   }
 
+  if (others.length > 0 && (!data.cycle || data.cycle.status !== 'OPEN' || data.ib.needs_new)) return backlog;
   if (!data.cycle || data.cycle.status !== 'OPEN') {
     return <DccCard><p className="text-sm text-gray-600">Tidak ada siklus DCC yang sedang berjalan. Minta Admin membuat siklus di tab Kelola.</p></DccCard>;
   }
@@ -70,6 +93,7 @@ export function CountTab({ data, notify, active, onActive, onChanged }: {
 
   return (
     <div className="mx-auto max-w-3xl space-y-3">
+      {backlog}
       <DccCard>
         <form onSubmit={onLabel}>
           <label htmlFor="dcc-loc" className="mb-1 block text-xs font-bold text-gray-500">Scan label lokasi</label>

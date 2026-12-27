@@ -1,13 +1,21 @@
 'use client';
 // Layar hitung satu lokasi (checker): scan SN satu per satu, lihat hasil langsung, Selesai / Batal.
 // Hitung buta: daftar SN baseline tidak ditampilkan, hanya jumlahnya.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Trash2 } from 'lucide-react';
-import { api } from '@/lib/apiClient';
+import { SCAN_TIMEOUT_MS, api } from '@/lib/apiClient';
 import { DCC_RESULT_CLS, DCC_RESULT_LABEL, type DccCountDetail, type DccCountItem, type DccScanResponse } from '@/lib/dcc';
-import { ConfirmDialog, DccCard, ResultBadge, fmtDate, fmtNum, fmtPct, type Notify } from './ui';
+import ScanBacklog, { useUnsentWarning, type FailedScan } from '@/components/scan/ScanBacklog';
+import { useStrayScan } from '@/components/scan/scanKeys';
+import { useScanQueue, type QueuedScan } from '@/components/scan/useScanQueue';
+import { describeDccScan, postDccScan, type DccScanCtx } from './postScan';
+import { ConfirmDialog, DccCard, ResultBadge, fmtDate, dropScan, fmtNum, fmtPct, type Notify } from './ui';
 
-export function CountScreen({ initial, notify, onExit }: { initial: DccCountDetail; notify: Notify; onExit: (changed: boolean) => void }) {
+export function CountScreen({ initial, notify, onExit, failed, onFail, onRemoveFailed }: {
+  initial: DccCountDetail; notify: Notify; onExit: (changed: boolean) => void;
+  /** Scan hitungan ini yang belum tersimpan */
+  failed: FailedScan<DccScanCtx>[]; onFail: (f: Omit<FailedScan<DccScanCtx>, 'id' | 'at'>) => void; onRemoveFailed: (id: string) => void;
+}) {
   const [count, setCount] = useState(initial);
   const [scanned, setScanned] = useState(initial.scanned_boxes);
   const [items, setItems] = useState<DccCountItem[]>(initial.items);
@@ -17,44 +25,52 @@ export function CountScreen({ initial, notify, onExit }: { initial: DccCountDeta
   const [confirm, setConfirm] = useState<'close' | 'void' | null>(null);
   const [voidReason, setVoidReason] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
-  const queue = useRef<string[]>([]);
-  const running = useRef(false);
   const open = count.status === 'OPEN';
 
   useEffect(() => { if (open && !confirm) inputRef.current?.focus(); }, [open, confirm, last]);
 
-  const drain = useCallback(async () => {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    while (queue.current.length) {
-      const sn = queue.current.shift()!;
-      try {
-        const r = await api<DccScanResponse>(`/api/dcc/counts/${count.id}/scans`, { method: 'POST', json: { serial_no: sn } });
-        setLast(r);
-        setScanned(r.scanned);
-        if (r.result !== 'DUPLIKAT') {
-          setItems(prev => [{
-            serial_no: r.serial_no, in_baseline: r.in_baseline, result: r.result as DccCountItem['result'], sku: r.sku, lotnum: null,
-            ib_location_id: r.ib_location_id, ib_zone_group: r.ib_zone_group, dup_location_id: r.dup_location_id,
-            scanned_at: new Date().toISOString(), scanned_by: null,
-          }, ...prev.filter(i => i.serial_no !== r.serial_no)]);
-        }
-        if (r.result !== 'MATCH' && typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate?.(200);
-      } catch (e) {
-        notify(`${sn}: ${(e as Error).message}`, 'error');
+  const send = async (s: QueuedScan<DccScanCtx>): Promise<boolean> => {
+    try {
+      const { res, maybeSaved } = await postDccScan(s.ctx, s.raw, !!s.failedId);
+      if (s.failedId) onRemoveFailed(s.failedId);
+      let r = res;
+      if (maybeSaved && !items.some(i => i.serial_no === r.serial_no)) {
+        // Tersimpan oleh kiriman sebelumnya yang jawabannya hilang: tampilkan hasil sebenarnya, bukan "Sudah di-scan"
+        const saved = r.in_baseline ? 'MATCH' : await api<{ count: DccCountDetail }>(`/api/dcc/counts/${s.ctx.countId}`, { timeoutMs: SCAN_TIMEOUT_MS })
+          .then(d => d.count.items.find(i => i.serial_no === r.serial_no)?.result).catch(() => undefined);
+        if (saved) r = { ...r, result: saved };
       }
+      setLast(r);
+      setScanned(r.scanned);
+      if (r.result !== 'DUPLIKAT') {
+        setItems(prev => [{
+          serial_no: r.serial_no, in_baseline: r.in_baseline, result: r.result as DccCountItem['result'], sku: r.sku, lotnum: null,
+          ib_location_id: r.ib_location_id, ib_zone_group: r.ib_zone_group, dup_location_id: r.dup_location_id,
+          scanned_at: new Date().toISOString(), scanned_by: null,
+        }, ...prev.filter(i => i.serial_no !== r.serial_no)]);
+      }
+      if (r.result !== 'MATCH') navigator.vibrate?.(200);
+    } catch (e) {
+      setLast(null); // panel hijau box sebelumnya jangan tersisa di atas box yang gagal
+      onFail({ raw: s.raw, label: s.raw, ctx: s.ctx, reason: (e as Error).message });
+      navigator.vibrate?.(400);
     }
-    running.current = false;
-    setBusy(false);
-  }, [count.id, notify]);
+    return true;
+  };
+  const { waiting, push } = useScanQueue(send, s => onFail({ raw: s.raw, label: s.raw, ctx: s.ctx, reason: 'Belum sempat dikirim.' }));
+  useUnsentWarning(waiting);
 
-  const submit = () => {
-    const sn = input.trim().toUpperCase();
+  const submit = (raw: string) => {
+    const sn = raw.trim().toUpperCase();
     setInput('');
-    if (!sn) return;
-    queue.current.push(sn);
-    void drain();
+    if (sn) push({ raw: sn, ctx: { countId: count.id, location: count.location_id } });
+  };
+  useStrayScan(open && !confirm, submit);
+
+  const askClose = () => {
+    if (waiting > 0) return notify('Tunggu, scan masih dikirim.', 'warning');
+    if (failed.length > 0) return notify(`${failed.length} box BELUM tersimpan. Kirim ulang atau hapus dulu.`, 'error');
+    setConfirm('close');
   };
 
   const remove = async (sn: string) => {
@@ -80,6 +96,7 @@ export function CountScreen({ initial, notify, onExit }: { initial: DccCountDeta
     setBusy(true);
     try {
       await api(`/api/dcc/counts/${count.id}/void`, { method: 'POST', json: { reason: voidReason } });
+      failed.forEach(f => onRemoveFailed(f.id)); // hitungan ini tidak dipakai lagi
       notify('Hitungan dibatalkan.', 'warning');
       onExit(true);
     } catch (e) { notify((e as Error).message, 'error'); } finally { setBusy(false); setConfirm(null); }
@@ -107,6 +124,7 @@ export function CountScreen({ initial, notify, onExit }: { initial: DccCountDeta
 
         {open ? (
           <>
+            <ScanBacklog waiting={waiting} failed={failed} onRetry={f => push({ raw: f.raw, ctx: f.ctx, failedId: f.id })} onRemove={onRemoveFailed} describe={describeDccScan} />
             {last && (
               <div className={`mt-2 rounded-lg p-3 text-sm ${DCC_RESULT_CLS[last.result]}`} role="status" aria-live="polite">
                 <div className="font-extrabold">{DCC_RESULT_LABEL[last.result]}</div>
@@ -116,14 +134,14 @@ export function CountScreen({ initial, notify, onExit }: { initial: DccCountDeta
                 {last.dup_location_id && <div className="text-xs font-bold">Juga ter-scan di {last.dup_location_id}</div>}
               </div>
             )}
-            <form className="mt-3" onSubmit={e => { e.preventDefault(); submit(); }}>
+            <form className="mt-3" onSubmit={e => { e.preventDefault(); submit(input); }}>
               <label htmlFor="dcc-sn" className="mb-1 block text-xs font-bold text-gray-500">Scan serial number</label>
               <input id="dcc-sn" ref={inputRef} value={input} onChange={e => setInput(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false}
                 placeholder="Scan SN berikutnya..." className="min-h-12 w-full rounded-lg border-2 border-gray-300 bg-white px-3 font-mono text-base font-semibold focus:border-blue-600 focus:outline-none" />
             </form>
             <div className="mt-3 grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => setConfirm('void')} className="min-h-12 rounded-lg border border-gray-300 bg-white text-sm font-bold text-gray-800 hover:bg-gray-100">Batal</button>
-              <button type="button" disabled={busy} onClick={() => setConfirm('close')} className="min-h-12 rounded-lg bg-blue-600 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50">Selesai</button>
+              <button type="button" onClick={() => (waiting > 0 ? notify('Tunggu, scan masih dikirim.', 'warning') : setConfirm('void'))} className="min-h-12 rounded-lg border border-gray-300 bg-white text-sm font-bold text-gray-800 hover:bg-gray-100">Batal</button>
+              <button type="button" disabled={busy} onClick={askClose} className="min-h-12 rounded-lg bg-blue-600 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50">Selesai</button>
             </div>
           </>
         ) : (
@@ -156,7 +174,8 @@ export function CountScreen({ initial, notify, onExit }: { initial: DccCountDeta
         body={notScanned > 0 ? <><b>{fmtNum(notScanned)} SN</b> baseline belum ter-scan dan akan dicatat <b>Tidak ditemukan</b>.</> : 'Semua SN baseline sudah ter-scan.'}
         onConfirm={doClose} onClose={() => setConfirm(null)} />
       <ConfirmDialog open={confirm === 'void'} title="Batalkan hitungan ini?" confirmLabel="Ya, batalkan" danger busy={busy}
-        body="Scan di hitungan ini tidak dipakai. Status lokasi kembali seperti sebelum mulai." onConfirm={doVoid} onClose={() => setConfirm(null)}>
+        body="Scan di hitungan ini tidak dipakai. Status lokasi kembali seperti sebelum mulai." onConfirm={doVoid} onClose={() => setConfirm(null)}
+        onScanInField={scan => setVoidReason(dropScan(scan))}>
         <input value={voidReason} onChange={e => setVoidReason(e.target.value)} maxLength={200} placeholder="Alasan (opsional)" aria-label="Alasan batal"
           className="mt-3 min-h-10 w-full rounded-md border border-gray-300 bg-white px-2.5 text-base" />
       </ConfirmDialog>
