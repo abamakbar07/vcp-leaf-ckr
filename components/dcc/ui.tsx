@@ -48,7 +48,6 @@ export function ResultBadge({ result, className = '' }: { result: DccScanResult;
   return <span className={`inline-block rounded px-1.5 py-0.5 text-[11px] font-bold ${DCC_RESULT_CLS[result]} ${className}`}>{DCC_RESULT_LABEL[result]}</span>;
 }
 
-/** Dialog konfirmasi (pengganti window.confirm, supaya jelas di HP & RF) */
 /** Box di-scan saat dialog terbuka: tidak diproses, jadi operator harus tahu */
 export function ScanIgnoredNote() {
   return <p role="alert" className="mt-3 rounded-lg bg-red-600 px-3 py-2 text-sm font-bold text-white">Box yang baru di-scan TIDAK diproses. Tutup pesan ini dulu, lalu scan ulang box itu.</p>;
@@ -64,6 +63,7 @@ interface ConfirmDialogProps {
 /** Buang barcode yang baru ter-scan di akhir isian */
 export const dropScan = (scan: string) => (v: string) => (v.endsWith(scan) ? v.slice(0, -scan.length) : v);
 
+/** Dialog konfirmasi (pengganti window.confirm, supaya jelas di HP & RF) */
 export function ConfirmDialog({ open, ...p }: ConfirmDialogProps) {
   return open ? <ConfirmBox {...p} /> : null;
 }
