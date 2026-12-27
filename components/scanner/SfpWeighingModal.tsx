@@ -186,7 +186,7 @@ export default function SfpWeighingModal({ po, rit, date, checkerName, notify, o
   };
 
   return (
-    <Modal title={`⚖️ Penimbangan Box SFP (PO: ${po})`} onClose={onClose} accent="border-indigo-500" wide>
+    <Modal title={`⚖️ Penimbangan Box SFP (PO: ${po})`} onClose={onClose} wide>
       <p className="text-[11px] text-gray-500 mb-3">Referensi: PO <b>{po}</b> · ETA <b>{rit.slice(0, 5)}</b> · Tgl {date || '-'}</p>
 
       {/* 1. TIMBANG PER BOX */}

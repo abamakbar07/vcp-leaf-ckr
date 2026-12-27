@@ -80,7 +80,7 @@ export default function DocUpload({ whOptions, notify, onClose, onDone }: Props)
   const revisedWithScans = (preview || []).filter(p => p.status === 'REVISI' && p.scanned_boxes > 0).length;
 
   return (
-    <Modal wide title="⬆ Upload Dokumen Inbound" onClose={onClose} accent="border-amber-500">
+    <Modal wide title="⬆ Upload Dokumen Inbound" onClose={onClose}>
       <p className="text-xs text-gray-500 mb-3">
         Satu file boleh berisi banyak dokumen. Baris dikelompokkan per <strong>Container + DN</strong>; kolom wajib: <em>Tanggal, Container No, DN No, Rit, SKU, Qty (BOX)</em>.
         Container + DN yang sudah ada = <strong>revisi</strong> (SKU diganti, scan SN tetap aman).

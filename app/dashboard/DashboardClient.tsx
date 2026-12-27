@@ -137,11 +137,11 @@ export default function DashboardPage() {
       </div>
 
       <SegmentedTabs<Tab> className="mb-4" ariaLabel="Proses" value={tab} onChange={setTab} size="lg" items={[
-        { key: 'overview', label: '📊 Ringkasan', activeClass: 'bg-slate-900 text-white' },
+        { key: 'overview', label: '📊 Ringkasan' },
         { key: 'inbound', label: '📦 Inbound' },
-        { key: 'outbound', label: '🧺 Outbound (Order Prep)', activeClass: 'bg-orange-600 text-white' },
-        { key: 'dock', label: '🚚 Loading Dock', activeClass: 'bg-green-700 text-white' },
-        { key: 'other', label: '🧩 Lainnya', activeClass: 'bg-gray-500 text-white' },
+        { key: 'outbound', label: '🧺 Outbound (Order Prep)' },
+        { key: 'dock', label: '🚚 Loading Dock' },
+        { key: 'other', label: '🧩 Lainnya' },
       ]} />
 
       {tab === 'overview' && <OverviewSection outbound={outbound} ops={opsNow} onOpen={setTab} />}

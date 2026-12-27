@@ -1,12 +1,10 @@
 'use client';
-// Tab bar seragam (segmented) untuk semua halaman: scanner, inbound, inventory, dock, hioki.
+// Tab bar seragam (teks + garis bawah emas) untuk semua halaman: scanner, inbound, inventory, dashboard, dock, hioki.
 import type { ReactNode } from 'react';
 
 export interface TabItem<K extends string> {
   key: K;
   label: ReactNode;
-  /** Kelas warna saat aktif (default biru); mis. tab Loading scanner memakai oranye */
-  activeClass?: string;
 }
 
 export function SegmentedTabs<K extends string>({ items, value, onChange, fullWidth = true, size = 'md', className = '', ariaLabel }: {
@@ -15,6 +13,7 @@ export function SegmentedTabs<K extends string>({ items, value, onChange, fullWi
   onChange: (key: K) => void;
   /** true: tab membagi rata lebar penuh (layar HP/RF); false: selebar isi */
   fullWidth?: boolean;
+  /** lg: huruf besar, untuk 2-3 tab di layar scan */
   size?: 'md' | 'lg';
   className?: string;
   ariaLabel?: string;
@@ -23,7 +22,7 @@ export function SegmentedTabs<K extends string>({ items, value, onChange, fullWi
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={`${fullWidth ? 'flex' : 'inline-flex max-w-full'} overflow-x-auto rounded-lg border border-gray-200 bg-white shadow-sm divide-x divide-gray-200 ${className}`}
+      className={`${fullWidth ? 'flex' : 'inline-flex max-w-full'} overflow-x-auto border-b border-line ${className}`}
     >
       {items.map(item => {
         const active = item.key === value;
@@ -34,9 +33,9 @@ export function SegmentedTabs<K extends string>({ items, value, onChange, fullWi
             role="tab"
             aria-selected={active}
             onClick={() => onChange(item.key)}
-            className={`${fullWidth ? 'flex-1 px-2 text-center leading-tight' : 'whitespace-nowrap px-4'} flex min-w-0 items-center justify-center gap-1.5 py-1 font-bold transition ${
-              size === 'lg' ? 'min-h-12 text-[11px] sm:text-xs' : 'min-h-11 text-xs'
-            } ${active ? (item.activeClass ?? 'bg-blue-600 text-white') : 'bg-white text-gray-600 hover:bg-gray-100'}`}
+            className={`${fullWidth ? 'flex-1 px-1 text-center leading-tight' : 'whitespace-nowrap px-4'} flex min-w-0 items-center justify-center gap-1.5 border-b-4 pt-1 -outline-offset-4 ${
+              size === 'lg' ? 'min-h-12 text-note min-[380px]:text-body' : 'min-h-12 text-xs sm:text-note'
+            } ${active ? 'border-gold font-extrabold text-ink' : 'border-transparent font-semibold text-mute hover:text-ink'}`}
           >
             {item.label}
           </button>

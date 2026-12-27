@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useRef, useState } from 'react';
+import { STATUS_BLOCK, StatusIcon, plainText } from './status';
 
 export type ToastType = 'success' | 'error' | 'warning';
 
@@ -17,11 +18,11 @@ export function useToast() {
   const toast = t ? (
     <div
       onClick={() => setT(null)}
-      className={`fixed left-3 right-3 bottom-4 z-[900] max-w-3xl mx-auto p-4 rounded-xl text-center font-bold text-sm shadow-2xl cursor-pointer ${
-        t.type === 'success' ? 'bg-green-700 text-white' : t.type === 'error' ? 'bg-red-600 text-white' : 'bg-amber-500 text-gray-900'
-      }`}
+      role={t.type === 'error' ? 'alert' : 'status'}
+      className={`fixed inset-x-3 bottom-4 z-[900] mx-auto flex max-w-3xl cursor-pointer items-center gap-3 border-2 border-page p-4 text-body font-bold shadow-2xl ${STATUS_BLOCK[t.type]}`}
     >
-      {t.msg}
+      <StatusIcon tone={t.type} size={28} />
+      <span className="min-w-0 whitespace-pre-line break-words">{plainText(t.msg)}</span>
     </div>
   ) : null;
 

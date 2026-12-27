@@ -95,7 +95,7 @@ export default function DocForm({ initial, addSkus = [], skuWeights, typeMap, wh
   };
 
   return (
-    <Modal wide title={editing ? '✏️ Edit Dokumen Inbound' : '＋ Input Dokumen Inbound'} onClose={onClose} accent="border-blue-600">
+    <Modal wide title={editing ? '✏️ Edit Dokumen Inbound' : '＋ Input Dokumen Inbound'} onClose={onClose}>
       <p className="text-xs text-gray-500 mb-3">Isi sesuai dokumen yang dibawa driver: nomor container, nomor DN / surat jalan, ritase, lalu daftar SKU dan qty dari surat jalan fisik.</p>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-2">

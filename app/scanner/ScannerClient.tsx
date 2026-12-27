@@ -612,7 +612,7 @@ _Reported via VCP-OP RF Scanner App_`;
         items={[
           { key: 'picking', label: <><Package size={15} aria-hidden className="shrink-0" /> 1. PICKING</> },
           { key: 'monitoring', label: <><ClipboardCheck size={15} aria-hidden className="shrink-0" /> 2. MONITORING</> },
-          { key: 'loading', label: <><Truck size={15} aria-hidden className="shrink-0" /> 3. LOADING</>, activeClass: 'bg-orange-500 text-white' },
+          { key: 'loading', label: <><Truck size={15} aria-hidden className="shrink-0" /> 3. LOADING</> },
         ]} />
 
       {/* --- TAB: PICKING (summary per tanggal order, dibiarkan mounted supaya state tidak hilang) --- */}

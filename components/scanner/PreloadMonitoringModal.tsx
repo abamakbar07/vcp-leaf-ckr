@@ -93,7 +93,7 @@ export default function PreloadMonitoringModal({ po, rit, whId, totalBox, existi
   const inputCls = 'w-full min-h-12 border-2 border-gray-300 rounded-lg px-3 font-semibold';
 
   return (
-    <Modal title={`🧺 Monitoring Sebelum Loading (PO: ${po})`} onClose={onClose} accent="border-orange-500">
+    <Modal title={`🧺 Monitoring Sebelum Loading (PO: ${po})`} onClose={onClose}>
       <p className="text-[11px] text-gray-500 mb-3">
         ETA {rit} · Bisa diisi bertahap. Foto tersimpan: <strong>{saved.photos}/3</strong>
         {existing?.inspected_by ? <> · oleh {existing.inspected_by}</> : null}

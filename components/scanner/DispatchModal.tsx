@@ -202,7 +202,7 @@ export default function DispatchModal({ whId, loadDate, loadRit, allLoaded, admi
   };
 
   return (
-    <Modal title="🚚 Foto Serrico & Dispatch" onClose={onClose} accent="border-orange-500">
+    <Modal title="🚚 Foto Serrico & Dispatch" onClose={onClose}>
       {loadingExisting ? (
         <p className="text-center text-gray-500 py-6">⏳ Mengecek data dispatch...</p>
       ) : (

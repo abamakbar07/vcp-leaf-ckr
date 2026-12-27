@@ -233,7 +233,7 @@ function ResetPinModal({ user, onClose, onDone, notify }: {
   }
 
   return (
-    <Modal title="Reset PIN" accent="border-amber-500" onClose={busy ? undefined : onClose}>
+    <Modal title="Reset PIN" onClose={busy ? undefined : onClose}>
       <p className="text-sm text-gray-700">
         Generate a new temporary PIN for <b>{user.full_name}</b> (<span className="font-mono">{user.user_id}</span>)?
         Their current PIN stops working, they are signed out of all devices, and they must set a new PIN at next login.
@@ -276,7 +276,7 @@ function DeleteUserModal({ user, onClose, onDeleted, notify }: {
   }
 
   return (
-    <Modal title="Delete user" accent="border-red-600" onClose={busy ? undefined : onClose}>
+    <Modal title="Delete user" onClose={busy ? undefined : onClose}>
       <form onSubmit={submit} className="space-y-3">
         <p className="text-sm text-gray-700">
           Permanently delete <b>{user.full_name}</b> (<span className="font-mono">{user.user_id}</span>, {user.role})?

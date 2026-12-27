@@ -104,9 +104,9 @@ export default function DockSection({ vehicles, plans, error }: { vehicles: Dock
     <>
       {error && <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">❌ Data loading dock gagal dimuat: {error}</div>}
       <SegmentedTabs<Dir> className="mb-4" fullWidth={false} ariaLabel="Arah kendaraan" value={dir} onChange={setDir} items={[
-        { key: 'LOADING', label: `🚚 Muat (${all.loading})`, activeClass: 'bg-orange-600 text-white' },
+        { key: 'LOADING', label: `🚚 Muat (${all.loading})` },
         { key: 'UNLOADING', label: `📦 Bongkar (${all.unloading})` },
-        { key: 'ALL', label: `Semua (${all.total})`, activeClass: 'bg-slate-900 text-white' },
+        { key: 'ALL', label: `Semua (${all.total})` },
       ]} />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
