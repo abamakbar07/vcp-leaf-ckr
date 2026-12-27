@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { PageContainer } from '@/components/ui/Page';
+import ScanBacklog, { useFailedScans, useUnsentWarning, type FailedScan } from '@/components/scan/ScanBacklog';
 import { SegmentedTabs } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/Toast';
 import { canAccessModule, type AuthenticatedUser } from '@/lib/auth/rbac';
@@ -12,7 +13,7 @@ import DocList from '@/components/inbound/DocList';
 import DocForm from '@/components/inbound/DocForm';
 import DocUpload from '@/components/inbound/DocUpload';
 import DocHeader from '@/components/inbound/DocHeader';
-import RecordTab from '@/components/inbound/RecordTab';
+import RecordTab, { type InboundScanCtx } from '@/components/inbound/RecordTab';
 import ReceiveTab from '@/components/inbound/ReceiveTab';
 import { BTN_GHOST, inboundApi } from '@/components/inbound/shared';
 
@@ -55,6 +56,22 @@ function InboundApp() {
   // Modal
   const [form, setForm] = useState<{ initial: Detail | null; addSkus?: string[] } | null>(null);
   const [showUpload, setShowUpload] = useState(false);
+
+  // Scan yang masih dikirim / gagal tersimpan (semua dokumen di perangkat ini), tetap tampil di tab dan halaman mana pun
+  const [waiting, setWaiting] = useState(0);
+  const onWaiting = useCallback((d: 1 | -1) => setWaiting(n => n + d), []);
+  const { failed, add: addFailed, remove: removeFailed } = useFailedScans<InboundScanCtx>('inbound_failed_scans_v1');
+  const [retry, setRetry] = useState<FailedScan<InboundScanCtx> | null>(null);
+  const onRetryTaken = useCallback(() => setRetry(null), []);
+  useUnsentWarning(waiting);
+  // Scan normal selesai dalam sekejap: jumlah antrean baru ditampilkan kalau lambat, supaya layar tidak melompat
+  const [slow, setSlow] = useState(false);
+  const sending = waiting > 0;
+  useEffect(() => {
+    if (!sending) return;
+    const t = setTimeout(() => setSlow(true), 1000);
+    return () => { clearTimeout(t); setSlow(false); };
+  }, [sending]);
 
   useEffect(() => {
     fetch('/api/auth/session', { cache: 'no-store' })
@@ -104,6 +121,11 @@ function InboundApp() {
   const backToList = () => { router.push('/inbound'); loadList(q, status); };
   const setView = (v: View) => { if (docId) router.replace(`/inbound?doc=${docId}&view=${v}`, { scroll: false }); };
 
+  const retryFailed = (f: FailedScan<InboundScanCtx>) => {
+    setRetry(f);
+    if (docId !== f.ctx.asnId || view !== 'scan') openDoc(f.ctx.asnId, 'scan');
+  };
+
   const onSaved = (id: number) => {
     const wasEdit = !!form?.initial;
     setForm(null);
@@ -145,6 +167,7 @@ function InboundApp() {
       {toast}
 
       <div>
+        <ScanBacklog waiting={slow ? waiting : 0} failed={failed} onRetry={retryFailed} onRemove={removeFailed} describe={c => c.label} />
         {!docId ? (
           <DocList docs={docs} loading={listLoading} q={q} status={status} isAdmin={isAdmin}
             onQ={setQ} onStatus={setStatus} onOpen={id => openDoc(id)} onRefresh={() => loadList(q, status)}
@@ -162,7 +185,9 @@ function InboundApp() {
 
             {view === 'scan' && (
               <RecordTab asn={doc} reloadKey={reloadKey} skuMap={skuMap} typeMap={typeMap} notify={notify}
-                onAddSkus={skus => setForm({ initial: detail, addSkus: skus })} onReopen={toggleStatus} />
+                onAddSkus={skus => setForm({ initial: detail, addSkus: skus })} onReopen={toggleStatus}
+                paused={!!form || showUpload} waiting={waiting} onWaiting={onWaiting}
+                failed={failed} addFailed={addFailed} removeFailed={removeFailed} retry={retry} onRetryTaken={onRetryTaken} />
             )}
             {view === 'receive' && <ReceiveTab asn={doc} checker={checker} notify={notify} />}
             {view === 'sku' && (

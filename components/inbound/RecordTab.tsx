@@ -1,17 +1,21 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '@/lib/apiClient';
+import { api, apiScan } from '@/lib/apiClient';
 import { writeWorkbook } from '@/lib/excel';
 import { parseHMSBarcode, playAudio, triggerHaptic } from '@/lib/utils';
 import type { ParsedBarcode } from '@/lib/utils';
 import { buildLotRows, docLabel, r2, type AsnItem, type AsnSummary, type InboundLog } from '@/lib/inbound';
+import { useStrayScan } from '@/components/scan/scanKeys';
+import type { FailedScan } from '@/components/scan/ScanBacklog';
 import BypassModal from '@/components/scanner/BypassModal';
 import InboundLogsModal from './InboundLogsModal';
 import { LOT_BADGE, ProgressBar } from './shared';
 import type { ToastType } from '@/components/ui/Toast';
 
 type ValidBarcode = Extract<ParsedBarcode, { isValid: true }>;
+/** Dokumen tujuan scan, dicatat saat box di-scan */
+export interface InboundScanCtx { asnId: number; label: string }
 
 interface Props {
   asn: AsnSummary;
@@ -23,14 +27,26 @@ interface Props {
   /** buka form edit dengan SKU tambahan (LOT di luar SJ) */
   onAddSkus: (skus: string[]) => void;
   onReopen: () => void;
+  /** form / dialog lain sedang terbuka di atas tab ini */
+  paused: boolean;
+  /** Antrean dan daftar gagal dipegang InboundClient, supaya tetap tercatat setelah pindah tab / dokumen */
+  waiting: number;
+  onWaiting: (delta: 1 | -1) => void;
+  failed: FailedScan<InboundScanCtx>[];
+  addFailed: (f: Omit<FailedScan<InboundScanCtx>, 'id' | 'at'>) => void;
+  removeFailed: (id: string) => void;
+  /** scan gagal yang diminta kirim ulang */
+  retry: FailedScan<InboundScanCtx> | null;
+  onRetryTaken: () => void;
 }
 
-export default function RecordTab({ asn, reloadKey, skuMap, typeMap, notify, onAddSkus, onReopen }: Props) {
+export default function RecordTab({ asn, reloadKey, skuMap, typeMap, notify, onAddSkus, onReopen, paused, waiting, onWaiting, failed, addFailed, removeFailed, retry, onRetryTaken }: Props) {
   const asnId = asn.asn_id;
   const closed = asn.status === 'CLOSED';
   const [items, setItems] = useState<AsnItem[]>([]);
   const [logs, setLogs] = useState<InboundLog[]>([]);
   const [loading, setLoading] = useState(false);
+  const [ready, setReady] = useState(false); // item + scan dokumen sudah dimuat
   const [pending, setPending] = useState<{ parsed: ValidBarcode; reasons: string[] } | null>(null);
   const [showLogs, setShowLogs] = useState(false);
   const [keyboardOn, setKeyboardOn] = useState(false);
@@ -42,6 +58,14 @@ export default function RecordTab({ asn, reloadKey, skuMap, typeMap, notify, onA
   const logsRef = useRef<InboundLog[]>([]);
   const queueRef = useRef<Promise<void>>(Promise.resolve());
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadSeq = useRef(0);
+  const mountedRef = useRef(true);
+  /** menjawab konfirmasi yang sedang terbuka; antrean menunggu jawaban ini */
+  const answerRef = useRef<((a: 'save' | 'cancel' | 'left') => void) | null>(null);
+  const failedRef = useRef(failed);
+  useEffect(() => { failedRef.current = failed; }, [failed]);
+  // Tab ditutup saat konfirmasi terbuka: box itu masuk daftar "BELUM tersimpan"
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; answerRef.current?.('left'); }; }, []);
 
   const applyItems = (v: AsnItem[]) => { itemsRef.current = v; setItems(v); };
   const applyLogs = (v: InboundLog[]) => { logsRef.current = v; setLogs(v); };
@@ -57,20 +81,32 @@ export default function RecordTab({ asn, reloadKey, skuMap, typeMap, notify, onA
   }, [notify]);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
+    const before = new Set(logsRef.current.map(l => l.id));
     setLoading(true);
     try {
       const [{ items: it }, { logs: lg }] = await Promise.all([
-        api<{ items: AsnItem[] }>(`/api/inbound/docs/${asnId}`),
-        api<{ logs: InboundLog[] }>(`/api/inbound/docs/${asnId}/scans`),
+        api<{ items: AsnItem[] }>(`/api/inbound/docs/${asnId}`, { timeoutMs: 20000 }),
+        api<{ logs: InboundLog[] }>(`/api/inbound/docs/${asnId}/scans`, { timeoutMs: 20000 }),
       ]);
-      applyItems(it); applyLogs(lg);
-    } catch (err: any) { notify(`❌ Gagal memuat dokumen: ${err.message}`, 'error'); }
-    finally { setLoading(false); }
+      if (seq !== loadSeq.current) return;
+      // Scan yang tersimpan / dihapus selama memuat tidak ada di jawaban ini: jangan sampai tertimpa
+      const now = new Set(logsRef.current.map(l => l.id));
+      const got = new Set(lg.map(l => l.id));
+      applyItems(it);
+      applyLogs([...lg.filter(l => !before.has(l.id) || now.has(l.id)), ...logsRef.current.filter(l => !before.has(l.id) && !got.has(l.id))]);
+      setReady(true);
+    } catch (err: any) { if (seq === loadSeq.current) notify(`❌ Gagal memuat dokumen: ${err.message}`, 'error'); }
+    finally { if (seq === loadSeq.current) setLoading(false); }
     // reloadKey: muat ulang setelah dokumen diedit
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asnId, notify, reloadKey]);
 
   useEffect(() => { load(); setTimeout(() => inputRef.current?.focus(), 0); }, [load]);
+
+  // Dibuka saat scan dari kunjungan sebelumnya masih dikirim: muat ulang setelah semuanya selesai
+  const drainRef = useRef(waiting > 0);
+  useEffect(() => { if (waiting === 0 && drainRef.current) { drainRef.current = false; load(); } }, [waiting, load]);
 
   const lotRows = useMemo(() => {
     const rows = buildLotRows(items, logs, std);
@@ -87,45 +123,64 @@ export default function RecordTab({ asn, reloadKey, skuMap, typeMap, notify, onA
   const noStd = Array.from(new Set(logs.map(l => l.lot_code))).filter(l => !skuMap.has(l));
   const outside = lotRows.filter(r => !r.inAsn).map(r => r.sku);
 
+  // --- scan yang belum tersimpan ---
+  const failScan = useCallback((raw: string, sn: string, reason: string) => {
+    addFailed({ raw, label: sn, reason, ctx: { asnId, label: docLabel(asn) } });
+    fb(`❌ Box ${sn} BELUM tersimpan: ${reason}`, 'error');
+  }, [addFailed, asn, asnId, fb]);
+  const listed = useCallback((sn: string) => failedRef.current.filter(f => f.ctx.asnId === asnId && f.label === sn), [asnId]);
+
   // --- simpan scan ---
-  const save = useCallback(async (parsed: ValidBarcode, reasons: string[]) => {
+  const save = useCallback(async (raw: string, parsed: ValidBarcode, reasons: string[]) => {
+    const sn = parsed.serialNumber;
+    const old = listed(sn);
     // scanned_by = user yang login (server); SN dobel di dokumen ini / dokumen CLOSED ditolak server
-    let data: InboundLog;
+    let log: InboundLog;
     try {
-      ({ log: data } = await api<{ log: InboundLog }>(`/api/inbound/docs/${asnId}/scans`, {
+      ({ data: { log } } = await apiScan<{ log: InboundLog }>(`/api/inbound/docs/${asnId}/scans`, {
         method: 'POST',
         json: {
           reasons,
           scan: {
-            serial_number: parsed.serialNumber, lot_code: parsed.lotCode, pmi_run_no: parsed.pmiRunNo, case_number: parsed.caseNo,
+            serial_number: sn, lot_code: parsed.lotCode, pmi_run_no: parsed.pmiRunNo, case_number: parsed.caseNo,
             gross_weight_kg: parsed.grossWeight, net_weight_kg: parsed.netWeight, moisture: parsed.moisture, grade_code: parsed.gradeCode,
           },
         },
       }));
     } catch (err: any) {
-      return fb(/DUPLICATE/.test(err.message) ? `❌ ${err.message}` : `❌ DB Save Error: ${err.message}`, 'error');
+      if (!/DUPLICATE/.test(err.message)) return failScan(raw, sn, err.message);
+      // Box sudah ada di database tapi belum di daftar ini (jawaban percobaan sebelumnya hilang, atau di-scan di HP lain)
+      old.forEach(f => removeFailed(f.id));
+      if (err.retried || old.length) fb(`✅ [${parsed.lotCode}] SN sudah tersimpan`, 'success');
+      else fb(`❌ ${err.message}`, 'error');
+      return load();
     }
-    applyLogs([...logsRef.current, data]);
+    old.forEach(f => removeFailed(f.id));
+    if (!logsRef.current.some(l => l.id === log.id)) applyLogs([...logsRef.current, log]);
     const exp = itemsRef.current.find(i => i.sku === parsed.lotCode);
     const nowCt = r2(logsRef.current.filter(l => l.lot_code === parsed.lotCode).reduce((s, l) => s + Number(l.net_weight_kg) / std(l.lot_code), 0));
     fb(`${reasons.length ? '⚠️' : '✅'} [${parsed.lotCode}] SN OK${exp ? ` (${nowCt}/${exp.expected_qty})` : ' (di luar SJ)'}`, reasons.length ? 'warning' : 'success');
-  }, [asnId, fb, std]);
+  }, [asnId, failScan, fb, listed, load, removeFailed, std]);
 
   // --- validasi scan ---
   const processScan = useCallback(async (raw: string) => {
     const parsed = parseHMSBarcode(raw);
     if (!parsed.isValid) return fb(`❌ ${parsed.message}`, 'error');
+    const sn = parsed.serialNumber;
 
-    if (logsRef.current.some(l => l.serial_number === parsed.serialNumber)) {
-      return fb('❌ DUPLICATE SN! Barcode SUDAH tercatat di dokumen ini.', 'error');
+    if (logsRef.current.some(l => l.serial_number === sn)) {
+      const old = listed(sn);
+      if (!old.length) return fb('❌ DUPLICATE SN! Barcode SUDAH tercatat di dokumen ini.', 'error');
+      old.forEach(f => removeFailed(f.id));
+      return fb(`✅ [${parsed.lotCode}] SN sudah tersimpan`, 'success');
     }
 
     const reasons: string[] = [];
     try {
-      const { other } = await api<{ other: { asn_id: number; header: any } | null }>(
-        `/api/inbound/serial?${new URLSearchParams({ sn: parsed.serialNumber, exclude: String(asnId) })}`);
+      const { data: { other } } = await apiScan<{ other: { asn_id: number; header: any } | null }>(
+        `/api/inbound/serial?${new URLSearchParams({ sn, exclude: String(asnId) })}`);
       if (other) reasons.push(`SN sudah tercatat di dokumen ${other.header ? docLabel(other.header) : other.asn_id}`);
-    } catch (err: any) { return fb(`❌ DB Error: ${err.message}`, 'error'); }
+    } catch (err: any) { return failScan(raw, sn, err.message); }
 
     const item = itemsRef.current.find(i => i.sku === parsed.lotCode);
     if (!item) reasons.push(`LOT ${parsed.lotCode} tidak ada di surat jalan`);
@@ -135,31 +190,56 @@ export default function RecordTab({ asn, reloadKey, skuMap, typeMap, notify, onA
       if (projected > Number(item.expected_qty) + 0.05) reasons.push(`OVER SJ: LOT ${parsed.lotCode} ${r2(projected)} dari ${item.expected_qty} BOX`);
     }
 
-    if (reasons.length > 0) { // ada selisih: tanya operator, scan baru disimpan kalau di-bypass
-      setPending({ parsed, reasons });
-      return fb('⚠️ Ada ketidaksesuaian dengan surat jalan', 'warning');
+    if (reasons.length > 0) { // ada selisih: tanya operator, scan baru disimpan kalau di-bypass. Scan berikutnya di antrean menunggu.
+      const needConfirm = `Perlu konfirmasi: ${reasons.join('; ')}`;
+      if (!mountedRef.current) return failScan(raw, sn, needConfirm);
+      const answer = await new Promise<'save' | 'cancel' | 'left'>(resolve => {
+        answerRef.current = resolve;
+        setPending({ parsed, reasons });
+        fb('⚠️ Ada ketidaksesuaian dengan surat jalan', 'warning');
+      });
+      answerRef.current = null;
+      setPending(null);
+      if (answer === 'left') return failScan(raw, sn, needConfirm);
+      if (answer === 'cancel') { // ditolak operator: jangan tersisa di daftar gagal
+        listed(sn).forEach(f => removeFailed(f.id));
+        return notify(`Box ${sn} dibatalkan, tidak disimpan.`, 'warning');
+      }
     }
-    await save(parsed, []);
-  }, [asnId, fb, save, std]);
+    await save(raw, parsed, reasons);
+  }, [asnId, failScan, fb, listed, notify, removeFailed, save, std]);
+
+  const scanIgnored = useCallback(() => fb('❌ Scan TIDAK diproses. Selesaikan konfirmasi dulu, lalu scan ulang box ini.', 'error'), [fb]);
+
+  const submitScan = useCallback((raw: string) => {
+    if (!raw) return;
+    if (pending) return scanIgnored();
+    if (showLogs) return fb('❌ Scan TIDAK diproses. Tutup log dulu, lalu scan ulang box ini.', 'error');
+    if (closed) return fb('🔒 Dokumen sudah ditutup. Buka lagi untuk scan.', 'warning');
+    if (!ready) return fb('❌ Scan TIDAK diproses. Dokumen belum selesai dimuat, scan ulang box ini.', 'error');
+    onWaiting(1);
+    queueRef.current = queueRef.current.then(() => processScan(raw))
+      .catch((err: any) => failScan(raw, raw, err?.message || String(err)))
+      .finally(() => onWaiting(-1));
+  }, [closed, failScan, fb, onWaiting, pending, processScan, ready, scanIgnored, showLogs]);
 
   const handleScan = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
     const raw = e.currentTarget.value.trim();
     e.currentTarget.value = '';
-    if (!raw || pending) return;
-    if (closed) return fb('🔒 Dokumen sudah ditutup. Buka lagi untuk scan.', 'warning');
-    queueRef.current = queueRef.current.then(() => processScan(raw)).catch(() => {});
+    submitScan(raw);
   };
+  useStrayScan(!pending && !paused, submitScan);
 
-  const confirmPending = useCallback(async () => {
-    if (!pending) return;
-    const { parsed, reasons } = pending;
-    setPending(null);
-    await save(parsed, reasons);
-    inputRef.current?.focus();
-  }, [pending, save]);
-  const cancelPending = useCallback(() => { setPending(null); inputRef.current?.focus(); }, []);
+  useEffect(() => {
+    if (!retry || retry.ctx.asnId !== asnId || !(ready || closed)) return;
+    onRetryTaken();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- sekali per permintaan kirim ulang
+    submitScan(retry.raw);
+  }, [retry, asnId, ready, closed, onRetryTaken, submitScan]);
+
+  const answerPending = (a: 'save' | 'cancel') => { answerRef.current?.(a); inputRef.current?.focus(); };
 
   const deleteLog = async (l: InboundLog) => {
     const msg = l.wms_received_at ? 'SN ini SUDAH ditandai receive di WMS. Tetap hapus?' : 'Yakin hapus scan SN ini?';
@@ -231,7 +311,7 @@ export default function RecordTab({ asn, reloadKey, skuMap, typeMap, notify, onA
             className={`min-h-8 px-2.5 text-xs font-semibold rounded-md border ${keyboardOn ? 'bg-amber-500 border-amber-500 text-gray-900' : 'border-neutral-500 text-neutral-200'}`}>⌨ Keyboard</button>
         </div>
         <input ref={inputRef} type="text" onKeyDown={handleScan} inputMode={keyboardOn ? 'text' : 'none'} autoFocus autoComplete="off" autoCapitalize="off" spellCheck={false}
-          placeholder="Siap scan..." className="w-full min-h-14 bg-white border-2 border-amber-500 rounded-lg text-center font-mono font-bold text-xl tracking-wider text-gray-900 focus:outline-none focus:ring-4 focus:ring-amber-300" />
+          placeholder={ready ? 'Siap scan...' : loading ? 'Memuat dokumen...' : 'Gagal memuat, ketuk 🔄'} className="w-full min-h-14 bg-white border-2 border-amber-500 rounded-lg text-center font-mono font-bold text-xl tracking-wider text-gray-900 focus:outline-none focus:ring-4 focus:ring-amber-300" />
       </div>
 
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
@@ -267,8 +347,8 @@ export default function RecordTab({ asn, reloadKey, skuMap, typeMap, notify, onA
       </div>
 
       {pending && (
-        <BypassModal title="⚠️ TIDAK SESUAI SURAT JALAN" confirmLabel="SIMPAN (ENTER)" onConfirm={confirmPending} onCancel={cancelPending}
-          onScanIgnored={() => notify('❌ Scan TIDAK diproses. Selesaikan konfirmasi dulu, lalu scan ulang box ini.', 'error')}
+        <BypassModal title="⚠️ TIDAK SESUAI SURAT JALAN" confirmLabel="SIMPAN" onConfirm={() => answerPending('save')} onCancel={() => answerPending('cancel')}
+          onScanIgnored={scanIgnored}
           message={`SN ${pending.parsed.serialNumber}\n${pending.reasons.map(r => `• ${r}`).join('\n')}\n\nTetap catat sebagai exception?`} />
       )}
       {showLogs && <InboundLogsModal logs={logs} onDelete={deleteLog} onClose={() => { setShowLogs(false); inputRef.current?.focus(); }} />}
