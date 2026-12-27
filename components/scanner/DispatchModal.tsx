@@ -193,7 +193,7 @@ export default function DispatchModal({ whId, loadDate, loadRit, allLoaded, admi
           <img src={existing[k]} alt={LABEL[k]} className="w-full h-20 object-cover mb-1 border border-line" />
         )}
         <input type="file" accept="image/*" capture="environment" onChange={setFile(k)} disabled={locked}
-          className="w-full text-note p-1.5 border-2 border-dashed border-line disabled:opacity-40" />
+          className="min-h-tap w-full text-note p-1.5 border-2 border-dashed border-line disabled:opacity-40" />
         {existing[k] && <p className="text-note text-mute mt-0.5">Pilih foto lagi untuk mengganti.</p>}
         {locked && <p className="text-note text-warn-ink mt-0.5">Aktif setelah semua box masuk truk.</p>}
         {bypassed && <p className="text-note text-warn-ink font-semibold mt-0.5">Bypass Admin (scan loading belum lengkap).</p>}

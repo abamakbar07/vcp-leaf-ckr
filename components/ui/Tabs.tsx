@@ -11,7 +11,7 @@ export function SegmentedTabs<K extends string>({ items, value, onChange, fullWi
   items: TabItem<K>[];
   value: K;
   onChange: (key: K) => void;
-  /** true: tab membagi rata lebar penuh (layar HP/RF); false: selebar isi */
+  /** true: tab membagi rata lebar penuh (layar HP/RF), lebih dari 3 tab digeser menyamping; false: selebar isi */
   fullWidth?: boolean;
   /** lg: huruf besar, untuk 2-3 tab di layar scan */
   size?: 'md' | 'lg';
@@ -33,7 +33,7 @@ export function SegmentedTabs<K extends string>({ items, value, onChange, fullWi
             role="tab"
             aria-selected={active}
             onClick={() => onChange(item.key)}
-            className={`${fullWidth ? 'flex-1 flex-wrap px-1 text-center leading-tight' : 'whitespace-nowrap px-4'} flex min-w-min items-center justify-center gap-1.5 border-b-4 pt-1 -outline-offset-4 ${
+            className={`${!fullWidth ? 'whitespace-nowrap px-4' : items.length > 3 ? 'min-w-max flex-1 whitespace-nowrap px-3' : 'min-w-min flex-1 flex-wrap px-1 text-center leading-tight'} flex items-center justify-center gap-1.5 border-b-4 pt-1 -outline-offset-4 ${
               size === 'lg' ? 'min-h-12 text-note min-[380px]:text-body' : 'min-h-12 text-xs sm:text-note'
             } ${active ? 'border-gold font-extrabold text-ink' : 'border-transparent font-semibold text-mute hover:text-ink'}`}
           >

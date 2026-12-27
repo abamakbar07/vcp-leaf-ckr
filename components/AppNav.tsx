@@ -53,7 +53,7 @@ function Brand({ asLink, subtitle }: { asLink: boolean; subtitle: string }) {
     </>
   );
   return asLink
-    ? <Link href="/" className="flex min-w-0 items-center gap-2.5" aria-label="ASSA VCP home">{inner}</Link>
+    ? <Link href="/" className="flex min-h-tap min-w-0 items-center gap-2.5" aria-label="ASSA VCP home">{inner}</Link>
     : <div className="flex min-w-0 items-center gap-2.5">{inner}</div>;
 }
 
