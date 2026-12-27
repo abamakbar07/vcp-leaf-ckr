@@ -77,7 +77,7 @@ export default function OutboundSection({ data, date, wh, whs, skuMap, notify }:
           pct={pctOf(p?.fulfilled ?? 0, p?.target ?? 0)} color="#3182ce" note={p && p.fumExpired > 0 ? `${p.fumExpired} box fumigasi > ${data?.ib.limit} hr` : p && p.extra > 0.05 ? `+${p.extra} CT lebih/di luar order` : undefined} />
         <StatCard title="2. Grouping" sub="RIT selesai (semua PO)" value={`${sum.ritGrouping}`} total={`${sum.rit} RIT`} pct={pctOf(sum.ritGrouping, sum.rit)} color="#0e7490" />
         <StatCard title="3. QC" sub="RIT selesai (semua PO)" value={`${sum.ritQc}`} total={`${sum.rit} RIT`} pct={pctOf(sum.ritQc, sum.rit)} color="#6366f1" />
-        <StatCard title="4. Monitoring Scan" sub={`${+sum.scanned.toFixed(1)} / ${+sum.target.toFixed(1)} CT`} value={`${sum.ritScanned}`} total={`${sum.rit} RIT`} pct={pctOf(sum.ritScanned, sum.rit)} color="#1b1b1d" />
+        <StatCard title="4. Monitoring Scan" sub={`${+sum.scanned.toFixed(1)} / ${+sum.target.toFixed(1)} CT`} value={`${sum.ritScanned}`} total={`${sum.rit} RIT`} pct={pctOf(sum.ritScanned, sum.rit)} color="var(--ink)" />
         <StatCard title="5. Loaded" sub={`${+sum.loaded.toFixed(1)} / ${+sum.target.toFixed(1)} CT`} value={`${sum.ritLoaded}`} total={`${sum.rit} RIT`} pct={pctOf(sum.ritLoaded, sum.rit)} color="#dd6b20" />
         <StatCard title="6. Foto Dispatch" sub="RIT lengkap 4/4" value={`${sum.ritPhotoFull}`} total={`${sum.rit} RIT`} pct={pctOf(sum.ritPhotoFull, sum.rit)} color="#2f855a"
           note={sum.rit > 0 && sum.ritLoaded > sum.ritPhotoFull ? `${sum.ritLoaded - sum.ritPhotoFull} RIT loaded, foto belum lengkap` : undefined} />

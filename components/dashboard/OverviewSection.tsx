@@ -69,7 +69,7 @@ export default function OverviewSection({ outbound, ops, onOpen }: { outbound: D
           sub={`Target ${+out.target.toFixed(1)} CT · ${out.ritLoaded}/${out.rit} RIT sudah loaded`}>
           <Bar label="Picking" value={pick?.fulfilled ?? 0} total={pick?.target ?? 0} unit="CT" color="#3182ce" />
           <Bar label="RIT grouping + QC selesai" value={Math.min(out.ritGrouping, out.ritQc)} total={out.rit} unit="RIT" color="#6366f1" />
-          <Bar label="RIT monitoring scan lengkap" value={out.ritScanned} total={out.rit} unit="RIT" color="#1b1b1d" />
+          <Bar label="RIT monitoring scan lengkap" value={out.ritScanned} total={out.rit} unit="RIT" color="var(--ink)" />
           <Bar label="RIT loaded" value={out.ritLoaded} total={out.rit} unit="RIT" color="#dd6b20" />
         </ProcessCard>
 

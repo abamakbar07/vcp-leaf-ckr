@@ -63,7 +63,7 @@ export default function InboundSection({ docs, error }: { docs: InboundDocRow[];
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
         <StatCard title="Dokumen (Container + DN)" sub={`${s.open} OPEN · ${s.closed} CLOSED${s.carryOver ? ` · ${s.carryOver} dari hari sebelumnya` : ''}`} value={`${s.docs}`} color="#3182ce" />
         <StatCard title="Scan Lengkap" sub="dokumen scan ≥ qty dokumen" value={`${s.complete}`} total={`${s.docs} dok`} pct={pctOf(s.complete, s.docs)} color="#0e7490" />
-        <StatCard title="Qty Diterima" sub={`${s.scannedBoxes} box ter-scan`} value={`${n1(s.scannedCt)}`} total={`${n1(s.expected)} CT`} pct={pctOf(s.scannedCt, s.expected)} color="#1b1b1d"
+        <StatCard title="Qty Diterima" sub={`${s.scannedBoxes} box ter-scan`} value={`${n1(s.scannedCt)}`} total={`${n1(s.expected)} CT`} pct={pctOf(s.scannedCt, s.expected)} color="var(--ink)"
           note={s.exceptionBoxes > 0 ? `${s.exceptionBoxes} box exception` : undefined} />
         <StatCard title="Received di WMS" sub="box ter-scan yang sudah di-receive" value={`${s.receivedBoxes}`} total={`${wmsBase} box`} pct={pctOf(s.receivedBoxes, wmsBase)} color="#2f855a" />
       </div>
