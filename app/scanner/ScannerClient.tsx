@@ -37,6 +37,8 @@ const SCANNER_ORDER_WINDOW_DAYS = 45;
 const LOAD_TIMEOUT_MS = 15000;
 /** Alasan box ditolak tetap terlihat minimal selama ini, walau scan berikutnya sudah berhasil */
 const ERROR_HOLD_MS = 2500;
+/** Hasil lama disingkirkan kalau jawaban scan baru belum datang selama ini */
+const STALE_RESULT_MS = 600;
 /** Jeda antar popup konfirmasi, supaya ketukan ganda tidak ikut menyetujui popup berikutnya */
 const ASK_GAP_MS = 300;
 const whOf = (o: Order) => o.wh_id || 'WH01';
@@ -58,16 +60,24 @@ export default function ScannerApp() {
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seqRef = useRef(0);
   const recentErrors = useRef<{ note: ScanNote; at: number }[]>([]);
+  const staleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const ackRef = useRef(0); // terakhir kali operator mengetuk layar / men-scan
   useEffect(() => {
     const ack = (e: Event) => {
       const tap = e.type === 'pointerdown';
-      if (tap || (e as KeyboardEvent).key === 'Enter') ackRef.current = Date.now();
+      const enter = (e as KeyboardEvent).key === 'Enter';
+      if (tap || enter) ackRef.current = Date.now();
+      if (enter) {
+        // Jawaban box baru belum datang: hasil box sebelumnya jangan sampai terbaca sebagai hasil box ini
+        const seq = seqRef.current, held = recentErrors.current.reduce((ms, r) => Math.max(ms, r.at + ERROR_HOLD_MS - Date.now()), 0);
+        clearTimeout(staleTimer.current);
+        staleTimer.current = setTimeout(() => setResult(r => (seqRef.current === seq ? null : r)), Math.max(STALE_RESULT_MS, held));
+      }
       if (tap) setFeedback(f => (f && !f.silent ? null : f)); // pesan lama tidak ikut menutupi dialog yang baru dibuka
     };
     window.addEventListener('pointerdown', ack, true);
     window.addEventListener('keydown', ack, true);
-    return () => { window.removeEventListener('pointerdown', ack, true); window.removeEventListener('keydown', ack, true); };
+    return () => { clearTimeout(staleTimer.current); window.removeEventListener('pointerdown', ack, true); window.removeEventListener('keydown', ack, true); };
   }, []);
   const clearResult = useCallback(() => { recentErrors.current = []; setResult(null); }, []);
 
