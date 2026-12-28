@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { createColumnHelper } from '@tanstack/react-table';
 import DataTable, { hasActiveFilter, useDataTable } from '@/components/ui/DataTable';
 import { whOf } from '@/lib/db';
-import { deleteOrderGroups, fetchItemStats } from '@/lib/orders';
+import { countOrderGroups, deleteOrderGroups, fetchItemStats } from '@/lib/orders';
 import type { ToastType } from '@/components/ui/Toast';
 import OrderEditModal from './OrderEditModal';
 
@@ -99,19 +99,27 @@ export default function MasterOrdersSection({ orders, skuMap, sinceDays, onSince
 
   const bulkDelete = async () => {
     if (filtered.length === 0) return notify('⚠️ Tidak ada data untuk dihapus dengan filter ini.', 'warning');
-    const isAll = !hasActiveFilter(table);
-    if (isAll) {
-      const typed = prompt('PERINGATAN! Ini akan menghapus SELURUH order beserta log scan dan monitoring.\nKetik HAPUS untuk melanjutkan:');
-      if (typed !== 'HAPUS') return;
-    } else if (!confirm(`Yakin ingin menghapus ${filtered.length} PO secara massal beserta semua log scan dan monitoring?`)) return;
+    const byRit = new Map<string, string[]>();
+    filtered.forEach(o => { byRit.set(o.arrival_time, [...(byRit.get(o.arrival_time) || []), o.po_number]); });
+    const groups = Array.from(byRit, ([rit, pos]) => ({ rit, pos }));
 
     setBusy(true);
-    notify('⏳ Sedang menghapus data secara massal...', 'warning');
     try {
-      const byRit = new Map<string, string[]>();
-      filtered.forEach(o => { byRit.set(o.arrival_time, [...(byRit.get(o.arrival_time) || []), o.po_number]); });
-      await deleteOrderGroups(Array.from(byRit, ([rit, pos]) => ({ rit, pos })));
-      notify(`🗑️ ${filtered.length} PO berhasil dihapus massal!`, 'success');
+      const n = await countOrderGroups(groups);
+      const typed = prompt([
+        'PERINGATAN! Data ini akan dihapus permanen:',
+        `- ${n.orders.toLocaleString('id-ID')} PO`,
+        `- ${n.scans.toLocaleString('id-ID')} data scan`,
+        'beserta LOT dan monitoring terkait.',
+        ...(hasActiveFilter(table) ? [] : ['Tidak ada filter: SELURUH PO yang dimuat ikut terhapus.']),
+        'Ketik HAPUS untuk melanjutkan:',
+      ].join('\n'));
+      if (typed === null) return;
+      if (typed.trim() !== 'HAPUS') return notify('⚠️ Tidak ada yang dihapus. Ketik HAPUS (huruf besar) untuk menghapus.', 'warning');
+
+      notify('⏳ Sedang menghapus data secara massal...', 'warning');
+      await deleteOrderGroups(groups);
+      notify(`🗑️ ${n.orders.toLocaleString('id-ID')} PO berhasil dihapus massal!`, 'success');
       resetStatsAndReload();
     } catch (err: any) { notify(`❌ Error Hapus Massal: ${err.message}`, 'error'); resetStatsAndReload(); }
     finally { setBusy(false); }

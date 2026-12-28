@@ -3,6 +3,8 @@
 // jadi scan box berikutnya tidak boleh ikut menekan "Tetap simpan".
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { ScanIgnoredNote, dropScan } from '@/components/dcc/ui';
+import { useDialogScanGuard } from '@/components/scan/scanKeys';
 import { FIELD } from '@/components/ui/styles';
 import { FLAG_LABEL, LOCATION_CAPACITY, type MovingBox, type MovingFlag, type MovingScanResponse } from '@/lib/moving';
 
@@ -19,12 +21,19 @@ function detail(f: MovingFlag, b: MovingBox): string {
   }
 }
 
-export function ScanWarning({ res, dest, busy, onDecide }: {
-  res: MovingScanResponse; dest: string; busy: boolean; onDecide: (keep: boolean, note: string) => void;
+export function ScanWarning({ res, dest, busy, cut, onDecide }: {
+  res: MovingScanResponse; dest: string; busy: boolean;
+  /** Scan box berikutnya terpotong saat peringatan ini muncul */
+  cut: boolean; onDecide: (keep: boolean, note: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [note, setNote] = useState('');
+  const [ignored, setIgnored] = useState(false);
   const dup = res.status === 'DUPLICATE';
+  useDialogScanGuard(true, {
+    onCancel: () => { if (!busy) onDecide(false, ''); }, onScanIgnored: () => setIgnored(true),
+    onScanInField: scan => { setNote(dropScan(scan)); setIgnored(true); },
+  });
   useEffect(() => { ref.current?.focus(); }, []);
   return (
     <div className="fixed inset-0 z-[1000] flex items-end justify-center bg-black/50 p-3 sm:items-center">
@@ -50,6 +59,7 @@ export function ScanWarning({ res, dest, busy, onDecide }: {
               <input value={note} onChange={e => setNote(e.target.value)} maxLength={200} placeholder="Catatan (opsional)" aria-label="Catatan" className={`${FIELD} mt-3 text-base`} />
             </>
           )}
+          {(cut || ignored) && <ScanIgnoredNote />}
           <div className="mt-4 grid grid-cols-2 gap-2">
             <button type="button" disabled={busy} onClick={() => onDecide(false, '')} className="min-h-12 rounded-lg border border-gray-300 bg-white text-sm font-bold text-gray-800 hover:bg-gray-100 disabled:opacity-50">Batal</button>
             <button type="button" disabled={busy} onClick={() => onDecide(true, note)} className="min-h-12 rounded-lg bg-blue-600 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50">{dup ? 'Pindahkan ke sini' : 'Tetap simpan'}</button>

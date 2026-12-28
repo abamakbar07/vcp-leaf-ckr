@@ -118,11 +118,15 @@ export async function createArrival(v: RegistrationInput): Promise<{ arrival: Do
   fail(dupErr);
   if (dup) return { arrival: dup as DockArrival, existing: true };
 
-  const { count, error: cErr } = await db().from(T_ARRIVALS).select('id', { count: 'exact', head: true }).eq('arrival_date', date);
-  fail(cErr);
   const prefix = `D${date.slice(5, 7)}${date.slice(8, 10)}`;
 
-  for (let attempt = 0, seq = (count || 0) + 1; attempt < 8; attempt++, seq++) {
+  // Nomor = nomor tertinggi tanggal ini + 1. Bentrok: registrasi lain baru saja mengambil nomor itu, atau (selama migration
+  // 20261227_dock_queue_per_date belum dijalankan) tanggal yang sama tahun lalu sudah memakainya -> maju ke nomor berikutnya.
+  for (let attempt = 0, seq = 0; attempt < 30; attempt++) {
+    const { data: top, error: topErr } = await db().from(T_ARRIVALS).select('queue_no')
+      .eq('arrival_date', date).order('queue_no', { ascending: false }).limit(1).maybeSingle();
+    fail(topErr);
+    seq = Math.max(seq, Number(top?.queue_no.split('-')[1]) || 0) + 1;
     const { data, error } = await db().from(T_ARRIVALS)
       .insert({ ...v, queue_no: `${prefix}-${String(seq).padStart(3, '0')}`, arrival_date: date })
       .select('*').single();

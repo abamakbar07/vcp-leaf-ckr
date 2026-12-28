@@ -42,6 +42,37 @@ export async function readFirstSheet(file: File): Promise<Record<string, any>[]>
   return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' }) as Record<string, any>[];
 }
 
+/**
+ * Seperti readFirstSheet, ditambah nomor baris di file dan `source` = isi sel seperti tertulis.
+ * Di file teks (CSV) SheetJS mengubah "12,5" menjadi 125; `source` tetap "12,5". Di Excel `source` sama dengan `row`.
+ */
+export async function readFirstSheetRows(file: File): Promise<{ no: number; row: Record<string, any>; source: Record<string, any> }[]> {
+  const XLSX = await import('xlsx');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const wb = XLSX.read(bytes, { type: 'array' });
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json(ws, { defval: '' }) as Record<string, any>[];
+  const isExcel = (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03) || (bytes[0] === 0xd0 && bytes[1] === 0xcf); // .xlsx (zip) / .xls
+  const source = isExcel ? rows : XLSX.utils.sheet_to_json(ws, { defval: '', raw: false }) as Record<string, any>[];
+  return rows.map((row, i) => ({ no: Number(row.__rowNum__) + 1, row, source: source[i] }));
+}
+
+/**
+ * Qty dari sel Excel / CSV. Angka asli dipakai apa adanya; teks memakai penulisan Indonesia ("12,5" = 12.5).
+ * null = kosong, bukan angka, nol / minus, atau bisa dibaca dua cara ("1.250" / "1,250" = 1250 atau 1,25).
+ */
+export function parseQtyCell(v: unknown): number | null {
+  let n = NaN;
+  if (typeof v === 'number') n = v;
+  else if (typeof v === 'string') {
+    const s = v.trim();
+    if (/^[1-9]\d{0,2}[.,]\d{3}$/.test(s)) return null;
+    if (/^\d+([.,]\d+)?$/.test(s)) n = Number(s.replace(',', '.'));
+    else if (/^[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/.test(s)) n = Number(s.replace(/\./g, '').replace(',', '.'));
+  }
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 /** Baca sheet dengan nama tertentu (tidak peka huruf besar/kecil); kalau tidak ada, sheet pertama */
 export async function readNamedSheet(file: File, name: string): Promise<{ sheet: string; rows: Record<string, any>[] }> {
   const XLSX = await import('xlsx');

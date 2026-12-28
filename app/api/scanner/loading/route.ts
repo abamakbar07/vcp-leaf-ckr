@@ -1,11 +1,11 @@
 // GET  /api/scanner/loading?rit=&po=A&po=B  box (scan staging) untuk RIT + daftar PO
 // GET  /api/scanner/loading?loadedPo=PO     box yang sudah loaded untuk satu PO (halaman lama /loading)
-// POST /api/scanner/loading { action: 'load'|'unload', id } | { action: 'dispatched', po, rit }
+// POST /api/scanner/loading { action: 'load', id, po, rit } | { action: 'unload', id } | { action: 'dispatched', po, rit }
 import { NextResponse } from 'next/server';
 import { logAuditEvent, requireApiAuth } from '@/lib/auth/session';
 import { handleApiError } from '@/lib/apiError';
 import { readJson } from '@/lib/dock/api';
-import { loadedByPo, loadingLogs, markOrderDispatched, reqId, reqRit, reqStr, ScannerError, setLoaded } from '@/lib/scannerData';
+import { loadBox, loadedByPo, loadingLogs, markOrderDispatched, reqId, reqRit, reqStr, ScannerError, unloadBox } from '@/lib/scannerData';
 
 const MAX_PO = 500;
 
@@ -30,9 +30,13 @@ export async function POST(request: Request) {
   try {
     const body = await readJson(request);
     const by = auth.user.full_name || auth.user.user_id;
-    if (body?.action === 'load') return NextResponse.json({ box: await setLoaded(reqId(body.id), true, by) });
+    if (body?.action === 'load') {
+      // Halaman yang terbuka sejak sebelum update belum mengirim PO + RIT: jangan simpan tanpa cek truk
+      if (!body.po || !body.rit) throw new ScannerError('Halaman scanner versi lama. Muat ulang halaman, lalu scan ulang box ini.', 409);
+      return NextResponse.json({ box: await loadBox(reqId(body.id), reqStr(body.po, 'PO'), reqRit(body.rit), by) });
+    }
     if (body?.action === 'unload') {
-      const box = await setLoaded(reqId(body.id), false, by);
+      const box = await unloadBox(reqId(body.id));
       await logAuditEvent({ actorUserId: auth.user.user_id, eventType: 'LOADING_UNDONE', details: box }).catch(() => undefined);
       return NextResponse.json({ box });
     }

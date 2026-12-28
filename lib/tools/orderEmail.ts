@@ -286,7 +286,7 @@ export interface ImportOrderRow {
   wh_id: string;
   po_number: string;
   lot_code: string;
-  qty_usage_ct: number;
+  qty_usage_ct: number | '';
   arrival_date: string;
   arrival_time: string;
   blend_code: string;
@@ -338,6 +338,7 @@ export function buildImportRows(groups: OrderGroup[], whId: string): ExportResul
       const notes: string[] = [];
       if (!r.eta) { notes.push('ETA kosong'); warnings.push(`${g.category} ${g.sendDate} PO ${r.po} lot ${r.lot}: ETA kosong (Import Order akan memakai 06:00).`); }
       if (!r.lot) { notes.push('LOT kosong'); warnings.push(`${g.category} ${g.sendDate} PO ${r.po}: LOT kosong, baris dilewati di Import Order.`); }
+      if (r.lot && !(r.qty && r.qty > 0)) { notes.push('Qty kosong'); warnings.push(`${g.category} ${g.sendDate} PO ${r.po} lot ${r.lot}: qty kosong atau bukan angka. Isi dulu, Import Order menolak baris ini.`); }
 
       const po = r.po;
       const key = `${po}|${r.eta ?? '06:00'}`;
@@ -350,7 +351,7 @@ export function buildImportRows(groups: OrderGroup[], whId: string): ExportResul
 
       if (r.lot) {
         importRows.push({
-          wh_id: whId, po_number: po, lot_code: r.lot, qty_usage_ct: r.qty ?? 0,
+          wh_id: whId, po_number: po, lot_code: r.lot, qty_usage_ct: r.qty ?? '',
           arrival_date: g.sendDate, arrival_time: r.eta ?? '', blend_code: r.blend ?? '-',
         });
       }

@@ -1,5 +1,6 @@
 // GET    /api/scanner/scans?po=&rit=  log scan staging satu PO + RIT
-// POST   /api/scanner/scans { po, rit, scan, is_bypassed, fum, hold?, confirmed? } -> { saved, usage, sqlMissing }  simpan 1 scan (scanned_by dari sesi)
+// POST   /api/scanner/scans { po, rit, scan, is_bypassed, fum, hold?, confirmed? } -> { saved, usage, sqlMissing, lotNetKg }  simpan 1 scan (scanned_by dari sesi)
+//        lotNetKg = total net LOT di PO + RIT ini termasuk box ini. 409 = duplikat / LOT tidak ada / melebihi target LOT
 //        saved=false: SN sudah di-scan di PO lain (usage) atau hold=true; operator konfirmasi lalu kirim ulang dengan confirmed=true
 // DELETE /api/scanner/scans?id=       hapus 1 scan (dicatat di audit log)
 import { NextResponse } from 'next/server';

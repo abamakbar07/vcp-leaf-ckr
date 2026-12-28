@@ -9,7 +9,9 @@ import { BTN_PRIMARY, BTN_SECONDARY, FIELD } from '@/components/ui/styles';
 import { api } from '@/lib/apiClient';
 import { canAccessModule, type AuthenticatedUser } from '@/lib/auth/rbac';
 import { remainingQty, type MovingDetail, type MovingJob } from '@/lib/moving';
-import { ConfirmDialog, DccCard, fmtDate, fmtDateTime, fmtNum } from '@/components/dcc/ui';
+import { ConfirmDialog, DccCard, dropScan, fmtDate, fmtDateTime, fmtNum } from '@/components/dcc/ui';
+import ScanBacklog, { useFailedScans, type FailedScan } from '@/components/scan/ScanBacklog';
+import { MOVING_FAILED_KEY, describeMovingScan, postMovingScan, type MovingScanCtx } from '@/components/moving/postScan';
 import { PlanEditor, downloadTemplate } from '@/components/moving/PlanEditor';
 import { ReportTab } from '@/components/moving/ReportTab';
 import { ScanTab } from '@/components/moving/ScanTab';
@@ -27,6 +29,8 @@ export default function MovingClient() {
   const [manualOpen, setManualOpen] = useState(false);
   const [statusAsk, setStatusAsk] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [waiting, setWaiting] = useState(0);
+  const { failed, add: addFailed, remove: removeFailed } = useFailedScans<MovingScanCtx>(MOVING_FAILED_KEY);
 
   const canScan = !!user && canAccessModule(user.role, 'movingScan');
   const canPlan = !!user && canAccessModule(user.role, 'movingPlan');
@@ -52,7 +56,15 @@ export default function MovingClient() {
   }, [notify]);
 
   const jobId = detail?.job.id;
-  const reload = useCallback(async () => { if (jobId) await open(jobId); else await loadJobs(); }, [jobId, open, loadJobs]);
+  // Jawaban yang datang setelah pindah sesi / kembali ke daftar tidak boleh membuka lagi sesi lama
+  const reload = useCallback(async () => {
+    if (!jobId) return loadJobs();
+    setBusy(true);
+    try {
+      const d = await api<MovingDetail>(`/api/moving/jobs/${jobId}`);
+      setDetail(cur => (cur?.job.id === jobId ? d : cur));
+    } catch (e) { notify((e as Error).message, 'error'); } finally { setBusy(false); }
+  }, [jobId, loadJobs, notify]);
 
   const back = () => { setDetail(null); setCreating(false); void loadJobs(); };
 
@@ -67,6 +79,27 @@ export default function MovingClient() {
 
   const job = detail?.job;
   const isOpen = job?.status === 'OPEN';
+
+  const askStatus = () => {
+    const unsaved = failed.filter(f => f.ctx.jobId === job?.id).length;
+    if (isOpen && waiting > 0) return notify('Tunggu, scan masih dikirim.', 'warning');
+    if (isOpen && unsaved > 0) return notify(`${unsaved} box BELUM tersimpan. Kirim ulang atau hapus dulu.`, 'error');
+    setStatusAsk(true);
+  };
+
+  // Kirim ulang untuk sesi yang layar scan-nya tidak terbuka; layar scan punya antreannya sendiri
+  const retryFailed = async (f: FailedScan<MovingScanCtx>) => {
+    try {
+      const { res, already } = await postMovingScan(f.ctx, f.raw, true);
+      if (res.status !== 'SAVED' && !already) {
+        addFailed({ raw: f.raw, label: f.label, ctx: f.ctx, reason: 'Perlu konfirmasi. Buka sesi ini, tab Scan, lalu Kirim ulang.' });
+        return;
+      }
+      removeFailed(f.id);
+      notify(`${f.raw} tersimpan di ${f.ctx.dest}.`);
+      await reload();
+    } catch (e) { addFailed({ raw: f.raw, label: f.label, ctx: f.ctx, reason: (e as Error).message }); }
+  };
 
   const changeStatus = async () => {
     if (!job) return;
@@ -85,6 +118,7 @@ export default function MovingClient() {
     ...(canPlan && isOpen && job.mode === 'PLAN' ? [{ key: 'plan' as Tab, label: 'Ubah plan' }] : []),
   ] : [];
   const current = tabs.some(t => t.key === tab) ? tab : 'report';
+  const scanJobId = !creating && current === 'scan' ? job?.id : undefined;
   const canChangeStatus = !!job && (isOpen ? (job.mode === 'PLAN' ? canPlan : canScan) : canPlan);
   const rest = job ? remainingQty(detail.lines) : 0;
 
@@ -100,10 +134,12 @@ export default function MovingClient() {
           <>
             {(job || creating) && <button type="button" onClick={back} className={BTN_SECONDARY}><ArrowLeft size={14} aria-hidden /> Daftar moving</button>}
             {!creating && <button type="button" onClick={() => void reload()} disabled={busy} className={BTN_SECONDARY}><RefreshCw size={14} aria-hidden className={busy ? 'animate-spin' : ''} /> Muat ulang</button>}
-            {canChangeStatus && <button type="button" onClick={() => setStatusAsk(true)} disabled={busy} className={BTN_SECONDARY}>{isOpen ? (job.mode === 'PLAN' ? 'Tutup plan' : 'Selesai') : 'Buka kembali'}</button>}
+            {canChangeStatus && <button type="button" onClick={askStatus} disabled={busy} className={BTN_SECONDARY}>{isOpen ? (job.mode === 'PLAN' ? 'Tutup plan' : 'Selesai') : 'Buka kembali'}</button>}
           </>
         }
       />
+
+      <ScanBacklog waiting={0} failed={failed.filter(f => f.ctx.jobId !== scanJobId)} onRetry={f => void retryFailed(f)} onRemove={removeFailed} describe={describeMovingScan} />
 
       {creating && <PlanEditor notify={notify} onSaved={id => { setCreating(false); void open(id, 'report'); }} />}
 
@@ -144,17 +180,19 @@ export default function MovingClient() {
 
       {detail && job && !creating && (
         <>
-          {tabs.length > 1 && <SegmentedTabs className="mb-3" fullWidth={false} ariaLabel="Menu moving" items={tabs} value={current} onChange={t => { setTab(t); if (t !== 'scan') void open(job.id); }} />}
-          {current === 'scan' && <ScanTab key={job.id} detail={detail} onDetail={setDetail} onReload={reload} notify={notify} />}
+          {tabs.length > 1 && <SegmentedTabs className="mb-3" fullWidth={false} ariaLabel="Menu moving" items={tabs} value={current} onChange={t => { setTab(t); if (t !== 'scan') void reload(); }} />}
+          {current === 'scan' && (
+            <ScanTab key={job.id} detail={detail} onDetail={setDetail} onReload={reload} notify={notify} paused={statusAsk} onWaiting={setWaiting}
+              failed={failed.filter(f => f.ctx.jobId === job.id)} onFail={addFailed} onRemoveFailed={removeFailed} />
+          )}
           {current === 'report' && <ReportTab detail={detail} notify={notify} />}
           {current === 'plan' && <PlanEditor key={`${job.id}-${job.version}`} detail={detail} notify={notify} onSaved={id => void open(id, 'report')} />}
         </>
       )}
 
       <ConfirmDialog open={manualOpen} title="Moving manual" confirmLabel="Mulai scan" busy={busy || !reason.trim()}
-        body="Tanpa plan dari admin. Isi alasan supaya jelas di report." onConfirm={() => void startManual()} onClose={() => setManualOpen(false)}>
-        <input autoFocus value={reason} onChange={e => setReason(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && reason.trim() && !busy) void startManual(); }}
-          maxLength={120} placeholder="mis. Kosongkan stok lama B003" aria-label="Alasan moving" className={`${FIELD} mt-3 text-base`} />
+        body="Tanpa plan dari admin. Isi alasan supaya jelas di report." onConfirm={() => void startManual()} onClose={() => setManualOpen(false)} onScanInField={scan => setReason(dropScan(scan))}>
+        <input autoFocus value={reason} onChange={e => setReason(e.target.value)} maxLength={120} placeholder="mis. Kosongkan stok lama B003" aria-label="Alasan moving" className={`${FIELD} mt-3 text-base`} />
       </ConfirmDialog>
       <ConfirmDialog open={statusAsk} busy={busy} onConfirm={() => void changeStatus()} onClose={() => setStatusAsk(false)}
         title={isOpen ? (job?.mode === 'PLAN' ? 'Tutup plan ini?' : 'Selesaikan moving ini?') : 'Buka kembali sesi ini?'}

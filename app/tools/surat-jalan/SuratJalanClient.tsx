@@ -1,7 +1,7 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { FIELD, FIELD_LABEL } from '@/components/ui/styles';
 import { useToast } from '@/components/ui/Toast';
 import SuratJalanSheet, { type SjHeader, type SjOptions } from '@/components/tools/suratJalan/SuratJalanSheet';
@@ -23,6 +23,12 @@ const SHEET_PX = 718; // lebar kertas 190 mm pada 96 dpi
 const read = <T,>(key: string): Partial<T> => {
   try { return JSON.parse(localStorage.getItem(key) || '{}') as Partial<T>; } catch { return {}; }
 };
+/** Draft header di localStorage. key = PO + RIT pemiliknya; draft lama belum punya. */
+type Draft = Partial<SjHeader> & { key?: string };
+// Versi lama bisa menyimpan isian PO lain di bawah PO ini. Tandanya: ETA bukan RIT order ini, atau nomor PO-nya tidak ada di isian.
+const foreignDraft = (d: Draft, o: SjOrder, eta: string) =>
+  Object.keys(d).length > 0 && d.key !== o.key
+  && ((d.eta !== undefined && d.eta !== eta) || (d.poRef !== undefined && !d.poRef.includes(o.po)));
 const write = (key: string, value: unknown) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage penuh / diblokir */ } };
 
 const EMPTY_HEADER: SjHeader = {
@@ -44,6 +50,11 @@ export default function SuratJalanPage() {
 
   const [rawLines, setRawLines] = useState<SjLine[]>([]);
   const [loadingLines, setLoadingLines] = useState(false);
+  // Order yang datanya sedang tampil. Cetak dan isian hanya aktif kalau sama dengan order yang dipilih.
+  const [loadedKey, setLoadedKey] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [reload, setReload] = useState(0);
+  const [oldDraft, setOldDraft] = useState<Draft | null>(null); // draft tersimpan yang isinya milik PO lain
   const [header, setHeader] = useState<SjHeader>(EMPTY_HEADER);
   const [options, setOptions] = useState<SjOptions>({ showType: true, showQty: true, showTotals: true });
   const [onlyLoaded, setOnlyLoaded] = useState(false);
@@ -87,47 +98,67 @@ export default function SuratJalanPage() {
   const order = useMemo(() => orders.find(o => o.key === selectedKey) ?? null, [orders, selectedKey]);
 
   // --- pilih PO: tarik scan + kendaraan, isi header (nilai tersimpan menang atas default) ---
-  const loadOrder = useCallback(async (o: SjOrder) => {
-    setLoadingLines(true);
-    try {
-      const [lines, dispatch, dnList] = await Promise.all([
-        fetchSjLines(o, weights, types), fetchSjDispatch(o),
-        fetchSjDns(o).catch(err => { notify(`⚠️ Gagal load DN: ${err.message}`, 'warning'); return [] as SjDn[]; }), // DN opsional
-      ]);
-      setRawLines(lines);
-      setDns(dnList);
-      setDnSel(new Set(dnList.filter(d => d.match).map(d => d.dn))); // saran: DN dengan ETA sama
-      const defaults = read<SjHeader>(DEFAULTS_KEY);
-      const saved = read<SjHeader>(headerKey(o.key));
-      setHeader({
-        ...EMPTY_HEADER, ...defaults,
-        date: todayLocal(), poRef: o.po,
-        ...saved,
-        eta: o.rit === '-' ? '' : fmtHm(o.rit), // selalu dari data order (arrival_time)
-        vehicle: saved.vehicle || dispatch?.vehicle || '', // kendaraan dari sesi dispatch kalau belum diisi manual
-      });
-      if (lines.length === 0) notify('⚠️ PO / RIT ini belum punya data scan.', 'warning');
-    } catch (err) {
-      notify(`❌ Gagal load data scan: ${err instanceof Error ? err.message : String(err)}`, 'error');
-      setRawLines([]);
-    } finally { setLoadingLines(false); }
-  }, [weights, types, notify]);
-
   useEffect(() => {
-    if (order && skuReady) loadOrder(order);
-    else { setRawLines([]); setHeader(EMPTY_HEADER); setDns([]); setDnSel(new Set()); }
-  }, [order, skuReady, loadOrder]);
+    // Data order sebelumnya dibuang dulu, supaya tidak pernah tampil / tercetak di order yang baru dipilih
+    setLoadedKey(''); setLoadError(''); setOldDraft(null);
+    setRawLines([]); setHeader(EMPTY_HEADER); setDns([]); setDnSel(new Set());
+    setLoadingLines(false);
+    if (!order || !skuReady) return;
+    const o = order;
+    let cancelled = false; // jawaban yang datang setelah order diganti diabaikan
+    setLoadingLines(true);
+    (async () => {
+      try {
+        const [lines, dispatch, dnList] = await Promise.all([
+          fetchSjLines(o, weights, types), fetchSjDispatch(o),
+          fetchSjDns(o).catch(err => { if (!cancelled) notify(`⚠️ Gagal load DN: ${err.message}`, 'warning'); return [] as SjDn[]; }), // DN opsional
+        ]);
+        if (cancelled) return;
+        setRawLines(lines);
+        setDns(dnList);
+        setDnSel(new Set(dnList.filter(d => d.match).map(d => d.dn))); // saran: DN dengan ETA sama
+        const eta = o.rit === '-' ? '' : fmtHm(o.rit); // selalu dari data order (arrival_time)
+        const { key, ...draft } = read<Draft>(headerKey(o.key));
+        const foreign = foreignDraft({ key, ...draft }, o, eta);
+        const saved = foreign ? {} : draft;
+        setOldDraft(foreign ? draft : null);
+        setHeader({
+          ...EMPTY_HEADER, ...read<SjHeader>(DEFAULTS_KEY),
+          date: todayLocal(), poRef: o.po,
+          ...saved,
+          eta,
+          vehicle: saved.vehicle || dispatch?.vehicle || '', // kendaraan dari sesi dispatch kalau belum diisi manual
+        });
+        setLoadedKey(o.key);
+        if (lines.length === 0) notify('⚠️ PO / RIT ini belum punya data scan.', 'warning');
+      } catch (err) {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        setLoadError(msg);
+        notify(`❌ Gagal load data scan: ${msg}`, 'error');
+      } finally { if (!cancelled) setLoadingLines(false); }
+    })();
+    return () => { cancelled = true; };
+  }, [order, skuReady, weights, types, notify, reload]);
+  const loaded = !!order && loadedKey === order.key;
 
   // --- simpan header otomatis (per PO) + default lintas PO ---
+  const saveHeader = (next: SjHeader) => {
+    if (!order || !loaded) return;
+    write(headerKey(order.key), { ...next, key: order.key });
+    write(DEFAULTS_KEY, { city: next.city, toName: next.toName, toAddress: next.toAddress, senderName: next.senderName });
+  };
   const setField = <K extends keyof SjHeader>(k: K, v: SjHeader[K]) => {
+    if (!loaded) return;
     setHeader(prev => {
       const next = { ...prev, [k]: v };
-      if (order) {
-        write(headerKey(order.key), next);
-        write(DEFAULTS_KEY, { city: next.city, toName: next.toName, toAddress: next.toAddress, senderName: next.senderName });
-      }
+      saveHeader(next);
       return next;
     });
+  };
+  const applyOldDraft = () => {
+    const next = { ...header, ...oldDraft, eta: header.eta };
+    setHeader(next); saveHeader(next); setOldDraft(null);
   };
   const setOption = (k: keyof SjOptions, v: boolean) => setOptions(prev => { const n = { ...prev, [k]: v }; write(OPTIONS_KEY, n); return n; });
 
@@ -214,13 +245,27 @@ export default function SuratJalanPage() {
             </select>
             {order && (
               <div className="mt-2 text-xs text-gray-500">
-                {loadingLines ? '⏳ Memuat scan...' : <>{rawLines.length} box ter-scan{notLoaded > 0 && <> · <span className="text-orange-700 font-semibold">{notLoaded} belum divalidasi loading</span></>}</>}
+                {!loaded ? (loadError ? 'Data belum dimuat.' : '⏳ Memuat scan...') : <>{rawLines.length} box ter-scan{notLoaded > 0 && <> · <span className="text-orange-700 font-semibold">{notLoaded} belum divalidasi loading</span></>}</>}
               </div>
             )}
           </section>
 
-          {order && (
+          {order && !loaded && loadError && (
+            <section role="alert" className="rounded-lg border-2 border-red-600 bg-red-50 p-3 text-sm text-red-900">
+              <p className="font-bold">Data {order.po} gagal dimuat: {loadError}</p>
+              <button type="button" onClick={() => setReload(n => n + 1)} className="mt-2 min-h-11 rounded-lg bg-red-700 px-3 text-sm font-bold text-white">Coba lagi</button>
+            </section>
+          )}
+
+          {order && loaded && (
             <>
+              {oldDraft && (
+                <section role="alert" className="rounded-lg border-2 border-amber-500 bg-amber-50 p-3 text-sm text-amber-950">
+                  <p className="font-bold">Isian lama tidak dipakai karena milik order lain</p>
+                  <p className="mt-1 text-xs">Tersimpan: PO {oldDraft.poRef || '-'}, ETA {oldDraft.eta || '-'}, kendaraan {oldDraft.vehicle || '-'}, seal {oldDraft.sealNo || '-'}. Isi ulang header di bawah, lalu cetak.</p>
+                  <button type="button" onClick={applyOldDraft} className="mt-2 min-h-11 rounded-lg border border-amber-600 bg-white px-3 text-sm font-bold">Isian ini benar, pakai</button>
+                </section>
+              )}
               <section className="bg-white rounded-lg border border-gray-200 shadow-sm p-3">
                 <h2 className="font-bold text-gray-900 mb-2">Header (isi manual)</h2>
                 <div className="space-y-2">
@@ -297,7 +342,7 @@ export default function SuratJalanPage() {
                 </div>
               </section>
 
-              <button onClick={() => window.print()} disabled={lines.length === 0 || loadingLines || dnPreparing}
+              <button onClick={() => window.print()} disabled={!loaded || lines.length === 0 || loadingLines || dnPreparing}
                 className="w-full min-h-12 rounded-lg bg-green-700 text-white font-bold disabled:opacity-50">
                 {dnPreparing ? '⏳ Menyiapkan PDF DN...' : `🖨 Cetak / Simpan PDF${dnAttach && dnChosen.some(d => Array.isArray(dnPages[d.dn])) ? ' (+ DN)' : ''}`}
               </button>
@@ -310,9 +355,9 @@ export default function SuratJalanPage() {
 
         {/* ============ PREVIEW KERTAS ============ */}
         <div ref={previewRef} className="min-w-0">
-          {!order ? (
+          {!order || !loaded ? (
             <div className="sj-no-print bg-white rounded-lg border border-dashed border-gray-300 p-10 text-center text-gray-500">
-              Pilih tanggal dan PO di panel kiri untuk membuat surat jalan.
+              {!order ? 'Pilih tanggal dan PO di panel kiri untuk membuat surat jalan.' : loadError ? 'Data gagal dimuat. Ketuk "Coba lagi".' : `Memuat ${order.po}...`}
             </div>
           ) : (
             <div className="sj-zoom" style={{ '--sj-zoom': zoom } as CSSProperties}>

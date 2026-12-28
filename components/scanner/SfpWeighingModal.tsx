@@ -6,7 +6,7 @@
 // (alur lapangan: 2 box ditimbang di timbangan kiri & kanan, foto angka timbangan, lalu bottom difoto saat box diangkat).
 // Riwayat lintas PO + export ada di Dashboard > Outbound.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '@/lib/apiClient';
+import { api, apiScan } from '@/lib/apiClient';
 import { uploadPhoto } from '@/lib/storage';
 import { parseHMSBarcode } from '@/lib/utils';
 import { SFP_TOLERANCE_PCT } from '@/config/sfpWeighing';
@@ -17,6 +17,7 @@ import {
 import Modal from './Modal';
 import { SfpRecordTable, SfpSummary } from './SfpWeighingList';
 import type { Notify } from './types';
+import type { ScanOutcome } from './useScanQueue';
 
 interface Props {
   po: string;
@@ -24,8 +25,9 @@ interface Props {
   date: string; // arrival_date order (folder foto TANGGAL-PO-RIT)
   checkerName: string;
   notify: Notify;
-  /** Scan monitoring biasa untuk SN ini (Target Lot Progress ikut naik). rejected = ditolak validasi -> berat tidak disimpan */
-  onScan: (sn: string) => Promise<'saved' | 'pending' | 'already' | 'rejected'>;
+  /** Scan monitoring biasa untuk SN ini (Target Lot Progress ikut naik). Selesai setelah operator menjawab konfirmasi (kalau ada).
+   *  rejected = ditolak / dibatalkan, failed = belum terkirim -> berat tidak disimpan */
+  onScan: (sn: string) => Promise<ScanOutcome>;
   /** Data timbang (dan scan box-nya) dihapus -> progres PO perlu dimuat ulang */
   onDeleted: () => void;
   onClose: () => void;
@@ -83,13 +85,13 @@ export default function SfpWeighingModal({ po, rit, date, checkerName, notify, o
     try {
       // 1) Scan monitoring dulu (validasi LOT / over picking / fumigasi sama dengan scan biasa). Ditolak -> berat tidak disimpan.
       const scan = await onScan(valid.serialNumber);
-      if (scan === 'rejected') return;
+      if (scan === 'rejected' || scan === 'failed') return;
       // 2) Simpan berat
-      const res = await api<{ row: SfpRecord; updated: boolean; scanned: boolean }>('/api/scanner/sfp-weighing', {
+      const { data: res } = await apiScan<{ row: SfpRecord; updated: boolean; scanned: boolean }>('/api/scanner/sfp-weighing', {
         method: 'POST', json: { po, rit, serial_number: valid.serialNumber, actual_weight_kg: actualNum },
       });
       const okMsg = res.row.status === 'OK' ? '✅ OK' : '⛔ NOT OK';
-      const scanMsg = scan === 'saved' ? ' + scan tercatat' : scan === 'pending' ? ' · scan menunggu konfirmasi' : '';
+      const scanMsg = scan === 'saved' ? ' + scan tercatat' : '';
       notify(`${okMsg} · ${valid.lotCode} ${res.updated ? 'ditimbang ulang' : 'tersimpan'}${scanMsg}`, res.row.status === 'OK' ? 'success' : 'error', res.row.status === 'OK');
       setRecords(cur => [res.row, ...cur.filter(r => r.id !== res.row.id)]);
       setSnRaw(''); setActual('');

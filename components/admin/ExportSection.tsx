@@ -2,7 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { fetchScanLogs } from '@/lib/orders';
+import { fetchScanLogs, findOrdersByPo } from '@/lib/orders';
 import { writeWorkbook } from '@/lib/excel';
 import { sfpCols } from '@/lib/dashboardExport';
 import type { ToastType } from '@/components/ui/Toast';
@@ -38,38 +38,24 @@ export default function ExportSection({ orders, notify }: Props) {
   const toggleOne = (k: string, on: boolean) => setSelected(prev => { const n = new Set(prev); if (on) n.add(k); else n.delete(k); return n; });
 
   const exportExcel = async () => {
-    let selectedLabel = 'ALL';
-    let poList: string[] | null = null;
-    let pairs: Set<string> | null = null;
-
-    if (manual) {
-      selectedLabel = manualPo.trim();
-      if (!selectedLabel) return notify('⚠️ Ketik atau Scan Nomor PO terlebih dahulu!', 'warning');
-      poList = [selectedLabel];
-    } else {
-      if (selected.size === 0) return notify('⚠️ Pilih minimal 1 PO untuk di-export.', 'warning');
-      const keys = Array.from(selected);
-      poList = Array.from(new Set(keys.map(k => k.split('___')[0])));
-      pairs = selected;
-      selectedLabel = keys.length === orders.length ? 'ALL' : poList.length === 1 ? poList[0] : `Multi_${keys.length}PO`;
-    }
+    const typedPo = manualPo.trim();
+    if (manual && !typedPo) return notify('⚠️ Ketik atau Scan Nomor PO terlebih dahulu!', 'warning');
+    if (!manual && selected.size === 0) return notify('⚠️ Pilih minimal 1 PO untuk di-export.', 'warning');
 
     setBusyXls(true);
     notify('⏳ Mengambil data scan log...', 'warning');
     try {
-      let logs: any[];
-      if (!manual && selectedLabel === 'ALL') {
-        logs = await fetchScanLogs(null);
-      } else {
-        logs = await fetchScanLogs(poList!);
-        if (pairs) logs = logs.filter(l => pairs!.has(`${l.po_number}___${l.arrival_time}`));
-      }
+      // Manual: PO bisa di luar rentang yang dimuat, jadi tanggal & WH diambil dari database (semua RIT)
+      const picked = manual ? await findOrdersByPo(typedPo) : orders.filter(o => selected.has(keyOf(o)));
+      const orderOf = new Map(picked.map(o => [keyOf(o), o] as const));
+      const poList = manual ? [typedPo] : Array.from(new Set(picked.map(o => String(o.po_number))));
+      let logs = await fetchScanLogs(poList);
+      if (!manual) logs = logs.filter(l => orderOf.has(keyOf(l)));
       logs.sort((a, b) => String(b.scanned_at).localeCompare(String(a.scanned_at)));
       if (logs.length === 0) return notify('⚠️ Tidak ada data scan untuk di-export.', 'warning');
 
-      const orderOf = (po: string, r: string) => orders.find(o => o.po_number === po && o.arrival_time === r);
       const rows = logs.map((l, i) => {
-        const o = orderOf(l.po_number, l.arrival_time);
+        const o = orderOf.get(keyOf(l));
         return {
           'No': i + 1,
           'No. PO': l.po_number,
@@ -89,7 +75,10 @@ export default function ExportSection({ orders, notify }: Props) {
           'Waktu Scan': new Date(l.scanned_at).toLocaleString('id-ID'),
         };
       });
-      await writeWorkbook([{ name: 'Detail Scan', rows }], `Laporan_Scan_${selectedLabel}_${new Date().toISOString().split('T')[0]}.xlsx`);
+      const label = poList.length === 1 ? poList[0] : `Multi_${picked.length}PO`;
+      const days = picked.map(o => o.arrival_date).filter(Boolean).sort();
+      const range = days.length === 0 ? '' : days[0] === days[days.length - 1] ? `_${days[0]}` : `_${days[0]}_sd_${days[days.length - 1]}`;
+      await writeWorkbook([{ name: 'Detail Scan', rows }], `Laporan_Scan_${label}${range}.xlsx`);
       notify(`✅ Laporan Excel (${rows.length} scan) berhasil diunduh!`, 'success');
     } catch (err: any) { notify(`❌ Error Export: ${err.message}`, 'error'); }
     finally { setBusyXls(false); }
