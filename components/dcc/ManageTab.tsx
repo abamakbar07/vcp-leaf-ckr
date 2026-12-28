@@ -147,7 +147,7 @@ function PlanSection({ data, notify, onChanged }: { data: DccOverview; notify: N
               </select>
             </label>
             <label className="text-note font-semibold text-mute max-sm:w-full">Bagian kode lokasi<input value={aisle} onChange={e => setAisle(e.target.value)} placeholder="mis. HMS-A0" className={`${FIELD} mt-1 block text-ink sm:w-40`} /></label>
-            <button type="button" disabled={busy || !date || targets.length === 0} onClick={() => save(targets.map(l => l.location_id), date)} className={BTN_PRIMARY}>
+            <button type="button" disabled={busy || !date || targets.length === 0} onClick={() => save(targets.map(l => l.location_id), date)} className={BTN_SECONDARY}>
               Rencanakan {fmtNum(targets.length)} lokasi
             </button>
             <button type="button" disabled={busy || planned.length === 0} onClick={() => save(planned.map(l => l.location_id), null)} className={BTN_SECONDARY}>
@@ -237,7 +237,7 @@ function ExportSection({ data, notify }: { data: DccOverview; notify: Notify }) 
             })}
           </div>
           <div className="mt-2 flex gap-2">
-            <button type="button" disabled={busy || results.length === 0} onClick={() => run('xlsx')} className={BTN_PRIMARY}><Download size={18} aria-hidden /> Excel</button>
+            <button type="button" disabled={busy || results.length === 0} onClick={() => run('xlsx')} className={BTN_SECONDARY}><Download size={18} aria-hidden /> Excel</button>
             <button type="button" disabled={busy || results.length === 0} onClick={() => run('csv')} className={BTN_SECONDARY}><Download size={18} aria-hidden /> CSV</button>
           </div>
         </>
@@ -296,7 +296,7 @@ function MasterSection({ data, notify, onChanged }: { data: DccOverview; notify:
     <DccCard title={`Master lokasi (${fmtNum(data.locations.length)})`} actions={
       <>
         <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) void onFile(f); }} />
-        <button type="button" disabled={busy} onClick={() => fileRef.current?.click()} className={BTN_PRIMARY}><Upload size={18} aria-hidden /> Import master location.xlsx</button>
+        <button type="button" disabled={busy} onClick={() => fileRef.current?.click()} className={BTN_SECONDARY}><Upload size={18} aria-hidden /> Import master location.xlsx</button>
       </>
     }>
       <p className="mb-3 max-w-[75ch] text-note text-mute">Kolom file: Warehouse ID, Location ID, Zone Group, Zone. Lokasi baru otomatis Aktif (KR02 dan STAGE default tidak ikut DCC). Lokasi lama hanya diperbarui datanya, statusnya tidak berubah. Lokasi tidak pernah dihapus supaya riwayat tetap ada.</p>

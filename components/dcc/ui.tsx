@@ -83,7 +83,7 @@ export function ScanLayout({ stage, children }: { stage: ReactNode; children?: R
   return (
     <div className="lg:grid lg:grid-cols-[minmax(0,30rem)_minmax(0,1fr)] lg:items-start lg:gap-8">
       <div className="contents lg:sticky lg:top-[var(--app-header-h)] lg:block">{stage}</div>
-      <div className="min-w-0 space-y-4 px-3 pt-4 sm:px-4 lg:px-0">{children}</div>
+      <div className="min-w-0 space-y-4 px-3 pt-4 sm:px-4 lg:pl-0">{children}</div>
     </div>
   );
 }
