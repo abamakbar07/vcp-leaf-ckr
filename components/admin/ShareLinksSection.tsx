@@ -98,7 +98,7 @@ export default function ShareLinksSection({ notify }: { notify: (msg: string, ty
       <form className="mb-3 flex flex-wrap items-end gap-x-3 gap-y-1" onSubmit={e => { e.preventDefault(); load(q, showRevoked); }}>
         <div className="min-w-0 flex-1 basis-60">
           <label className={FIELD_LABEL} htmlFor="sl-q">Cari di database (maks 200 tautan terbaru)</label>
-          <input id="sl-q" value={q} onChange={e => setQ(e.target.value)} placeholder="No. PO / ID armada / ID dock" className={FIELD} />
+          <input id="sl-q" value={q} onChange={e => setQ(e.target.value)} placeholder="Cari No. PO / ID armada / ID dock" className={FIELD} />
         </div>
         <button type="submit" disabled={loading} className={`${BTN_PRIMARY} max-sm:w-full`}><Search size={16} aria-hidden /> {loading ? 'Mencari...' : 'Cari'}</button>
         <CheckLabel checked={showRevoked} onChange={on => { setShowRevoked(on); load(q, on); }}>Tampilkan yang sudah dicabut</CheckLabel>
