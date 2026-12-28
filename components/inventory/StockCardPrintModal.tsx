@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { Printer, X, CheckSquare, Square, Search, FileSpreadsheet } from 'lucide-react';
+import { Printer, X, CheckSquare, Square } from 'lucide-react';
+import { ACT_PRIMARY, FIELD, FIELD_LABEL } from '@/components/ui/styles';
 
 export interface StockCardItem {
   id?: string | number;
@@ -327,57 +328,57 @@ export default function StockCardPrintModal({
   return (
     <>
       <style>{printStyles}</style>
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-xs">
-        <div className="flex h-[92vh] w-full max-w-7xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 md:p-3" role="dialog" aria-modal="true" aria-labelledby="stock-card-title" data-dialog>
+        <div className="flex h-dvh w-full max-w-7xl flex-col overflow-hidden border-t-4 border-ink bg-page text-ink md:h-[92vh]">
             {/* TOP MODAL BAR */}
-            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-900 px-5 py-3.5 text-white">
-            <div className="flex items-center gap-2.5">
-                <FileSpreadsheet className="h-5 w-5 text-amber-400" />
-                <div>
-                <h2 className="text-base font-bold leading-tight">
-                    Print Kartu Stock Gudang (A4 Landscape)
+            <div className="flex min-h-14 items-center justify-between gap-2 border-b border-line pl-4 pr-1">
+            <div className="min-w-0 py-2">
+                <h2 id="stock-card-title" className="text-title font-extrabold">
+                    Print Kartu Stock (A4 Landscape)
                 </h2>
-                <p className="text-xs text-slate-300">
-                    Lokasi dengan banyak LOT dicetak bersambung (Halaman 1/2, 2/2) • Dilengkapi kolom PIC & Blank Row Moving
+                <p className="text-note text-mute max-md:hidden">
+                    Lokasi dengan banyak LOT dicetak bersambung (Halaman 1/2, 2/2). Ada kolom PIC dan baris kosong untuk moving.
                 </p>
-                </div>
             </div>
             <button
+                type="button"
                 onClick={onClose}
-                className="rounded-lg p-1.5 text-slate-300 transition hover:bg-slate-800 hover:text-white"
+                className="grid h-12 w-12 flex-none place-items-center hover:bg-soft"
                 aria-label="Tutup"
             >
-                <X className="h-5 w-5" />
+                <X size={24} aria-hidden />
             </button>
             </div>
 
-            {/* BODY: SIDEBAR PENGATURAN + AREA PREVIEW/PRINT */}
-            <div className="flex flex-1 overflow-hidden">
+            {/* BODY: SIDEBAR PENGATURAN + AREA PREVIEW/PRINT (di HP bertumpuk) */}
+            <div className="flex flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
             {/* PANEL PENGATURAN (KIRI) */}
-            <div className="flex w-80 shrink-0 flex-col border-r border-slate-200 bg-slate-50 p-4">
+            <div className="flex shrink-0 flex-col p-4 md:w-80 md:overflow-y-auto md:border-r md:border-line">
                 {/* Parameter Form */}
-                <div className="space-y-3 border-b border-slate-200 pb-4">
+                <div className="space-y-3 pb-4">
                 <div>
-                    <label className="mb-1 block text-xs font-bold uppercase text-slate-600">
-                    1. Periode Bulan
+                    <label htmlFor="sc-month" className={FIELD_LABEL}>
+                    1. Periode bulan
                     </label>
                     <input
+                    id="sc-month"
                     type="month"
                     value={selectedMonth}
                     onChange={(e) => setSelectedMonth(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                    className={FIELD}
                     />
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
                     <div>
-                    <label className="mb-1 block text-xs font-bold uppercase text-slate-600">
-                        2. Kolom Mutasi
+                    <label htmlFor="sc-mut" className={FIELD_LABEL}>
+                        2. Kolom mutasi
                     </label>
                     <select
+                        id="sc-mut"
                         value={mutationCount}
                         onChange={(e) => setMutationCount(Number(e.target.value) as 6 | 7)}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                        className={FIELD}
                     >
                         <option value={6}>6 Mutasi</option>
                         <option value={7}>7 Mutasi</option>
@@ -385,10 +386,11 @@ export default function StockCardPrintModal({
                     </div>
 
                     <div>
-                    <label className="mb-1 block text-xs font-bold uppercase text-slate-600">
-                        3. Blank Row
+                    <label htmlFor="sc-blank" className={FIELD_LABEL}>
+                        3. Baris kosong
                     </label>
                     <input
+                        id="sc-blank"
                         type="number"
                         min={0}
                         max={20}
@@ -396,30 +398,31 @@ export default function StockCardPrintModal({
                         onChange={(e) =>
                         setBlankRowCount(Math.max(0, Math.min(20, Number(e.target.value))))
                         }
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                        className={FIELD}
                     />
                     </div>
                 </div>
 
                 <div>
-                    <div className="mb-1 flex items-center justify-between">
-                    <label className="block text-xs font-bold uppercase text-slate-600">
+                    <div className="flex items-center justify-between">
+                    <label htmlFor="sc-wh" className={FIELD_LABEL}>
                         4. Warehousing Date
                     </label>
                     {isWhFilterActive && (
                         <button
                         type="button"
                         onClick={handleClearWhFilter}
-                        className="text-xs font-semibold text-rose-600 hover:underline"
+                        className="min-h-tap min-w-tap text-note font-bold underline underline-offset-4"
                         >
                         Hapus
                         </button>
                     )}
                     </div>
                     <select
+                    id="sc-wh"
                     value={whFrom && whFrom === whTo ? whFrom : ''}
                     onChange={(e) => handlePickWhDate(e.target.value)}
-                    className="mb-1.5 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                    className={`${FIELD} mb-2`}
                     >
                     <option value="">
                         {isWhFilterActive && whFrom !== whTo ? 'Rentang tanggal' : 'Semua tanggal'}
@@ -437,7 +440,7 @@ export default function StockCardPrintModal({
                         onChange={(e) => setWhFrom(e.target.value)}
                         aria-label="Warehousing date dari"
                         title="Warehousing date dari"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                        className={`${FIELD} !px-1.5`}
                     />
                     <input
                         type="date"
@@ -445,11 +448,11 @@ export default function StockCardPrintModal({
                         onChange={(e) => setWhTo(e.target.value)}
                         aria-label="Warehousing date sampai"
                         title="Warehousing date sampai"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                        className={`${FIELD} !px-1.5`}
                     />
                     </div>
                     {isWhFilterActive && (
-                    <p className="mt-1 text-[11px] text-slate-500">
+                    <p className="mt-1.5 text-note text-mute">
                         {whMatchedLocations?.size ?? 0} lokasi punya stok dengan warehousing date ini. Klik &quot;Semua&quot; untuk memilih semuanya.
                     </p>
                     )}
@@ -457,44 +460,41 @@ export default function StockCardPrintModal({
                 </div>
 
                 {/* Pemilih Multiple Location */}
-                <div className="mt-3 flex flex-1 flex-col overflow-hidden">
-                <div className="mb-1.5 flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase text-slate-600">
-                    5. Pilih Lokasi ({selectedLocations.length}/{allLocations.length})
+                <div className="flex flex-col md:min-h-64 md:flex-1">
+                <div className="flex items-center justify-between border-t-[3px] border-ink">
+                    <span className="text-note font-extrabold">
+                    5. Pilih lokasi ({selectedLocations.length}/{allLocations.length})
                     </span>
-                    <div className="flex gap-2 text-xs font-semibold">
+                    <div className="flex text-note font-bold underline underline-offset-4">
                     <button
                         type="button"
                         onClick={handleSelectAllFiltered}
-                        className="text-blue-600 hover:underline"
+                        className="min-h-tap min-w-tap px-2"
                     >
                         Semua
                     </button>
-                    <span className="text-slate-300">|</span>
                     <button
                         type="button"
                         onClick={handleClearSelection}
-                        className="text-rose-600 hover:underline"
+                        className="min-h-tap min-w-tap px-2"
                     >
                         Reset
                     </button>
                     </div>
                 </div>
 
-                <div className="relative mb-2">
-                    <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
-                    <input
+                <input
                     type="text"
                     value={locationSearch}
                     onChange={(e) => setLocationSearch(e.target.value)}
-                    placeholder="Cari kode lokasi (HMS-A001)..."
-                    className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-2.5 text-xs focus:border-blue-500 focus:outline-none"
-                    />
-                </div>
+                    placeholder="Cari kode lokasi (HMS-A001)"
+                    aria-label="Cari kode lokasi"
+                    className={`${FIELD} placeholder:font-normal placeholder:text-mute`}
+                />
 
-                <div className="flex-1 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1.5">
+                <div className="overflow-y-auto border border-t-0 border-mute max-md:max-h-64 md:min-h-32 md:flex-1">
                     {filteredLocations.length === 0 ? (
-                    <p className="py-6 text-center text-xs text-slate-400">
+                    <p className="px-3 py-6 text-center text-note text-mute">
                         {isWhFilterActive
                         ? 'Tidak ada lokasi dengan warehousing date ini'
                         : 'Lokasi tidak ditemukan'}
@@ -507,22 +507,21 @@ export default function StockCardPrintModal({
                         <button
                             key={loc}
                             type="button"
+                            aria-pressed={isChecked}
                             onClick={() => toggleLocation(loc)}
-                            className={`flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs transition ${
-                            isChecked
-                                ? 'bg-blue-50 font-bold text-blue-900'
-                                : 'text-slate-700 hover:bg-slate-100'
+                            className={`flex min-h-tap w-full items-center justify-between gap-2 border-b border-line px-2.5 text-left text-note -outline-offset-4 hover:bg-soft ${
+                            isChecked ? 'bg-soft font-extrabold' : ''
                             }`}
                         >
                             <span className="flex items-center gap-2">
                             {isChecked ? (
-                                <CheckSquare className="h-4 w-4 text-blue-600" />
+                                <CheckSquare size={20} aria-hidden />
                             ) : (
-                                <Square className="h-4 w-4 text-slate-400" />
+                                <Square size={20} aria-hidden className="text-mute" />
                             )}
                             <span>{loc}</span>
                             </span>
-                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                            <span className="tabular-nums text-mute">
                             {count} Lot
                             </span>
                         </button>
@@ -533,29 +532,29 @@ export default function StockCardPrintModal({
                 </div>
 
                 {/* Tombol Eksekusi Print */}
-                <div className="mt-4 pt-2">
+                <div className="mt-3">
                 <button
                     type="button"
                     disabled={selectedLocations.length === 0}
                     onClick={handlePrint}
-                    className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                    className={ACT_PRIMARY}
                 >
-                    <Printer className="h-4 w-4" />
+                    <Printer size={22} aria-hidden />
                     Print {selectedLocations.length > 0 ? `${sheets.length} Lembar A4` : 'Kartu Stock'}
                 </button>
                 </div>
             </div>
 
             {/* AREA PREVIEW & PRINT TARGET (KANAN) */}
-            <div className="flex-1 overflow-auto bg-slate-200/80 p-6">
+            {/* text-sm diwarisi kertas (tinggi baris): jangan diubah, hasil cetak ikut berubah */}
+            <div className="bg-track p-3 text-sm max-md:overflow-x-auto md:flex-1 md:overflow-auto md:p-6">
                 {selectedLocations.length === 0 ? (
-                <div className="flex h-full flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-white/60 p-8 text-center">
-                    <Printer className="mb-3 h-10 w-10 text-slate-400" />
-                    <p className="text-sm font-bold text-slate-700">
-                    Belum Ada Lokasi yang Dipilih
+                <div className="flex h-full min-h-40 flex-col items-center justify-center bg-page p-6 text-center">
+                    <p className="text-lead font-extrabold">
+                    Belum ada lokasi yang dipilih
                     </p>
-                    <p className="mt-1 max-w-md text-xs text-slate-500">
-                    Centang satu atau beberapa lokasi di panel sebelah kiri untuk membuat form Kartu Stock otomatis (A4 Landscape, 1 lokasi per lembar; bersambung kalau LOT banyak).
+                    <p className="mt-1 max-w-md text-note text-mute">
+                    Pilih satu atau beberapa lokasi untuk membuat kartu stock (A4 landscape, 1 lokasi per lembar; bersambung kalau LOT banyak).
                     </p>
                 </div>
                 ) : (

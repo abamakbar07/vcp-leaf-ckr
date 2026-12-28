@@ -114,61 +114,61 @@ export default function MonitoringModal({ po, rit, totalTargetCT, checkerName, n
   const stepBadge = (done: boolean) => <StepBadge done={done} />;
 
   return (
-    <Modal title={`📸 Monitoring Staging (PO: ${po})`} onClose={onClose}>
+    <Modal title="Monitoring staging" onClose={onClose}>
       {loading ? (
-        <p className="text-center text-sm text-gray-500 py-6">⏳ Memuat data monitoring...</p>
+        <p className="text-center text-sm text-mute py-6">Memuat data monitoring...</p>
       ) : (
         <>
-          <p className="text-[11px] text-gray-500 mb-3">
-            Bisa diisi bertahap: simpan foto serrico dulu, kain mori menyusul. Foto tersimpan: <strong>{doneCount}/3</strong>
+          <p className="text-note text-mute mb-3">
+            <strong className="text-ink">PO {po}</strong> · Bisa diisi bertahap: simpan foto serrico dulu, kain mori menyusul. Foto tersimpan: <strong>{doneCount}/3</strong>
             {existing?.inspected_by ? <> · oleh {existing.inspected_by}</> : null}
           </p>
 
           {/* TAHAP 1: SERRICO */}
-          <div className="border border-gray-200 rounded-lg p-3 mb-3">
+          <div className="border border-line p-3 mb-3">
             <div className="flex items-center justify-between mb-2">
-              <span className="font-bold text-sm text-gray-800">1. Serrico Trap</span>
+              <span className="font-bold text-sm text-ink">1. Serrico Trap</span>
               {stepBadge(serricoDone)}
             </div>
             <div className="grid grid-cols-2 gap-2 mb-3">
               <div>
-                <label className="block text-xs font-bold text-gray-500 mb-1">Total Box:</label>
-                <input readOnly value={totalTargetCT} className="w-full min-h-12 border-2 border-gray-200 bg-gray-100 rounded-lg px-3 font-semibold" />
+                <label className="block text-note font-semibold text-mute mb-1">Total Box:</label>
+                <input readOnly value={totalTargetCT} className="w-full min-h-12 border-2 border-line bg-soft px-3 font-semibold" />
               </div>
               <div>
-                <label className="block text-xs font-bold text-gray-500 mb-1">Serrico Qty:</label>
+                <label className="block text-note font-semibold text-mute mb-1">Serrico Qty:</label>
                 <input type="number" inputMode="numeric" min={0} step={1} value={serricoInput}
                   onChange={e => setSerricoInput(e.target.value)}
-                  className="w-full min-h-12 border-2 border-gray-300 rounded-lg px-3 font-semibold" />
-                <span className="block text-[10px] text-gray-400 mt-0.5">Saran: {defaultSerricoQty}</span>
+                  className="w-full min-h-12 border-2 border-mute px-3 font-semibold" />
+                <span className="block text-note text-mute mt-0.5">Saran: {defaultSerricoQty}</span>
               </div>
             </div>
-            {photoField('photo_serrico_out_url', '📷 Foto Serrico (Luar)')}
-            {photoField('photo_serrico_in_url', '📷 Foto Serrico (Dalam)')}
+            {photoField('photo_serrico_out_url', 'Foto Serrico (Luar)')}
+            {photoField('photo_serrico_in_url', 'Foto Serrico (Dalam)')}
           </div>
 
           {/* TAHAP 2: KAIN MORI */}
-          <div className="border border-gray-200 rounded-lg p-3 mb-3">
+          <div className="border border-line p-3 mb-3">
             <div className="flex items-center justify-between mb-2">
-              <span className="font-bold text-sm text-gray-800">2. Kain Mori (penutup)</span>
+              <span className="font-bold text-sm text-ink">2. Kain Mori (penutup)</span>
               {stepBadge(moriDone)}
             </div>
             <div className="mb-3">
-              <label className="block text-xs font-bold text-gray-500 mb-1">Nomor Kain Mori:</label>
+              <label className="block text-note font-semibold text-mute mb-1">Nomor Kain Mori:</label>
               <input type="text" value={kainMori} onChange={e => setKainMori(e.target.value.toUpperCase())} placeholder={defaultMori || 'Contoh: KM-HMS-04'}
-                className="w-full min-h-12 border-2 border-gray-300 rounded-lg px-3 font-semibold uppercase" />
-              <span className="block text-[10px] text-gray-400 mt-0.5">
+                className="w-full min-h-12 border-2 border-mute px-3 font-semibold uppercase" />
+              <span className="block text-note text-mute mt-0.5">
                 {defaultMori ? <>Default: <strong>{defaultMori}</strong> (KM-WH-urutan PO hari ini). </> : null}
                 Nomor ini dipakai lagi di monitoring sebelum loading.
               </span>
             </div>
-            {photoField('photo_mori_url', '📷 Foto Material + Kain Mori')}
+            {photoField('photo_mori_url', 'Foto Material + Kain Mori')}
           </div>
 
-          <button onClick={submit} disabled={busy} className="w-full min-h-12 rounded-lg bg-blue-600 text-white font-bold disabled:opacity-60">
-            {busy ? '⏳ Mengunggah Data...' : '💾 Simpan'}
+          <button onClick={submit} disabled={busy} className="inline-flex w-full items-center justify-center gap-2 min-h-act bg-ink text-lead font-extrabold text-page disabled:opacity-60">
+            {busy ? 'Mengunggah Data...' : 'Simpan'}
           </button>
-          <p className="text-[10px] text-gray-400 text-center mt-1">Tercatat sebagai: {checkerName.trim() || 'anon'}</p>
+          <p className="text-note text-mute text-center mt-1">Tercatat sebagai: {checkerName.trim() || 'anon'}</p>
         </>
       )}
     </Modal>

@@ -4,12 +4,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Undo2 } from 'lucide-react';
 import { api } from '@/lib/apiClient';
-import { BTN_SECONDARY, FIELD, FIELD_LABEL, FIELD_LG } from '@/components/ui/styles';
-import { DccCard, fmtDateTime, fmtNum, type Notify } from '@/components/dcc/ui';
+import { BTN_SECONDARY, FIELD, FIELD_LABEL } from '@/components/ui/styles';
+import { StatusIcon } from '@/components/ui/status';
+import { DccCard, ICON_BTN, ScanLayout, StatusWord, fmtDateTime, fmtNum, type Notify } from '@/components/dcc/ui';
 import {
-  LOCATION_CAPACITY, isOffPlan, lineKey, scanMark,
+  FLAG_LABEL, LOCATION_CAPACITY, isOffPlan, lineKey, scanMark,
   type MovingCheckResponse, type MovingDetail, type MovingLocation, type MovingPlanSn, type MovingScan, type MovingScanResponse,
 } from '@/lib/moving';
+import ScanStage, { LotStatus, PickSummary, type ScanIdle } from '@/components/scanner/ScanStage';
+import { boxName, mark } from '@/components/scanner/scanMark';
+import type { ScanNote } from '@/components/scanner/types';
 import ScanBacklog, { useUnsentWarning, type FailedScan } from '@/components/scan/ScanBacklog';
 import { useStrayScan } from '@/components/scan/scanKeys';
 import { useScanQueue, type QueuedScan } from '@/components/scan/useScanQueue';
@@ -17,37 +21,37 @@ import { MarkBadge } from './MarkBadge';
 import { describeMovingScan, postMovingScan, type MovingScanCtx, type MovingScanOpt } from './postScan';
 import { ScanWarning } from './ScanWarning';
 
+/** Isi panel hasil: jawaban server, atau scan yang gagal terkirim. resent = "sudah tercatat" dari kiriman ulang: box ini tersimpan, bukan scan dobel. */
+type Shown = { res: MovingScanResponse; resent: boolean } | { raw: string; reason: string };
+
 interface Pending { scan: QueuedScan<MovingScanCtx>; move: boolean; res: MovingScanResponse }
 
-export function ScanTab({ detail, onDetail, onReload, notify, paused, onWaiting, failed, onFail, onRemoveFailed }: {
+export function ScanTab({ detail, onDetail, onReload, notify, paused, onWaiting, failed, onFail, onRemoveFailed, actions }: {
   detail: MovingDetail; onDetail: React.Dispatch<React.SetStateAction<MovingDetail | null>>; onReload: () => Promise<void>; notify: Notify;
   /** Dialog halaman sedang terbuka */
   paused: boolean; onWaiting: (n: number) => void;
   /** Scan sesi ini yang belum tersimpan */
   failed: FailedScan<MovingScanCtx>[]; onFail: (f: Omit<FailedScan<MovingScanCtx>, 'id' | 'at'>) => void; onRemoveFailed: (id: string) => void;
+  /** Tombol sesi (Muat ulang, Selesai) */
+  actions?: React.ReactNode;
 }) {
   const { job, lines } = detail;
   const isPlan = job.mode === 'PLAN';
   const bySn = isPlan && job.plan_level === 'SN';
   const [locations, setLocations] = useState<MovingLocation[] | null>(null);
   const [dest, setDest] = useState('');
-  const [destInput, setDestInput] = useState('');
   const [unknownDest, setUnknownDest] = useState('');
-  const [sn, setSn] = useState('');
-  const [last, setLast] = useState<MovingScanResponse | null>(null);
-  // Jawaban "sudah tercatat" dari kiriman ulang: box ini tersimpan, bukan scan dobel
-  const [resent, setResent] = useState(false);
+  const [last, setLast] = useState<(Shown & { seq: number }) | null>(null);
+  const show = useCallback((v: Shown) => setLast(cur => ({ ...v, seq: (cur?.seq ?? 0) + 1 })), []);
   const [pending, setPending] = useState<Pending | null>(null);
   const [cut, setCut] = useState(false);
   const [busy, setBusy] = useState(false);
   const [wave, setWave] = useState('');
   const [checking, setChecking] = useState(false);
-  const [checkInput, setCheckInput] = useState('');
   const [sns, setSns] = useState<MovingPlanSn[]>([]);
   const [checked, setChecked] = useState<MovingCheckResponse | null>(null);
-  const destRef = useRef<HTMLInputElement>(null);
-  const snRef = useRef<HTMLInputElement>(null);
-  const checkRef = useRef<HTMLInputElement>(null);
+  // Satu kolom untuk label lokasi, SN, dan cek SN; artinya mengikuti langkah yang sedang tampil
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     api<{ locations: MovingLocation[] }>('/api/moving/locations').then(r => setLocations(r.locations)).catch(e => notify((e as Error).message, 'error'));
@@ -64,14 +68,17 @@ export function ScanTab({ detail, onDetail, onReload, notify, paused, onWaiting,
 
   useEffect(() => {
     if (pending) return;
-    (checking ? checkRef : dest ? snRef : destRef).current?.focus();
+    inputRef.current?.focus();
   }, [checking, dest, last, pending]);
 
+  // Dibuka dari tengah daftar moving: mulai dari atas
+  useEffect(() => { window.scrollTo(0, 0); }, []);
   // Peringatan bisa muncul di tengah scan box berikutnya: potongan SN jangan tersisa di kolom dan menempel ke scan lain
   useEffect(() => {
     if (!pending) return;
-    setCut(!!snRef.current?.value);
-    setSn('');
+    const el = inputRef.current;
+    setCut(!!el?.value);
+    if (el) el.value = '';
   }, [pending]);
 
   const known = useMemo(() => new Set((locations ?? []).filter(l => l.active).map(l => l.location_id)), [locations]);
@@ -94,18 +101,17 @@ export function ScanTab({ detail, onDetail, onReload, notify, paused, onWaiting,
     return m;
   }, [sns]);
 
-  const chooseDest = (v: string) => { setDest(v); setDestInput(''); setUnknownDest(''); setLast(null); };
+  const chooseDest = (v: string) => { setDest(v); setUnknownDest(''); setLast(null); };
 
   const submitDest = (raw: string) => {
     const v = raw.trim().toUpperCase();
     if (!v) return;
-    if (locations && !known.has(v)) { setUnknownDest(v); setDestInput(''); return; }
+    if (locations && !known.has(v)) { setUnknownDest(v); return; }
     chooseDest(v);
   };
 
   const apply = useCallback((r: MovingScanResponse, moved: boolean) => {
-    setLast(r);
-    setResent(false);
+    show({ res: r, resent: false });
     if (moved) { void onReload(); return; }
     const b = r.box;
     setSns(a => a.map(s => (s.serial_no === b.serial_no ? { ...s, moved: true } : s)));
@@ -120,7 +126,7 @@ export function ScanTab({ detail, onDetail, onReload, notify, paused, onWaiting,
       recent: [row, ...d.recent].slice(0, 30),
       flagged: b.flags.length ? [row, ...d.flagged] : d.flagged,
     }) : d);
-  }, [job.id, onDetail, onReload]);
+  }, [job.id, onDetail, onReload, show]);
 
   const fail = (s: QueuedScan<MovingScanCtx>, reason: string) => onFail({ raw: s.raw, label: s.raw, ctx: s.ctx, reason });
 
@@ -130,15 +136,15 @@ export function ScanTab({ detail, onDetail, onReload, notify, paused, onWaiting,
       const { res: r, already } = await postMovingScan(s.ctx, s.raw, !!s.failedId || !!opt.confirm || !!opt.move, opt);
       if (r.status === 'SAVED' || already) {
         if (s.failedId) onRemoveFailed(s.failedId);
-        if (already) { setLast(r); setResent(true); void onReload(); void loadSns(); } else apply(r, !!opt.move);
+        if (already) { show({ res: r, resent: true }); void onReload(); void loadSns(); } else apply(r, !!opt.move);
         return true;
       }
       navigator.vibrate?.(200);
-      if (r.status === 'DUPLICATE' && r.previous_dest === s.ctx.dest) { setLast(r); setResent(false); return true; }
+      if (r.status === 'DUPLICATE' && r.previous_dest === s.ctx.dest) { show({ res: r, resent: false }); return true; }
       setPending({ scan: s, move: !!opt.move, res: r });
       return false;
     } catch (e) {
-      setLast(null); // panel hijau box sebelumnya jangan tersisa di atas box yang gagal
+      show({ raw: s.raw, reason: (e as Error).message }); // panel hijau box sebelumnya jangan tersisa di atas box yang gagal
       fail(s, (e as Error).message);
       navigator.vibrate?.(400);
       return true;
@@ -150,7 +156,6 @@ export function ScanTab({ detail, onDetail, onReload, notify, paused, onWaiting,
 
   const submitSn = (raw: string) => {
     const v = raw.trim().toUpperCase();
-    setSn('');
     if (!v) return;
     // label lokasi yang di-scan di kolom SN = pindah ke lokasi tujuan itu
     if (known.has(v)) { chooseDest(v); return; }
@@ -183,108 +188,108 @@ export function ScanTab({ detail, onDetail, onReload, notify, paused, onWaiting,
 
   const check = async (raw: string) => {
     const v = raw.trim().toUpperCase();
-    setCheckInput('');
     if (!v) return;
     setBusy(true);
     try { setChecked(await api<MovingCheckResponse>(`/api/moving/jobs/${job.id}/check?sn=${encodeURIComponent(v)}`)); }
     catch (e) { setChecked(null); notify((e as Error).message, 'error'); } finally { setBusy(false); }
   };
 
-  useStrayScan(!pending && !paused, raw => { if (checking) void check(raw); else if (dest) submitSn(raw); else submitDest(raw); });
+  const onRaw = (raw: string) => { if (checking) void check(raw); else if (dest) submitSn(raw); else submitDest(raw); };
+  useStrayScan(!pending && !paused, onRaw);
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const v = e.currentTarget.value;
+    e.currentTarget.value = '';
+    onRaw(v);
+  };
+
+  const destQty = destLines.reduce((s, l) => s + l.qty, 0);
+  const destDone = destLines.reduce((s, l) => s + Math.min(l.done, l.qty), 0);
+  const idle: ScanIdle = !dest ? { note: 'Scan label lokasi tujuan' }
+    : !isPlan ? { note: job.scanned ? `Scan SN box. ${fmtNum(job.scanned)} box sudah di-scan.` : 'Scan SN box' }
+    : !destLines.length ? { note: 'Lokasi ini tidak ada di plan. Scan SN box.' }
+    : { left: destQty - destDone, unit: 'box lagi', note: `${fmtNum(destDone)} dari ${fmtNum(destQty)} box plan ke lokasi ini`, pct: destQty ? (destDone / destQty) * 100 : 100 };
+  const result = useMemo(() => last && { seq: last.seq, items: [noteOf(last, job.mode)] }, [last, job.mode]);
+  const fill = last && 'res' in last && last.res.box.dest_location === dest ? last.res.box.fill ?? null : null;
+  const [label, placeholder] = checking ? ['SN yang dicek', 'Scan SN untuk dicek'] : dest ? ['Scan SN box, atau label lokasi untuk pindah lokasi', 'Siap scan...'] : ['Scan label lokasi tujuan', 'Scan lokasi...'];
+  const stop = () => { setChecking(false); setChecked(null); };
+
+  const stage = (
+    <>
+      {checking ? (
+        <div className="flex min-h-12 items-center gap-2 bg-ink pl-3 text-page">
+          <Search size={20} aria-hidden className="shrink-0" /><strong className="min-w-0 flex-1 text-note">Cek tujuan box. Scan TIDAK disimpan.</strong>
+          <button type="button" onClick={stop} className="inline-flex min-h-12 items-center gap-1 px-3 text-note font-bold underline underline-offset-4 -outline-offset-4">Selesai cek</button>
+        </div>
+      ) : dest && <PickSummary main={dest} rest={fill !== null ? `isi ${fmtNum(fill)} / ${LOCATION_CAPACITY} box` : ''} open={false} onToggle={() => chooseDest('')} />}
+      {checking && <div className="min-h-[45svh] bg-soft p-4">{checked ? <CheckResult r={checked} bySn={bySn} /> : <p className="grid min-h-[38svh] place-items-center text-center text-title font-bold">Scan SN box yang mau dicek</p>}</div>}
+      {!checking && unknownDest && (
+        <div role="alert" className="flex min-h-[45svh] flex-col justify-center gap-4 bg-warn p-4 text-on-gold">
+          <p className="flex items-center gap-3 text-title font-extrabold"><StatusIcon tone="warning" size={48} /><span className="min-w-0 [overflow-wrap:anywhere]">{unknownDest}</span></p>
+          <p className="text-body font-semibold">Tidak ada di master lokasi atau tidak aktif. Scan label lokasi lain, atau:</p>
+          <button type="button" onClick={() => chooseDest(unknownDest)} className="min-h-act border-2 border-on-gold px-3 text-body font-extrabold">Tetap pakai lokasi ini</button>
+        </div>
+      )}
+      <ScanStage result={checking || unknownDest ? null : result} onClear={() => setLast(null)} idle={idle} showPanel={!checking && !unknownDest}
+        inputRef={inputRef} onKeyDown={onKeyDown} placeholder={placeholder} label={label}
+        backlog={<ScanBacklog waiting={waiting} failed={failed} onRetry={f => push({ raw: f.raw, ctx: f.ctx, failedId: f.id })} onRemove={onRemoveFailed} describe={describeMovingScan} />} />
+      <div className="space-y-3 px-3 pt-3 sm:px-4">
+        {!dest && !checking && (
+          <div>
+            <label htmlFor="mv-dest-list" className={FIELD_LABEL}>atau pilih dari daftar</label>
+            <select id="mv-dest-list" value="" onChange={e => chooseDest(e.target.value)} className={`${FIELD} min-h-12 text-body`}>
+              <option value="">Pilih lokasi...</option>
+              {planDests.length > 0 && <optgroup label="Tujuan di plan">{planDests.map(l => <option key={l} value={l}>{l}</option>)}</optgroup>}
+              <optgroup label="Semua lokasi">{[...known].map(l => <option key={l} value={l}>{l}</option>)}</optgroup>
+            </select>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="mr-auto whitespace-nowrap tabular-nums"><strong className="text-title font-extrabold">{fmtNum(job.scanned)}</strong>{isPlan ? ` / ${fmtNum(job.plan_qty)}` : ''} box</p>
+          {isPlan && !checking && <button type="button" onClick={() => setChecking(true)} className={BTN_SECONDARY}><Search size={18} aria-hidden /> Cek tujuan box</button>}
+          {actions}
+        </div>
+      </div>
+    </>
+  );
 
   return (
-    <div className="grid gap-3 lg:grid-cols-2">
-      <div className="min-w-0 space-y-3">
-        <ScanBacklog waiting={waiting} failed={failed} onRetry={f => push({ raw: f.raw, ctx: f.ctx, failedId: f.id })} onRemove={onRemoveFailed} describe={describeMovingScan} />
-        <DccCard title="1. Lokasi tujuan" actions={dest && <button type="button" onClick={() => chooseDest('')} className={BTN_SECONDARY}>Ganti lokasi</button>}>
-          {dest ? (
-            <>
-              <div className="break-all text-xl font-extrabold text-gray-900">{dest}</div>
-              {last?.box.fill != null && last.box.dest_location === dest && <div className="text-xs text-gray-500">Isi lokasi sekarang {fmtNum(last.box.fill)} dari {LOCATION_CAPACITY} box</div>}
-              {isPlan && (destLines.length === 0
-                ? <p className="mt-1 text-xs font-bold text-amber-700">Lokasi ini tidak ada di plan.</p>
-                : (
-                  <ul className="mt-2 max-h-40 divide-y divide-gray-100 overflow-y-auto text-xs">
-                    {destLines.map(l => (
-                      <li key={lineKey(l)} className="flex items-center justify-between gap-2 py-1">
-                        <span className="min-w-0"><b>{l.sku}</b> <span className="text-gray-500">dari {l.source_location ?? 'lokasi mana saja'}</span></span>
-                        <span className={`shrink-0 font-bold tabular-nums ${l.done >= l.qty ? 'text-green-700' : 'text-gray-900'}`}>{l.done}/{l.qty}</span>
-                      </li>
-                    ))}
-                  </ul>
-                ))}
-            </>
-          ) : (
-            <>
-              <form onSubmit={e => { e.preventDefault(); submitDest(destInput); }}>
-                <label htmlFor="mv-dest" className={FIELD_LABEL}>Scan label lokasi</label>
-                <input id="mv-dest" ref={destRef} value={destInput} onChange={e => setDestInput(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false}
-                  placeholder="mis. KR04-HMS-A001-01" className={`${FIELD_LG} font-mono text-base`} />
-              </form>
-              <label htmlFor="mv-dest-list" className={`${FIELD_LABEL} mt-2`}>atau pilih dari daftar</label>
-              <select id="mv-dest-list" value="" onChange={e => chooseDest(e.target.value)} className={FIELD}>
-                <option value="">Pilih lokasi...</option>
-                {planDests.length > 0 && <optgroup label="Tujuan di plan">{planDests.map(l => <option key={l} value={l}>{l}</option>)}</optgroup>}
-                <optgroup label="Semua lokasi">{[...known].map(l => <option key={l} value={l}>{l}</option>)}</optgroup>
-              </select>
-              {unknownDest && (
-                <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800" role="alert">
-                  <b className="break-all">{unknownDest}</b> tidak ada di master lokasi atau tidak aktif.
-                  <button type="button" onClick={() => chooseDest(unknownDest)} className={`${BTN_SECONDARY} mt-2 w-full`}>Tetap pakai lokasi ini</button>
-                </div>
-              )}
-            </>
-          )}
-        </DccCard>
-
-        {dest && (
-          <DccCard title="2. Scan serial number" actions={<span className="text-xs font-bold tabular-nums text-gray-500">{fmtNum(job.scanned)}{isPlan ? ` / ${fmtNum(job.plan_qty)}` : ''} box</span>}>
-            {last && <LastResult r={last} mode={job.mode} resent={resent} />}
-            <form onSubmit={e => { e.preventDefault(); submitSn(sn); }}>
-              <label htmlFor="mv-sn" className={FIELD_LABEL}>Scan SN box, atau label lokasi untuk pindah lokasi</label>
-              <input id="mv-sn" ref={snRef} value={sn} onChange={e => setSn(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false}
-                placeholder="Scan SN berikutnya..." className={`${FIELD_LG} min-h-12 font-mono text-base`} />
-            </form>
+    <>
+      <ScanLayout stage={stage}>
+        {isPlan && dest && destLines.length > 0 && (
+          <DccCard title="Plan ke lokasi ini">
+            <ul>
+              {destLines.map(l => (
+                <li key={lineKey(l)} className="flex items-center justify-between gap-3 border-b border-line py-2">
+                  <span className="min-w-0"><strong className="text-body">{l.sku}</strong> <span className="block text-note text-mute">dari {l.source_location ?? 'lokasi mana saja'}</span></span>
+                  <span className="flex shrink-0 items-center gap-3 text-body font-bold tabular-nums">{l.done}/{l.qty} <LotStatus tone={l.done >= l.qty ? 'done' : l.done > 0 ? 'part' : 'open'}>{l.done >= l.qty ? 'Selesai' : l.done > 0 ? 'Sebagian' : 'Belum'}</LotStatus></span>
+                </li>
+              ))}
+            </ul>
           </DccCard>
         )}
-
-        {isPlan && (
-          <DccCard title="Cek SN" actions={<button type="button" onClick={() => { setChecking(c => !c); setChecked(null); }} className={BTN_SECONDARY}><Search size={14} aria-hidden /> {checking ? 'Tutup' : 'Cek tujuan box'}</button>}>
-            {!checking ? <p className="text-xs text-gray-500">Lihat tujuan box menurut plan tanpa menyimpan scan.</p> : (
-              <>
-                <form onSubmit={e => { e.preventDefault(); void check(checkInput); }}>
-                  <input ref={checkRef} value={checkInput} onChange={e => setCheckInput(e.target.value)} aria-label="SN yang dicek" autoComplete="off" autoCapitalize="characters" spellCheck={false}
-                    placeholder="Scan SN untuk dicek..." className={`${FIELD_LG} font-mono text-base`} />
-                </form>
-                {checked && <CheckResult r={checked} bySn={bySn} />}
-              </>
-            )}
-          </DccCard>
-        )}
-      </div>
-
-      <div className="min-w-0 space-y-3">
         {isPlan && (
           <DccCard title="Box yang belum dipindah" actions={waves.length > 1 && (
-            <select aria-label="Pilih wave" value={wave} onChange={e => setWave(e.target.value)} className="min-h-10 rounded-md border border-gray-300 bg-white px-2 text-sm font-semibold">
+            <select aria-label="Pilih wave" value={wave} onChange={e => setWave(e.target.value)} className={`${FIELD} !w-auto`}>
               <option value="">Semua wave</option>{waves.map(w => <option key={w} value={w}>Wave {w}</option>)}
             </select>
           )}>
-            {bySource.length === 0 ? <p className="text-xs font-bold text-green-700">Semua box di pilihan ini sudah dipindah.</p> : (
-              <div className="max-h-[55vh] overflow-y-auto">
+            {bySource.length === 0 ? <StatusWord tone="success">Semua box di pilihan ini sudah dipindah.</StatusWord> : (
+              <div className="max-h-[60vh] overflow-y-auto">
                 {bySource.map(([src, a]) => (
-                  <details key={src} className="border-t border-gray-100 first:border-t-0">
-                    <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-xs">
-                      <b className="font-mono">{src}</b><span className="tabular-nums text-gray-500">sisa {fmtNum(a.reduce((s, l) => s + l.qty - l.done, 0))} box</span>
+                  <details key={src} className="border-b border-line">
+                    <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-2 -outline-offset-4">
+                      <b className="min-w-0 text-body [overflow-wrap:anywhere]">{src}</b><span className="shrink-0 text-note tabular-nums text-mute">sisa {fmtNum(a.reduce((s, l) => s + l.qty - l.done, 0))} box</span>
                     </summary>
-                    <ul className="mb-2 divide-y divide-gray-100 text-xs">
+                    <ul className="mb-2 border-l-4 border-line pl-3">
                       {a.map(l => (
-                        <li key={lineKey(l)} className="py-1">
+                        <li key={lineKey(l)} className="py-1.5 text-note">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="min-w-0"><b>{l.sku}</b> ke <span className="font-mono">{l.dest_location}</span></span>
-                            <span className="shrink-0 tabular-nums">{l.done}/{l.qty}</span>
+                            <span className="min-w-0"><b>{l.sku}</b> ke {l.dest_location}</span>
+                            <span className="shrink-0 font-bold tabular-nums">{l.done}/{l.qty}</span>
                           </div>
-                          {bySn && <ul className="mt-1 break-all font-mono text-gray-600">{(snsOf.get(lineKey(l)) ?? []).map(n => <li key={n} className="py-0.5">{n}</li>)}</ul>}
+                          {bySn && <ul className="mt-1 font-mono text-mute [overflow-wrap:anywhere]">{(snsOf.get(lineKey(l)) ?? []).map(n => <li key={n} className="py-0.5">{n}</li>)}</ul>}
                         </li>
                       ))}
                     </ul>
@@ -295,41 +300,48 @@ export function ScanTab({ detail, onDetail, onReload, notify, paused, onWaiting,
           </DccCard>
         )}
         <DccCard title="Scan terakhir">
-          {detail.recent.length === 0 ? <p className="text-xs text-gray-500">Belum ada scan.</p> : (
-            <ul className="max-h-[55vh] divide-y divide-gray-100 overflow-y-auto text-xs">
+          {detail.recent.length === 0 ? <p className="text-note text-mute">Belum ada scan.</p> : (
+            <ul className="max-h-[60vh] overflow-y-auto">
               {detail.recent.map(s => (
-                <li key={s.id} className="flex items-center gap-2 py-1.5">
-                  <div className="min-w-0 flex-1">
-                    <div className="break-all font-mono">{s.serial_no}</div>
-                    <div className="text-[11px] text-gray-500">{s.sku ?? 'SKU tidak diketahui'} · ke {s.dest_location} · {fmtDateTime(s.scanned_at)}{s.scanned_by ? ` · ${s.scanned_by}` : ''}</div>
+                <li key={s.id} className="flex items-center gap-1 border-b border-line py-1.5">
+                  <div className="min-w-0 flex-1 text-note">
+                    <div className="font-mono font-bold [overflow-wrap:anywhere]">{s.serial_no}</div>
+                    <div className="text-mute">{s.sku ?? 'SKU tidak diketahui'} · ke {s.dest_location} · {fmtDateTime(s.scanned_at)}{s.scanned_by ? ` · ${s.scanned_by}` : ''}</div>
+                    <MarkBadge mode={job.mode} flags={s.flags} />
                   </div>
-                  <MarkBadge mode={job.mode} flags={s.flags} />
-                  <button type="button" disabled={busy || waiting > 0} onClick={() => void undo(s)} aria-label={`Batalkan scan ${s.serial_no}`} title="Batalkan scan"
-                    className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-md text-gray-500 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"><Undo2 size={15} aria-hidden /></button>
+                  <button type="button" disabled={busy || waiting > 0} onClick={() => void undo(s)} aria-label={`Batalkan scan ${s.serial_no}`} title="Batalkan scan" className={ICON_BTN}><Undo2 size={20} aria-hidden /></button>
                 </li>
               ))}
             </ul>
           )}
         </DccCard>
-      </div>
+      </ScanLayout>
 
       {pending && <ScanWarning key={`${pending.scan.raw}-${pending.res.status}`} res={pending.res} dest={pending.scan.ctx.dest} busy={busy} cut={cut} onDecide={decide} />}
-    </div>
+    </>
   );
 }
 
-function LastResult({ r, mode, resent }: { r: MovingScanResponse; mode: 'PLAN' | 'MANUAL'; resent: boolean }) {
-  const b = r.box;
-  const dup = r.status === 'DUPLICATE';
-  const cls = dup && !resent ? 'bg-amber-300 text-gray-900' : isOffPlan(b.flags) ? 'bg-red-600 text-white' : b.flags.length ? 'bg-amber-300 text-gray-900' : 'bg-green-600 text-white';
-  return (
-    <div className={`mb-3 rounded-lg p-3 text-sm ${cls}`} role="status" aria-live="polite">
-      <div className="font-extrabold">{dup ? (resent ? 'Sudah tersimpan di lokasi ini' : 'Sudah di-scan di lokasi ini') : `Tersimpan: ${scanMark(mode, b.flags)}`}</div>
-      <div className="break-all font-mono text-xs">{b.serial_no}</div>
-      {!dup && <div className="text-xs">{b.sku ?? 'SKU tidak diketahui'}{b.source_location ? ` · dari ${b.source_location}` : ''}{b.line_qty ? ` · ${(b.line_done ?? 0) + 1} dari ${b.line_qty} box` : ''}</div>}
-      {!dup && b.fill === null && <div className="text-xs">Isi lokasi tidak bisa dicek (tidak ada di IB terbaru)</div>}
-    </div>
-  );
+/** Barcode lengkap, kalau judul panel memakai nama box singkat */
+const sn = (raw: string) => (boxName(raw) === raw ? '' : `${raw}\n`);
+
+/** Isi panel hasil. Box yang tersimpan tapi bertanda = kuning: sudah tercatat, tapi perlu perhatian. */
+function noteOf(v: Shown, mode: 'PLAN' | 'MANUAL'): ScanNote {
+  if (!('res' in v)) return { type: 'error', mark: mark('Belum tersimpan', v.raw), msg: `${sn(v.raw)}${v.reason}` };
+  const b = v.res.box;
+  const lines = (...a: (string | false)[]) => a.filter(Boolean).join('\n');
+  if (v.res.status === 'DUPLICATE') {
+    return { type: v.resent ? 'success' : 'warning', mark: mark(v.resent ? 'Tersimpan' : 'Sudah di-scan', b.serial_no), msg: `${sn(b.serial_no)}${v.resent ? 'Sudah tersimpan di lokasi ini' : 'Sudah di-scan di lokasi ini'}` };
+  }
+  return {
+    type: b.flags.length ? 'warning' : 'success', mark: mark('Tersimpan', b.serial_no),
+    msg: lines(
+      b.flags.length > 0 && `${scanMark(mode, b.flags)}: ${b.flags.map(f => FLAG_LABEL[f]).join(', ')}`,
+      sn(b.serial_no).trim(),
+      `${b.sku ?? 'SKU tidak diketahui'}${b.source_location ? ` · dari ${b.source_location}` : ''}${b.line_qty ? ` · ${(b.line_done ?? 0) + 1} dari ${b.line_qty} box` : ''}`,
+      b.fill === null && 'Isi lokasi tidak bisa dicek (tidak ada di IB terbaru)',
+    ),
+  };
 }
 
 function CheckResult({ r, bySn }: { r: MovingCheckResponse; bySn: boolean }) {
@@ -337,17 +349,19 @@ function CheckResult({ r, bySn }: { r: MovingCheckResponse; bySn: boolean }) {
   const full = b.dests.length > 0 && b.dests.every(d => d.done >= d.qty);
   const suggested = full ? -1 : b.dests.findIndex(d => d.done < d.qty);
   return (
-    <div className="mt-3 rounded-lg border border-gray-200 p-3 text-xs" role="status" aria-live="polite">
-      <div className="break-all font-mono font-bold">{b.serial_no}</div>
-      <div className="text-gray-500">{b.known ? `${b.sku} · ${b.source_location ?? '-'}` : 'SN tidak ada di IB'}</div>
-      {r.scan && <div className="mt-1 font-bold text-green-700">Sudah dipindah ke {r.scan.dest_location}, {fmtDateTime(r.scan.scanned_at)}{r.scan.scanned_by ? ` oleh ${r.scan.scanned_by}` : ''}</div>}
-      {(b.known || bySn) && b.dests.length === 0 && <div className="mt-1 font-bold text-red-700">{bySn ? 'SN' : 'SKU'} ini tidak ada di plan</div>}
-      {full && !bySn && <div className="mt-1 font-bold text-amber-700">Qty plan sudah penuh</div>}
+    <div role="status" aria-live="polite">
+      <p className="font-mono text-body font-bold [overflow-wrap:anywhere]">{b.serial_no}</p>
+      <p className="text-note text-mute">{b.known ? `${b.sku} · ${b.source_location ?? '-'}` : 'SN tidak ada di IB'}</p>
+      {r.scan && <StatusWord tone="success" className="mt-2 !text-body">Sudah dipindah ke {r.scan.dest_location}, {fmtDateTime(r.scan.scanned_at)}{r.scan.scanned_by ? ` oleh ${r.scan.scanned_by}` : ''}</StatusWord>}
+      {(b.known || bySn) && b.dests.length === 0 && <StatusWord tone="error" className="mt-3 !text-lead">{bySn ? 'SN' : 'SKU'} ini tidak ada di plan</StatusWord>}
+      {full && !bySn && <StatusWord tone="warning" className="mt-3 !text-lead">Qty plan sudah penuh</StatusWord>}
       {b.dests.map((d, i) => (
-        <div key={`${d.dest}-${d.source ?? ''}`} className="mt-2 flex flex-wrap items-center gap-2">
-          <span className="font-mono text-base font-extrabold text-gray-900">{d.dest}</span>
-          {!bySn && i === suggested && <span className="rounded bg-green-600 px-1.5 py-0.5 text-[11px] font-bold text-white">Disarankan</span>}
-          <span className="text-gray-500">{bySn ? '' : `sisa ${Math.max(0, d.qty - d.done)} dari ${d.qty} box · `}wave {d.wave}{d.source && d.source !== b.source_location ? ` · plan dari ${d.source}` : ''}</span>
+        <div key={`${d.dest}-${d.source ?? ''}`} className="mt-3 border-t border-line pt-2">
+          <p className="text-title font-extrabold [overflow-wrap:anywhere]">{d.dest}</p>
+          <p className="flex flex-wrap items-center gap-x-2 text-note text-mute">
+            {!bySn && i === suggested && <StatusWord tone="success">Disarankan</StatusWord>}
+            <span>{bySn ? '' : `sisa ${Math.max(0, d.qty - d.done)} dari ${d.qty} box · `}wave {d.wave}{d.source && d.source !== b.source_location ? ` · plan dari ${d.source}` : ''}</span>
+          </p>
         </div>
       ))}
     </div>

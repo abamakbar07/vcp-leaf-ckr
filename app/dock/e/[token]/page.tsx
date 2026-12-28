@@ -16,7 +16,7 @@ async function WithToken({ params }: { params: PageProps<'/dock/e/[token]'>['par
 
 export default function DriverEvidencePage({ params }: PageProps<'/dock/e/[token]'>) {
   return (
-    <Suspense fallback={<main className="min-h-screen bg-gray-50 p-10 text-center text-gray-400">⏳ Memuat...</main>}>
+    <Suspense fallback={<main className="min-h-screen bg-page p-10 text-center text-body text-mute">Memuat...</main>}>
       <WithToken params={params} />
     </Suspense>
   );

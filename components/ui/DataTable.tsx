@@ -21,6 +21,7 @@ import {
   type Table,
   type VisibilityState,
 } from '@tanstack/react-table';
+import { ArrowDown, ArrowUp, ArrowUpDown, Columns3, ListFilter, X } from 'lucide-react';
 
 export type FilterKind = 'text' | 'select' | 'range';
 
@@ -128,7 +129,7 @@ function ColumnFilter<T>({ column, onChanged }: { column: Column<T, unknown>; on
   const kind = column.columnDef.meta?.filter;
   const value = column.getFilterValue();
   const setValue = (v: unknown) => { column.setFilterValue(v); onChanged(); };
-  const inputCls = 'w-full min-w-0 h-7 rounded border border-gray-300 bg-white px-1.5 text-[11px] font-semibold text-gray-900';
+  const inputCls = 'w-full min-w-0 min-h-tap border border-mute bg-white px-1.5 text-xs font-semibold text-gray-900';
 
   if (kind === 'select') {
     const order = column.columnDef.meta?.selectOrder;
@@ -185,7 +186,7 @@ export interface DataTableProps<T> {
 }
 
 export default function DataTable<T>({
-  table, emptyText = 'Tidak ada data.', loading, loadingText = 'Memuat...', maxHeightClass = 'max-h-[520px]', tableClassName = 'w-full text-xs',
+  table, emptyText = 'Tidak ada data.', loading, loadingText = 'Memuat...', maxHeightClass = 'max-h-[520px]', tableClassName = 'w-full text-xs sm:text-note',
   searchPlaceholder = 'Cari di semua kolom...', defaultShowFilters = false, toolbarExtra, rowClassName, onRowClick, renderSubRow,
 }: DataTableProps<T>) {
   const [showFilters, setShowFilters] = useState(defaultShowFilters);
@@ -203,7 +204,7 @@ export default function DataTable<T>({
   const safeIndex = Math.min(pageIndex, pageCount - 1);
   useEffect(() => { if (paginated && safeIndex !== pageIndex) table.setPageIndex(safeIndex); }, [paginated, safeIndex, pageIndex, table]);
 
-  const btn = 'px-2.5 min-h-8 rounded-md border border-gray-300 bg-white text-[11px] font-bold text-gray-700 disabled:opacity-40';
+  const btn = 'inline-flex min-h-tap min-w-tap items-center justify-center gap-1.5 border border-mute bg-page px-3 text-note font-semibold text-ink hover:bg-soft disabled:opacity-40';
   const resetFilters = () => { table.resetColumnFilters(true); table.setGlobalFilter(''); table.setPageIndex(0); };
 
   return (
@@ -213,33 +214,33 @@ export default function DataTable<T>({
           value={(table.getState().globalFilter as string) ?? ''}
           onChange={e => { table.setGlobalFilter(e.target.value); table.setPageIndex(0); }}
           placeholder={searchPlaceholder}
-          className="flex-1 min-w-[160px] min-h-8 rounded-md border border-gray-300 bg-white px-2.5 text-xs font-semibold"
+          className="flex-1 min-w-[160px] min-h-tap border border-mute bg-white px-2.5 text-note font-semibold"
         />
         {filterable && (
-          <button type="button" onClick={() => setShowFilters(s => !s)} className={`${btn} ${showFilters ? '!bg-gray-900 !text-white !border-gray-900' : ''}`}>
-            ⚲ Filter kolom{table.getState().columnFilters.length > 0 ? ` (${table.getState().columnFilters.length})` : ''}
+          <button type="button" onClick={() => setShowFilters(s => !s)} className={`${btn} ${showFilters ? '!bg-ink !text-page !border-ink' : ''}`}>
+            <ListFilter size={16} aria-hidden /> Filter kolom{table.getState().columnFilters.length > 0 ? ` (${table.getState().columnFilters.length})` : ''}
           </button>
         )}
         <details className="relative">
-          <summary className={`${btn} list-none cursor-pointer inline-flex items-center select-none`}>☰ Kolom</summary>
-          <div className="absolute right-0 z-30 mt-1 w-48 max-h-72 overflow-auto rounded-md border border-gray-200 bg-white p-2 shadow-lg">
+          <summary className={`${btn} list-none cursor-pointer select-none`}><Columns3 size={16} aria-hidden /> Kolom</summary>
+          <div className="absolute right-0 z-30 mt-1 w-48 max-h-72 overflow-auto border-2 border-ink bg-page p-2 shadow-lg">
             {table.getAllLeafColumns().filter(c => c.getCanHide()).map(c => (
-              <label key={c.id} className="flex items-center gap-2 py-0.5 text-xs font-semibold cursor-pointer">
+              <label key={c.id} className="flex min-h-tap items-center gap-2 text-note font-semibold cursor-pointer">
                 <input type="checkbox" className="accent-gray-900" checked={c.getIsVisible()} onChange={c.getToggleVisibilityHandler()} /> {colLabel(c)}
               </label>
             ))}
           </div>
         </details>
         {(active || sorted) && (
-          <button type="button" onClick={() => { resetFilters(); table.resetSorting(true); }} className={`${btn} !text-red-700`}>✕ Reset</button>
+          <button type="button" onClick={() => { resetFilters(); table.resetSorting(true); }} className={btn}><X size={16} aria-hidden /> Reset</button>
         )}
         {toolbarExtra}
-        <span className="ml-auto text-[11px] text-gray-500">{active ? `${filtered} dari ${total}` : total} baris{sorted && ' · shift+klik header untuk sort bertingkat'}</span>
+        <span className="ml-auto text-xs text-mute">{active ? `${filtered} dari ${total}` : total} baris{sorted && ' · shift+klik header untuk sort bertingkat'}</span>
       </div>
 
-      <div className={`${maxHeightClass} overflow-auto border border-gray-200 rounded-md`}>
+      <div className={`${maxHeightClass} overflow-auto border-y border-line`}>
         <table className={tableClassName}>
-          <thead className="bg-gray-900 text-white sticky top-0 z-10">
+          <thead className="sticky top-0 z-10 bg-soft text-ink shadow-[inset_0_-3px_0_var(--ink)]">
             {table.getHeaderGroups().map(hg => (
               <tr key={hg.id}>
                 {hg.headers.map(h => {
@@ -252,9 +253,10 @@ export default function DataTable<T>({
                       aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : undefined}>
                       {h.isPlaceholder ? null : canSort ? (
                         <button type="button" onClick={h.column.getToggleSortingHandler()} title="Klik untuk sort, shift+klik untuk sort bertingkat"
-                          className={`inline-flex items-center gap-1 font-bold hover:text-amber-300 ${dir ? 'text-amber-300' : ''}`}>
+                          className={`inline-flex min-h-tap items-center gap-1 lg:min-h-8 font-bold hover:underline ${dir ? 'underline underline-offset-4' : ''}`}>
                           {flexRender(h.column.columnDef.header, h.getContext())}
-                          <span className="text-[10px] opacity-80">{dir === 'asc' ? '▲' : dir === 'desc' ? '▼' : '↕'}{dir && table.getState().sorting.length > 1 ? idx + 1 : ''}</span>
+                          {dir === 'asc' ? <ArrowUp size={14} aria-hidden /> : dir === 'desc' ? <ArrowDown size={14} aria-hidden /> : <ArrowUpDown size={14} aria-hidden className="text-mute" />}
+                          <span className="text-xs">{dir && table.getState().sorting.length > 1 ? idx + 1 : ''}</span>
                         </button>
                       ) : flexRender(h.column.columnDef.header, h.getContext())}
                     </th>
@@ -263,7 +265,7 @@ export default function DataTable<T>({
               </tr>
             ))}
             {showFilters && filterable && (
-              <tr className="bg-gray-800">
+              <tr>
                 {leaf.map(c => (
                   <th key={c.id} className="px-1.5 py-1 font-normal align-top">{c.getCanFilter() ? <ColumnFilter column={c} onChanged={() => table.setPageIndex(0)} /> : null}</th>
                 ))}
@@ -280,7 +282,7 @@ export default function DataTable<T>({
             {!loading && rows.map(row => (
               <Fragment key={row.id}>
                 <tr onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  className={`border-b ${onRowClick ? 'cursor-pointer hover:bg-amber-50' : ''} ${rowClassName?.(row) ?? ''}`}>
+                  className={`border-b ${onRowClick ? 'cursor-pointer hover:bg-soft' : ''} ${rowClassName?.(row) ?? ''}`}>
                   {row.getVisibleCells().map(cell => (
                     <td key={cell.id} className={`p-2 ${alignCls(cell.column.columnDef.meta?.align)} ${cell.column.columnDef.meta?.className ?? ''}`}>
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -297,9 +299,9 @@ export default function DataTable<T>({
       </div>
 
       {paginated && (
-        <div className="flex flex-wrap justify-end items-center gap-2 mt-2 text-xs text-gray-500">
+        <div className="flex flex-wrap justify-end items-center gap-2 mt-2 text-note text-mute">
           <label className="inline-flex items-center gap-1">Per halaman
-            <select value={pageSize} onChange={e => { table.setPageSize(Number(e.target.value)); table.setPageIndex(0); }} className="min-h-8 rounded-md border border-gray-300 bg-white px-1 font-bold text-gray-700">
+            <select value={pageSize} onChange={e => { table.setPageSize(Number(e.target.value)); table.setPageIndex(0); }} className="min-h-tap border border-mute bg-white px-1 font-bold text-gray-700">
               {[25, 50, 100, 200].map(n => <option key={n} value={n}>{n}</option>)}
             </select>
           </label>

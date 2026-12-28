@@ -146,37 +146,37 @@ export default function SfpWeighingModal({ po, rit, date, checkerName, notify, o
     }
   };
 
-  const lbl = 'block text-xs font-bold text-gray-500 mb-1';
-  const inp = 'w-full min-h-12 border-2 border-gray-300 rounded-lg px-3 font-semibold';
+  const lbl = 'block text-note font-semibold text-mute mb-1';
+  const inp = 'w-full min-h-12 border-2 border-mute px-3 font-semibold';
   const cell = (label: string, value: string, strong = false) => (
     <div className="flex justify-between gap-2 py-0.5">
-      <span className="text-gray-500">{label}</span>
+      <span className="text-mute">{label}</span>
       <span className={`tabular-nums ${strong ? 'font-extrabold' : 'font-semibold'}`}>{value}</span>
     </div>
   );
 
-  const photoGroup = (category: SfpPhotoCategory, icon: string) => {
+  const photoGroup = (category: SfpPhotoCategory) => {
     const list = photos.filter(p => p.category === category);
     return (
-      <div className="border border-gray-200 rounded-lg p-2">
+      <div className="border border-line p-2">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-bold text-gray-700">{icon} {SFP_PHOTO_LABEL[category]} <span className="text-gray-500">({list.length})</span></span>
-          <label className={`min-h-10 px-3 inline-flex items-center rounded-md text-xs font-bold cursor-pointer ${uploading ? 'bg-gray-300 text-gray-600' : 'bg-indigo-600 text-white'}`}>
-            {uploading === category ? '⏳ Upload...' : '＋ Tambah foto'}
+          <span className="text-note font-bold text-ink">{SFP_PHOTO_LABEL[category]} <span className="text-mute">({list.length})</span></span>
+          <label className={`min-h-tap px-3 inline-flex items-center text-note font-bold cursor-pointer ${uploading ? 'bg-track text-mute' : 'bg-ink text-page'}`}>
+            {uploading === category ? 'Upload...' : 'Tambah foto'}
             <input type="file" accept="image/*" capture="environment" multiple className="hidden" disabled={!!uploading}
               onChange={e => { const f = e.target.files; addPhotos(category, f).finally(() => { e.target.value = ''; }); }} />
           </label>
         </div>
-        {list.length === 0 ? <p className="text-[11px] text-gray-400">Belum ada foto.</p> : (
+        {list.length === 0 ? <p className="text-note text-mute">Belum ada foto.</p> : (
           <div className="flex flex-wrap gap-2">
             {list.map(p => (
-              <div key={p.id} className="relative">
+              <div key={p.id}>
                 <a href={p.photo_url} target="_blank" rel="noreferrer">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={p.photo_url} alt={SFP_PHOTO_LABEL[category]} className="w-16 h-16 object-cover rounded-md border border-gray-200" />
+                  <img src={p.photo_url} alt={SFP_PHOTO_LABEL[category]} className="w-20 h-20 object-cover border border-line" />
                 </a>
                 <button onClick={() => removePhoto(p)} aria-label="Hapus foto"
-                  className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-red-600 text-white text-xs font-bold leading-none">×</button>
+                  className="mt-1 block min-h-tap w-20 border border-mute text-note font-bold">Hapus</button>
               </div>
             ))}
           </div>
@@ -186,48 +186,48 @@ export default function SfpWeighingModal({ po, rit, date, checkerName, notify, o
   };
 
   return (
-    <Modal title={`⚖️ Penimbangan Box SFP (PO: ${po})`} onClose={onClose} accent="border-indigo-500" wide>
-      <p className="text-[11px] text-gray-500 mb-3">Referensi: PO <b>{po}</b> · ETA <b>{rit.slice(0, 5)}</b> · Tgl {date || '-'}</p>
+    <Modal title="Timbang box SFP" onClose={onClose} wide>
+      <p className="text-note text-mute mb-3">Referensi: PO <b>{po}</b> · ETA <b>{rit.slice(0, 5)}</b> · Tgl {date || '-'}</p>
 
       {/* 1. TIMBANG PER BOX */}
-      <div className="border border-gray-200 rounded-lg p-3 mb-3">
-        <div className="font-bold text-sm text-gray-800">1. Timbang box</div>
-        <p className="text-[11px] text-gray-500 mb-2">Simpan timbangan otomatis juga mencatat scan monitoring box ini (Target Lot Progress ikut naik), jadi tidak perlu scan dua kali.</p>
+      <div className="border border-line p-3 mb-3">
+        <div className="text-lead font-extrabold text-ink">1. Timbang box</div>
+        <p className="text-note text-mute mb-2">Simpan timbangan otomatis juga mencatat scan monitoring box ini (Target Lot Progress ikut naik), jadi tidak perlu scan dua kali.</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-2">
           <div>
             <label className={lbl}>Serial No (scan barcode):</label>
             <input ref={snRef} value={snRaw} onChange={e => setSnRaw(e.target.value)} onKeyDown={onSnKey} autoFocus
               autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="Scan SN box..."
               className={`${inp} font-mono text-sm ${parsed && !parsed.isValid ? 'border-red-400' : ''}`} />
-            {parsed && !parsed.isValid && <span className="block text-[11px] text-red-600 mt-0.5">{parsed.message}</span>}
+            {parsed && !parsed.isValid && <span className="block text-note text-bad-ink mt-0.5">{parsed.message}</span>}
           </div>
           <div>
             <label className={lbl}>Actual Weight (kg):</label>
             <input ref={actualRef} type="text" inputMode="decimal" value={actual} onChange={e => setActual(e.target.value.replace(/[^0-9.,]/g, ''))}
               onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }}
               placeholder="0.00" disabled={!valid}
-              className={`${inp} text-xl text-center disabled:bg-gray-100 ${bad ? 'border-red-500 text-red-700' : calc ? 'border-green-600' : ''}`} />
+              className={`${inp} text-xl text-center disabled:bg-soft ${bad ? 'border-red-500 text-bad-ink' : calc ? 'border-green-600' : ''}`} />
           </div>
         </div>
 
         {valid && (
-          <div className="text-xs bg-gray-50 border border-gray-200 rounded-lg p-2 mb-2 grid grid-cols-3 gap-2">
-            <div><span className="text-gray-500 block">Item</span><b>{valid.lotCode}</b></div>
-            <div><span className="text-gray-500 block">Gross Weight</span><b className="tabular-nums">{fmtKg(valid.grossWeight)}</b></div>
-            <div><span className="text-gray-500 block">Net Weight</span><b className="tabular-nums">{fmtKg(valid.netWeight)}</b></div>
+          <div className="text-note bg-soft border border-line p-2 mb-2 grid grid-cols-3 gap-2">
+            <div><span className="text-mute block">Item</span><b>{valid.lotCode}</b></div>
+            <div><span className="text-mute block">Gross Weight</span><b className="tabular-nums">{fmtKg(valid.grossWeight)}</b></div>
+            <div><span className="text-mute block">Net Weight</span><b className="tabular-nums">{fmtKg(valid.netWeight)}</b></div>
             {prev && (
-              <div className="col-span-3 text-amber-800 bg-amber-50 rounded p-1.5">
-                ⚠️ Box ini sudah ditimbang {fmtWib(prev.weighed_at)} ({fmtKg(Number(prev.actual_weight_kg))} kg, {prev.status}). Simpan lagi = timbang ulang.
+              <div className="col-span-3 text-warn-ink bg-soft rounded p-1.5">
+                Box ini sudah ditimbang {fmtWib(prev.weighed_at)} ({fmtKg(Number(prev.actual_weight_kg))} kg, {prev.status}). Simpan lagi = timbang ulang.
               </div>
             )}
           </div>
         )}
 
         {/* HASIL HITUNG LIVE */}
-        <div className={`rounded-lg border-2 p-3 mb-3 text-xs ${bad ? 'border-red-500 bg-red-50' : calc ? 'border-green-500 bg-green-50' : 'border-gray-200 bg-gray-50'}`}>
+        <div className={`rounded-lg border-2 p-3 mb-3 text-note ${bad ? 'border-red-500 bg-red-50' : calc ? 'border-green-500 bg-green-50' : 'border-line bg-soft'}`}>
           <div className="flex items-center justify-between mb-2">
-            <span className="font-bold text-gray-700">Hasil hitung (berbasis Net)</span>
-            <span className={`px-3 py-1 rounded-md font-extrabold text-sm ${bad ? 'bg-red-600 text-white' : calc ? 'bg-green-700 text-white' : 'bg-gray-200 text-gray-500'}`}>
+            <span className="font-bold text-ink">Hasil hitung (berbasis Net)</span>
+            <span className={`px-3 py-1 font-extrabold text-sm ${bad ? 'bg-bad text-on-status' : calc ? 'bg-ok text-on-status' : 'bg-gray-200 text-mute'}`}>
               {calc ? calc.status : '—'}
             </span>
           </div>
@@ -243,24 +243,24 @@ export default function SfpWeighingModal({ po, rit, date, checkerName, notify, o
           </div>
         </div>
 
-        <button onClick={submit} disabled={busy || !calc} className="w-full min-h-12 rounded-lg bg-indigo-600 text-white font-bold disabled:opacity-50">
-          {busy ? '⏳ Menyimpan...' : '💾 Simpan Timbangan'}
+        <button onClick={submit} disabled={busy || !calc} className="inline-flex w-full items-center justify-center gap-2 min-h-act bg-ink text-lead font-extrabold text-page disabled:opacity-60">
+          {busy ? 'Menyimpan...' : 'Simpan Timbangan'}
         </button>
-        <p className="text-[10px] text-gray-400 text-center mt-1">Tercatat sebagai: {checkerName.trim() || 'anon'}</p>
+        <p className="text-note text-mute text-center mt-1">Tercatat sebagai: {checkerName.trim() || 'anon'}</p>
       </div>
 
       {/* 2. FOTO EVIDENCE (per TANGGAL-PO-RIT, jumlah bebas) */}
-      <div className="border border-gray-200 rounded-lg p-3 mb-3 space-y-2">
-        <div className="font-bold text-sm text-gray-800">2. Foto evidence PO ini</div>
-        <p className="text-[11px] text-gray-500">Tidak perlu per box: tambahkan foto angka timbangan dan kondisi bottom kapan saja, berapa pun jumlahnya.</p>
-        {photoGroup('WEIGHT', '⚖️')}
-        {photoGroup('BOTTOM', '📦')}
+      <div className="border border-line p-3 mb-3 space-y-2">
+        <div className="text-lead font-extrabold text-ink">2. Foto evidence PO ini</div>
+        <p className="text-note text-mute">Tidak perlu per box: tambahkan foto angka timbangan dan kondisi bottom kapan saja, berapa pun jumlahnya.</p>
+        {photoGroup('WEIGHT')}
+        {photoGroup('BOTTOM')}
       </div>
 
       {/* 3. BOX SUDAH DITIMBANG */}
       <div className="space-y-2">
-        <div className="font-bold text-sm text-gray-800">3. Box ditimbang di PO ini</div>
-        {loading ? <p className="text-center text-xs text-gray-500 py-3">⏳ Memuat...</p> : (
+        <div className="text-lead font-extrabold text-ink">3. Box ditimbang di PO ini</div>
+        {loading ? <p className="text-center text-note text-mute py-3">Memuat...</p> : (
           <>
             <SfpSummary rows={records} />
             <SfpRecordTable rows={records} showPo={false} onDelete={removeRecord} />

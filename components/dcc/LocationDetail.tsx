@@ -4,7 +4,9 @@ import { useEffect, useState } from 'react';
 import { api } from '@/lib/apiClient';
 import { DCC_STATUS_LABEL, type DccCountDetail, type DccLocRow } from '@/lib/dcc';
 import { VoidCountDialog } from './VoidCountDialog';
-import { DccCard, ResultBadge, fmtDate, fmtDateTime, fmtNum, fmtPct, type Notify } from './ui';
+import { ACT_PRIMARY, BTN, BTN_SECONDARY } from '@/components/ui/styles';
+import { LotStatus } from '@/components/scanner/ScanStage';
+import { ResultBadge, StatusWord, fmtDate, fmtDateTime, fmtNum, fmtPct, type Notify } from './ui';
 
 interface HistRow { id: number; attempt_no: number; status: string; work_date: string; closed_by: string | null; started_by: string | null; accuracy: number | null; scanned_boxes: number; baseline_boxes: number; ib_as_of_date: string | null; void_reason: string | null }
 
@@ -33,19 +35,19 @@ export function LocationDetail({ loc, cycleId, canScan, onCount, notify, onChang
     try { setDetail((await api<{ count: DccCountDetail }>(`/api/dcc/counts/${loc.count_id}`)).count); } catch { setDetail(null); }
   };
 
-  if (!loc) return <DccCard><p className="text-xs text-gray-500">Klik lokasi di heatmap untuk melihat detail.</p></DccCard>;
+  if (!loc) return <p className="border-t-[3px] border-ink py-3 text-body text-mute">Pilih lokasi di denah untuk melihat detail.</p>;
 
   const row = (a: string, b: React.ReactNode) => (
-    <div className="flex justify-between gap-3 border-b border-gray-100 py-1 text-xs"><span className="text-gray-500">{a}</span><span className="text-right font-semibold text-gray-900">{b}</span></div>
+    <div className="flex justify-between gap-3 border-b border-line py-1.5 text-note"><span className="text-mute">{a}</span><span className="text-right font-bold">{b}</span></div>
   );
   const status = !loc.active ? 'Tidak aktif' : !loc.included ? 'Tidak ikut DCC' : !loc.in_cycle ? 'Tidak di siklus ini' : DCC_STATUS_LABEL[loc.status ?? 'BELUM'];
 
   return (
-    <DccCard>
-      <h3 className="break-all text-base font-extrabold text-gray-900">{loc.location_id}</h3>
-      <div className="mt-1 flex flex-wrap gap-1.5">
-        <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${loc.status === 'SELESAI' ? 'bg-green-600 text-white' : loc.status === 'SEDANG' ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-700'}`}>{status}</span>
-        {loc.planned_date && <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-800">Rencana {fmtDate(loc.planned_date)}</span>}
+    <section>
+      <h3 className="text-lead font-extrabold [overflow-wrap:anywhere]">{loc.location_id}</h3>
+      <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+        <LotStatus tone={loc.status === 'SELESAI' ? 'done' : loc.status === 'SEDANG' ? 'part' : 'open'}>{status}</LotStatus>
+        {loc.planned_date && <StatusWord>Rencana {fmtDate(loc.planned_date)}</StatusWord>}
       </div>
       <div className="mt-2">
         {row('Denah / zone group', `${loc.layout} / ${loc.zone_group}`)}
@@ -66,49 +68,47 @@ export function LocationDetail({ loc, cycleId, canScan, onCount, notify, onChang
       </div>
 
       {canScan && loc.in_cycle && loc.active && (
-        <button type="button" onClick={() => onCount(loc.location_id)} className="mt-3 min-h-10 w-full rounded-lg bg-blue-600 px-3 text-xs font-bold text-white hover:bg-blue-700">
+        <button type="button" onClick={() => onCount(loc.location_id)} className={`${ACT_PRIMARY} mt-3`}>
           {loc.status === 'SEDANG' ? 'Lanjutkan hitung' : loc.status === 'SELESAI' ? 'Hitung ulang' : 'Mulai hitung'}
         </button>
       )}
 
       {canScan && loc.status === 'SEDANG' && loc.count_id && (
-        <button type="button" onClick={() => setVoiding(true)} className="mt-2 min-h-10 w-full rounded-lg border border-red-300 bg-white px-3 text-xs font-bold text-red-700 hover:bg-red-50">Batalkan hitungan</button>
+        <button type="button" onClick={() => setVoiding(true)} className={`${BTN} mt-2 w-full border border-bad-ink text-bad-ink hover:bg-soft`}>Batalkan hitungan</button>
       )}
       <VoidCountDialog target={voiding && loc.count_id ? { countId: loc.count_id, locationId: loc.location_id } : null} notify={notify}
         onClose={() => setVoiding(false)} onDone={() => { setVoiding(false); onChanged(); }} />
 
       {loc.status === 'SELESAI' && loc.count_id && !showItems && (
-        <button type="button" onClick={loadItems} className="mt-2 min-h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-xs font-bold text-gray-800 hover:bg-gray-100">Lihat daftar selisih</button>
+        <button type="button" onClick={loadItems} className={`${BTN_SECONDARY} mt-2 w-full`}>Lihat daftar selisih</button>
       )}
       {showItems && (
-        <div className="mt-2 max-h-72 overflow-y-auto">
-          {!detail ? <p className="text-xs text-gray-400">Memuat...</p> : detail.items.length === 0 ? <p className="text-xs text-green-700">Tidak ada selisih.</p> : (
-            <table className="w-full text-[11px]">
-              <tbody>
-                {detail.items.map(it => (
-                  <tr key={it.serial_no} className="border-b border-gray-100 align-top">
-                    <td className="py-1 pr-1 font-mono break-all">{it.serial_no}<div className="font-sans text-gray-500">{it.sku || ''}{it.ib_location_id && it.ib_location_id !== loc.location_id ? ` · IB: ${it.ib_location_id}` : ''}</div></td>
-                    <td className="py-1 text-right"><ResultBadge result={it.result} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <div className="mt-3 max-h-80 overflow-y-auto border-t border-ink">
+          {!detail ? <p className="py-3 text-note text-mute">Memuat...</p> : detail.items.length === 0 ? <StatusWord tone="success" className="py-3">Tidak ada selisih.</StatusWord> : (
+            <ul>
+              {detail.items.map(it => (
+                <li key={it.serial_no} className="border-b border-line py-1.5 text-note">
+                  <p className="font-mono font-bold [overflow-wrap:anywhere]">{it.serial_no}</p>
+                  <p className="flex flex-wrap gap-x-3"><ResultBadge result={it.result} /><span className="text-mute">{it.sku || ''}{it.ib_location_id && it.ib_location_id !== loc.location_id ? ` · IB: ${it.ib_location_id}` : ''}</span></p>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       )}
 
       {hist && hist.length > 0 && (
-        <div className="mt-3">
-          <div className="mb-1 text-[11px] font-bold text-gray-500">Riwayat hitung</div>
+        <div className="mt-4">
+          <div className="mb-1 text-note font-bold">Riwayat hitung</div>
           {hist.map(h => (
-            <div key={h.id} className="flex justify-between gap-2 border-b border-gray-100 py-1 text-[11px]">
+            <div key={h.id} className="flex justify-between gap-2 border-b border-line py-1.5 text-note">
               <span>#{h.attempt_no} · {fmtDate(h.work_date)} · {h.closed_by || h.started_by || '-'}</span>
-              <span className="font-semibold">{h.status === 'VOID' ? `Batal${h.void_reason ? ` (${h.void_reason})` : ''}` : h.status === 'OPEN' ? 'Sedang' : `${fmtPct(h.accuracy === null ? null : Number(h.accuracy))} · ${h.scanned_boxes}/${h.baseline_boxes}`}</span>
+              <span className="text-right font-bold">{h.status === 'VOID' ? `Batal${h.void_reason ? ` (${h.void_reason})` : ''}` : h.status === 'OPEN' ? 'Sedang' : `${fmtPct(h.accuracy === null ? null : Number(h.accuracy))} · ${h.scanned_boxes}/${h.baseline_boxes}`}</span>
             </div>
           ))}
         </div>
       )}
-      {loc.done_at && <p className="mt-2 text-[10px] text-gray-400">Selesai {fmtDateTime(loc.done_at)}</p>}
-    </DccCard>
+      {loc.done_at && <p className="mt-2 text-note text-mute">Selesai {fmtDateTime(loc.done_at)}</p>}
+    </section>
   );
 }

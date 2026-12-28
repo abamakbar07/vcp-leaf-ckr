@@ -24,10 +24,10 @@ export default function CollapsingHeader({ full, compact }: { full: ReactNode; c
       <div
         aria-hidden={!collapsed}
         inert={!collapsed}
-        className={`fixed inset-x-0 top-0 z-40 border-b border-gray-200 bg-white/95 shadow-md backdrop-blur supports-[backdrop-filter]:bg-white/80 transition-transform duration-200 motion-reduce:transition-none ${
+        className={`fixed inset-x-0 top-0 z-40 report-no-print border-b-[3px] border-ink bg-page transition-transform duration-200 motion-reduce:transition-none ${
           collapsed ? 'translate-y-0' : '-translate-y-full'}`}
       >
-        <div className="max-w-2xl mx-auto px-3 sm:px-5 py-2">{compact}</div>
+        <div className="mx-auto max-w-3xl px-4 pt-1">{compact}</div>
       </div>
     </>
   );
@@ -36,18 +36,18 @@ export default function CollapsingHeader({ full, compact }: { full: ReactNode; c
 /** Tombol kecil kembali ke atas (dipakai di bar ringkas) */
 export function ScrollTopButton({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
-    <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className={`text-left min-w-0 ${className}`}>
+    <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className={`min-h-tap min-w-0 text-left ${className}`}>
       {children}
     </button>
   );
 }
 
-/** Chip lompat ke bagian report (anchor #id) */
+/** Tautan lompat ke bagian report (anchor #id) */
 export function SectionNav({ items }: { items: [string, string][] }) {
   return (
-    <nav className="flex gap-1.5 mt-1.5 overflow-x-auto" aria-label="Lompat ke bagian">
+    <nav className="flex gap-5 overflow-x-auto" aria-label="Lompat ke bagian">
       {items.map(([id, label]) => (
-        <a key={id} href={`#${id}`} className="flex-none px-2.5 min-h-7 inline-flex items-center rounded-full bg-gray-100 text-[11px] font-bold text-gray-700">{label}</a>
+        <a key={id} href={`#${id}`} className="inline-flex min-h-tap flex-none items-center text-note font-bold underline underline-offset-4">{label}</a>
       ))}
     </nav>
   );

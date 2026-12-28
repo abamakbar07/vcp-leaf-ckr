@@ -2,6 +2,8 @@
 // Scan yang masih menunggu dikirim + scan yang gagal tersimpan. Yang gagal tetap tampil (juga setelah halaman dimuat ulang)
 // sampai berhasil dikirim ulang atau dihapus operator.
 import { useCallback, useEffect, useState } from 'react';
+import { LoaderCircle } from 'lucide-react';
+import { StatusIcon } from '@/components/ui/status';
 
 export interface FailedScan<C = unknown> {
   id: string;
@@ -67,23 +69,23 @@ export default function ScanBacklog<C>({ waiting, failed, onRetry, onRemove, des
   return (
     <div className="mb-3 space-y-2">
       {waiting > 0 && (
-        <div role="status" className="rounded-lg border border-blue-300 bg-blue-50 px-3 py-2 text-sm font-bold text-blue-900">
-          {waiting} scan sedang dikirim
+        <div role="status" className="flex min-h-tap items-center gap-2.5 border-2 border-ink bg-page px-3 text-body font-bold text-ink">
+          <LoaderCircle size={22} aria-hidden className="shrink-0 motion-safe:animate-spin" />{waiting} scan sedang dikirim
         </div>
       )}
       {failed.length > 0 && (
-        <div role="alert" className="rounded-lg border-2 border-red-600 bg-red-50 p-3 text-red-900">
-          <p className="font-extrabold">{failed.length} box BELUM tersimpan</p>
-          <ul className="mt-2 space-y-2">
+        <div role="alert" className="border-2 border-bad bg-page text-ink">
+          <p className="flex min-h-tap items-center gap-2.5 bg-bad px-3 text-body font-extrabold text-on-status"><StatusIcon tone="error" size={24} />{failed.length} box BELUM tersimpan</p>
+          <ul>
             {failed.map(f => (
-              <li key={f.id} className="flex flex-wrap items-center gap-2 border-t border-red-200 pt-2">
-                <span className="min-w-0 flex-1 basis-40 text-sm">
-                  <strong className="block break-words font-mono">{f.label}</strong>
-                  {describe && <span className="block text-xs">{describe(f.ctx)}</span>}
-                  <span className="block text-xs">{f.reason}</span>
+              <li key={f.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line px-3 py-2.5 first:border-t-0">
+                <span className="min-w-0 flex-1 basis-48 text-note">
+                  <strong className="block font-mono text-body [overflow-wrap:anywhere]">{f.label}</strong>
+                  {describe && <span className="block">{describe(f.ctx)}</span>}
+                  <span className="block text-mute">{f.reason}</span>
                 </span>
-                <button type="button" onClick={() => onRetry(f)} className="min-h-11 rounded-lg bg-red-700 px-3 text-sm font-bold text-white">Kirim ulang</button>
-                <button type="button" onClick={() => onRemove(f.id)} aria-label={`Hapus ${f.label} dari daftar`} className="min-h-11 rounded-lg border border-red-300 bg-white px-3 text-sm font-bold text-red-900">Hapus</button>
+                <button type="button" onClick={() => onRetry(f)} className="min-h-12 flex-auto bg-ink px-4 text-body font-extrabold text-page">Kirim ulang</button>
+                <button type="button" onClick={() => onRemove(f.id)} aria-label={`Hapus ${f.label} dari daftar`} className="min-h-12 border-2 border-ink bg-page px-4 text-body font-bold text-ink">Hapus</button>
               </li>
             ))}
           </ul>

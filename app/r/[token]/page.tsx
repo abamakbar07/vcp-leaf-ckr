@@ -9,7 +9,10 @@ import {
   PUBLIC_REFRESH_SECONDS, REPORT_PATH_PREFIX, fmtDate, fmtDateTime, fmtEta,
 } from '@/config/reportShare';
 import type { SfpWeighingSummary } from '@/lib/reports/sfpWeighingReport';
-import { STAGE_BADGE_CLS } from '@/lib/stage';
+import { STAGE_TONE } from '@/components/dashboard/tones';
+import { Meter, StatusChip } from '@/components/ui/status';
+import { ACT_SECONDARY } from '@/components/ui/styles';
+import { ReportFacts, ReportFooter, ReportFrame, ReportSection, ReportTimeline, WeighingCounts } from '@/components/reports/ReportParts';
 import { baseUrl, recordView, resolveToken } from '@/lib/reports/shareLinks';
 import { loadDispatchReport, loadOrderReport, type EvidenceReport, type Progress } from '@/lib/reports/evidenceData';
 import type { EvidencePhoto, PreloadInfo } from '@/lib/reports/shipmentData';
@@ -69,13 +72,11 @@ export async function generateMetadata({ params }: PageProps<'/r/[token]'>): Pro
 
 export default function ReportPage({ params }: PageProps<'/r/[token]'>) {
   return (
-    <main className="min-h-screen bg-gray-50 text-gray-900">
-      <div className="max-w-2xl mx-auto p-3 sm:p-5">
-        <Suspense fallback={<Skeleton />}>
-          {params.then(({ token }) => <ReportContent token={token} />)}
-        </Suspense>
-      </div>
-    </main>
+    <ReportFrame>
+      <Suspense fallback={<Skeleton />}>
+        {params.then(({ token }) => <ReportContent token={token} />)}
+      </Suspense>
+    </ReportFrame>
   );
 }
 
@@ -93,32 +94,19 @@ async function ReportContent({ token }: { token: string }) {
   return (
     <>
       <CollapsingHeader full={<Header r={r} />} compact={<CompactHeader r={r} />} />
-      <Section id="progres" title="Progres">
+      <ReportSection id="progres" title="Progres">
         <ProgressBlock p={r.progress} />
         {r.kind === 'dispatch' && <PoList r={r} />}
-        {r.kind === 'order' && <div className="mt-3 pt-3 border-t border-gray-100"><PreloadLine p={r.preload} /></div>}
-      </Section>
+        {r.kind === 'order' && <div className="mt-4 border-t border-line pt-3"><PreloadLine p={r.preload} /></div>}
+      </ReportSection>
       {r.kind === 'order' && r.weighing && <WeighingBlock token={token} s={r.weighing} />}
-      <Section id="timeline" title="Riwayat Proses">
-        <ol className="relative border-l-2 border-gray-200 ml-2">
-          {r.timeline.map(t => (
-            <li key={t.key} className="ml-4 pb-3 last:pb-0">
-              <span className={`absolute -left-[9px] mt-1 w-4 h-4 rounded-full border-2 ${t.done ? 'bg-green-600 border-green-600' : 'bg-white border-gray-300'}`} />
-              <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-                <span className={`text-sm font-bold ${t.done ? 'text-gray-900' : 'text-gray-400'}`}>{t.label}</span>
-                <span className="text-xs text-gray-500 tabular-nums">{t.at ? fmtDateTime(t.at) : t.done ? '' : 'Belum'}</span>
-              </div>
-              {t.detail && <div className="text-xs text-gray-500">{t.detail}</div>}
-            </li>
-          ))}
-        </ol>
-      </Section>
-      <Section id="foto" title={`Foto Bukti (${r.photoCount})`}>
+      <ReportSection id="timeline" title="Riwayat proses">
+        <ReportTimeline items={r.timeline} />
+      </ReportSection>
+      <ReportSection id="foto" title={`Foto bukti (${r.photoCount})`}>
         <PhotoGallery groups={galleryGroups(r)} />
-      </Section>
-      <footer className="text-center text-[11px] text-gray-400 py-4">
-        Data diambil langsung dari sistem ASSA VCP. Halaman memuat ulang otomatis tiap {PUBLIC_REFRESH_SECONDS} detik.
-      </footer>
+      </ReportSection>
+      <ReportFooter />
     </>
   );
 }
@@ -130,34 +118,30 @@ function Header({ r }: { r: EvidenceReport }) {
   // Laporan armada: WH, tanggal & ETA jadi sorotan utama (bukan nomor mobil)
   const highlight: [string, string][] = [['WH', r.wh || '-'], ['Tanggal', fmtDate(r.date)], ['ETA', fmtEta(r.eta)]];
   return (
-    <header className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-3">
-      <div className="flex items-start justify-between gap-3 mb-3">
-        <div>
-          <div className="text-[11px] font-bold uppercase tracking-wide text-gray-500">{r.kind === 'order' ? 'Laporan Bukti Pengiriman' : 'Laporan Bukti Armada'}</div>
-          {r.kind === 'order' && <h1 className="text-lg font-extrabold leading-tight">PO {r.po}{r.wh && <span className="ml-2 align-middle px-1.5 py-0.5 rounded bg-gray-900 text-white text-xs font-extrabold">{r.wh}</span>}</h1>}
+    <header className="mb-8">
+      <div className="mb-4">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-note font-semibold text-mute">{r.kind === 'order' ? 'Laporan bukti pengiriman' : 'Laporan bukti armada'}</p>
+          <StatusChip tone={STAGE_TONE[r.stage]} className="shrink-0 !text-body">{r.stageLabel}</StatusChip>
         </div>
-        <span className={`flex-none px-2.5 py-1 rounded-md text-xs font-extrabold ${STAGE_BADGE_CLS[r.stage]}`}>{r.stageLabel}</span>
+        {r.kind === 'order' && <h1 className="mt-1 break-words text-head font-extrabold tracking-tight">PO {r.po}{r.wh && <span className="ml-2 text-title text-mute">{r.wh}</span>}</h1>}
       </div>
       {r.kind !== 'order' && (
         <>
           <h1 className="sr-only">{`${r.wh || ''} ${fmtDate(r.date)} ETA ${fmtEta(r.eta)}`}</h1>
-          <div className="grid grid-cols-3 gap-2 mb-3">
+          <div aria-hidden className="mb-4 grid grid-cols-[auto_1fr_auto] gap-x-6 border-y-[3px] border-ink py-2">
             {highlight.map(([k, v]) => (
-              <div key={k} className="rounded-lg bg-gray-900 text-white px-2.5 py-2 min-w-0">
-                <div className="text-[10px] font-bold uppercase tracking-wide text-gray-300">{k}</div>
-                <div className="text-lg sm:text-xl font-extrabold leading-tight tabular-nums break-words">{v}</div>
+              <div key={k} className="min-w-0">
+                <div className="text-note text-mute">{k}</div>
+                <div className="break-words text-title font-extrabold tabular-nums sm:text-head">{v}</div>
               </div>
             ))}
           </div>
         </>
       )}
-      <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
-        {rows.map(([k, v]) => (
-          <div key={k}><dt className="text-[11px] text-gray-500">{k}</dt><dd className="font-bold break-words">{v}</dd></div>
-        ))}
-      </dl>
-      <div className="flex flex-wrap items-center justify-between gap-2 mt-3 pt-3 border-t border-gray-100">
-        <span className="text-xs text-gray-600">Terakhir diperbarui: <strong>{r.lastUpdated ? fmtDateTime(r.lastUpdated) : '-'}</strong></span>
+      <ReportFacts rows={rows} />
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+        <span className="text-note text-mute">Terakhir diperbarui: <strong className="text-ink">{r.lastUpdated ? fmtDateTime(r.lastUpdated) : '-'}</strong></span>
         <AutoRefresh seconds={PUBLIC_REFRESH_SECONDS} />
       </div>
     </header>
@@ -170,19 +154,19 @@ function CompactHeader({ r }: { r: EvidenceReport }) {
     r.kind === 'order' ? `ETA ${fmtEta(r.eta)}` : '',
     r.kind === 'order' ? r.vehicle : r.kind === 'dispatch' ? [r.vehicle, `${r.orders.length} PO`].filter(Boolean).join(' · ') : '',
     r.container,
-    `📷 ${r.photoCount}`,
+    `${r.photoCount} foto`,
     r.lastUpdated ? `diperbarui ${fmtDateTime(r.lastUpdated)}` : '',
   ].filter(Boolean).join(' · ');
   return (
     <>
       <div className="flex items-center justify-between gap-2">
         <ScrollTopButton className="flex-1">
-          <span className="block text-[10px] font-bold uppercase tracking-wide text-gray-500 leading-none">{r.kind === 'order' ? 'Bukti Pengiriman' : 'Bukti Armada'}</span>
-          <span className="block font-extrabold text-sm leading-tight truncate">{title}</span>
+          <span className="block text-note text-mute">{r.kind === 'order' ? 'Bukti Pengiriman' : 'Bukti Armada'}</span>
+          <span className="block truncate text-body font-extrabold">{title}</span>
         </ScrollTopButton>
-        <span className={`flex-none px-2 py-0.5 rounded-md text-[11px] font-extrabold ${STAGE_BADGE_CLS[r.stage]}`}>{r.stageLabel}</span>
+        <StatusChip tone={STAGE_TONE[r.stage]}>{r.stageLabel}</StatusChip>
       </div>
-      <div className="text-[11px] text-gray-600 truncate tabular-nums mt-0.5">{info}</div>
+      <div className="truncate text-note text-mute tabular-nums">{info}</div>
       <SectionNav items={[['progres', 'Progres'], ...(r.kind === 'order' && r.weighing ? [['timbang', 'Timbang'] as [string, string]] : []), ['timeline', 'Riwayat'], ['foto', `Foto (${r.photoCount})`]]} />
     </>
   );
@@ -192,66 +176,51 @@ function CompactHeader({ r }: { r: EvidenceReport }) {
 function WeighingBlock({ token, s }: { token: string; s: SfpWeighingSummary }) {
   const any = s.boxes > 0 || s.photosWeight + s.photosBottom > 0;
   return (
-    <Section id="timbang" title="Penimbangan Box">
+    <ReportSection id="timbang" title="Penimbangan box">
       {any ? (
         <>
-          <div className="grid grid-cols-3 gap-2 text-center mb-2">
-            <div className="rounded-lg bg-gray-50 border border-gray-200 p-2"><div className="text-[10px] font-bold text-gray-500 uppercase">Box ditimbang</div><div className="text-lg font-extrabold tabular-nums">{s.boxes}</div></div>
-            <div className="rounded-lg bg-green-50 border border-green-200 p-2"><div className="text-[10px] font-bold text-green-800 uppercase">OK</div><div className="text-lg font-extrabold tabular-nums text-green-800">{s.ok}</div></div>
-            <div className={`rounded-lg p-2 border ${s.notOk ? 'bg-red-50 border-red-300' : 'bg-gray-50 border-gray-200'}`}><div className={`text-[10px] font-bold uppercase ${s.notOk ? 'text-red-700' : 'text-gray-500'}`}>NOT OK</div><div className={`text-lg font-extrabold tabular-nums ${s.notOk ? 'text-red-700' : ''}`}>{s.notOk}</div></div>
-          </div>
-          <div className="text-xs text-gray-600 mb-3">Foto timbangan <strong>{s.photosWeight}</strong> · foto bottom <strong>{s.photosBottom}</strong>{s.photosWeight + s.photosBottom === 0 ? ' (belum ada foto)' : ''}</div>
-          <a href={`${REPORT_PATH_PREFIX}${token}/timbang`} className="block w-full text-center min-h-11 leading-[2.75rem] rounded-lg bg-indigo-600 text-white text-sm font-bold">
-            ⚖️ Lihat evidence penimbangan
-          </a>
+          <WeighingCounts boxes={s.boxes} ok={s.ok} notOk={s.notOk} />
+          <p className="mb-3 text-note text-mute">Foto timbangan <strong className="text-ink">{s.photosWeight}</strong> · foto bottom <strong className="text-ink">{s.photosBottom}</strong>{s.photosWeight + s.photosBottom === 0 ? ' (belum ada foto)' : ''}</p>
+          <a href={`${REPORT_PATH_PREFIX}${token}/timbang`} className={`${ACT_SECONDARY} report-no-print`}>Lihat evidence penimbangan</a>
         </>
       ) : (
-        <p className="text-xs text-gray-500">Tidak ada penimbangan untuk PO ini.</p>
+        <p className="text-body text-mute">Tidak ada penimbangan untuk PO ini.</p>
       )}
-    </Section>
+    </ReportSection>
   );
 }
 
-function Section({ id, title, children }: { id?: string; title: string; children: React.ReactNode }) {
-  return (
-    <section id={id} className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-3 scroll-mt-28">
-      <h2 className="font-bold text-sm mb-3">{title}</h2>
-      {children}
-    </section>
-  );
-}
-
-function Bar({ label, value, total, color, sub }: { label: string; value: number; total: number; color: string; sub: string }) {
+function Bar({ label, value, total, sub }: { label: string; value: number; total: number; sub: string }) {
   const pct = total > 0 ? Math.min(100, Math.round((value / total) * 100)) : 0;
   return (
-    <div>
-      <div className="flex justify-between text-xs font-bold"><span>{label}</span><span className="tabular-nums">{pct}%</span></div>
-      <div className="bg-gray-200 rounded h-2.5 overflow-hidden my-1"><div className={`h-full ${color}`} style={{ width: `${pct}%` }} /></div>
-      <div className="text-[11px] text-gray-500 tabular-nums">{sub}</div>
+    <div className="report-keep">
+      <div className="flex items-baseline justify-between text-body font-bold"><span>{label}</span><span className="tabular-nums">{pct}%</span></div>
+      <Meter value={value} total={total} className="my-1 h-2.5" />
+      <div className="text-note text-mute tabular-nums">{sub}</div>
     </div>
   );
 }
 
 function ProgressBlock({ p }: { p: Progress }) {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      <Bar label="Scan monitoring" value={p.scanned} total={p.target} color="bg-gray-900" sub={`${p.scanned} / ${p.target} CT · ${p.boxes} boks`} />
-      <Bar label="Muat ke truk" value={p.loaded} total={p.target} color="bg-orange-500" sub={`${p.loaded} / ${p.target} CT · ${p.loadedBoxes}/${p.boxes} boks`} />
+    <div className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 print:grid-cols-2">
+      <Bar label="Scan monitoring" value={p.scanned} total={p.target} sub={`${p.scanned} / ${p.target} CT · ${p.boxes} boks`} />
+      <Bar label="Muat ke truk" value={p.loaded} total={p.target} sub={`${p.loaded} / ${p.target} CT · ${p.loadedBoxes}/${p.boxes} boks`} />
     </div>
   );
 }
 
 function PoList({ r }: { r: Extract<EvidenceReport, { kind: 'dispatch' }> }) {
   return (
-    <ul className="mt-4 divide-y divide-gray-100 border-t border-gray-100">
+    <ul className="mt-4 border-t border-line">
       {r.orders.map(o => (
-        <li key={o.po} className="py-2 flex items-center justify-between gap-2 text-sm">
+        <li key={o.po} className="report-keep flex flex-wrap items-start justify-between gap-x-3 gap-y-1 border-b border-line py-2.5">
           <div className="min-w-0">
-            <div className="font-bold">PO {o.po}</div>
-            <div className="text-[11px] text-gray-500 tabular-nums">{o.blend || '-'} · muat {o.progress.loaded}/{o.progress.target} CT · 📷 {o.photos.length}</div>
+            <div className="break-words text-body font-bold">PO {o.po}</div>
+            <div className="text-note text-mute tabular-nums">{o.blend || '-'} · muat {o.progress.loaded}/{o.progress.target} CT · {o.photos.length} foto</div>
             <PreloadLine p={o.preload} />
           </div>
-          <span className={`flex-none px-2 py-0.5 rounded text-[11px] font-extrabold ${STAGE_BADGE_CLS[o.stage]}`}>{o.stageLabel}</span>
+          <StatusChip tone={STAGE_TONE[o.stage]}>{o.stageLabel}</StatusChip>
         </li>
       ))}
     </ul>
@@ -259,12 +228,12 @@ function PoList({ r }: { r: Extract<EvidenceReport, { kind: 'dispatch' }> }) {
 }
 
 function PreloadLine({ p }: { p: PreloadInfo | null }) {
-  if (!p) return <div className="text-[11px] text-gray-400">Pre-loading: belum dicek</div>;
+  if (!p) return <div className="text-note text-mute">Pre-loading: belum dicek</div>;
   return (
-    <div className="text-[11px] text-gray-600">
-      Pre-loading: {p.complete ? '✅ lengkap' : 'sebagian'}
+    <div className="text-note text-mute">
+      Pre-loading: <strong className="text-ink">{p.complete ? 'lengkap' : 'sebagian'}</strong>
       {p.kainMori ? <> · kain mori {p.kainMori}</> : null}
-      {' · '}beetle <strong className={p.beetle > 0 ? 'text-red-600' : 'text-green-700'}>{p.beetle}</strong>
+      {' · '}beetle <strong className={p.beetle > 0 ? 'text-bad-ink' : 'text-ink'}>{p.beetle}</strong>
     </div>
   );
 }
@@ -287,10 +256,11 @@ function galleryGroups(r: EvidenceReport): GalleryGroup[] {
 
 function Skeleton() {
   return (
-    <div className="animate-pulse space-y-3" aria-label="Memuat laporan">
-      <div className="h-40 bg-white rounded-xl border border-gray-200" />
-      <div className="h-24 bg-white rounded-xl border border-gray-200" />
-      <div className="h-64 bg-white rounded-xl border border-gray-200" />
+    <div className="space-y-8" role="status">
+      <p className="text-note text-mute">Memuat laporan...</p>
+      <div className="h-40 bg-soft" />
+      <div className="h-24 bg-soft" />
+      <div className="h-64 bg-soft" />
     </div>
   );
 }

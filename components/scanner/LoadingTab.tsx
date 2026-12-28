@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 import { MutableRefObject, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { api } from '@/lib/apiClient';
 import { useStrayScan } from '@/components/scan/scanKeys';
 import { parseHMSBarcode, getISOWeek } from '@/lib/utils';
@@ -9,7 +10,11 @@ import PreloadMonitoringModal, { type PreloadRow } from './PreloadMonitoringModa
 import { monitorProgress } from '@/lib/preloadMonitoring';
 import GenerateReportButton from '@/components/reports/GenerateReportButton';
 import type { ScanCtx } from './useScanQueue';
-import { LoadState, Notify, Order } from './types';
+import { ACT_PRIMARY } from '@/components/ui/styles';
+import { StatusIcon } from '@/components/ui/status';
+import ScanStage, { LotStatus, PickField, PickSummary, ProgressBar, type ScanIdle } from './ScanStage';
+import { mark, shortDate, shortTime } from './scanMark';
+import { LoadState, Notify, Order, ScanResult } from './types';
 
 type LoadingCtx = Extract<ScanCtx, { tab: 'loading' }>;
 const LOAD_TIMEOUT_MS = 15000;
@@ -29,6 +34,8 @@ interface Props {
   /** Diisi tab ini: dipanggil setelah 1 box tersimpan. true = box ada di RIT yang sedang tampil (pesan sudah ditampilkan) */
   loadedListenerRef: MutableRefObject<((ctx: LoadingCtx) => boolean) | null>;
   backlog: ReactNode;
+  result: ScanResult | null;
+  onClearResult: () => void;
   onDone: () => void; // dipanggil setelah dispatch selesai (kembali ke tab Picking)
 }
 
@@ -37,7 +44,7 @@ interface LoadLog { id: number; po_number: string; serial_number: string; is_loa
 const whOf = (o: Order) => o.wh_id || 'WH01';
 const ritOf = (o: Order) => o.arrival_time || '-';
 
-export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, isAdmin = false, notify, dialogOpen, onScan, loadedListenerRef, backlog, onDone }: Props) {
+export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, isAdmin = false, notify, dialogOpen, onScan, loadedListenerRef, backlog, result, onClearResult, onDone }: Props) {
   const [wh, setWh] = useState(defaultWH);
   const [week, setWeek] = useState('');
   const [date, setDate] = useState('');
@@ -51,6 +58,7 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
   const [stagingMori, setStagingMori] = useState<Record<string, string>>({});
   const [preloadError, setPreloadError] = useState<string | null>(null);
   const [preloadPo, setPreloadPo] = useState<string | null>(null);
+  const [editPick, setEditPick] = useState(false); // kolom pilihan dibuka lagi setelah RIT terpilih
   const inputRef = useRef<HTMLInputElement>(null);
   // WH + tanggal + RIT yang dipilih. Jawaban untuk pilihan lain dibuang; scan hanya diterima setelah datanya tampil ('ready').
   const keyRef = useRef('');
@@ -80,6 +88,7 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
   }, []);
 
   const resetRit = () => {
+    onClearResult();
     keyRef.current = '';
     setLogs([]); setLoad('idle'); setPanelOpen(false);
     setPoList([]); setPreload({}); setStagingMori({}); setPreloadError(null);
@@ -90,7 +99,7 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
     savedSinceLoad.current = new Set();
     // Box RIT sebelumnya dikosongkan dulu: selama memuat (atau kalau gagal) tidak ada box RIT lain yang bisa tervalidasi
     setLogs([]); setLoad('loading'); setPanelOpen(true);
-    notify('⏳ Memuat data staging RIT...', 'warning', true);
+    onClearResult();
     try {
       const poList = allOrders
         .filter(o => whOf(o) === w && o.arrival_date === d && ritOf(o) === r)
@@ -112,13 +121,14 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
       setLoad('error');
       notify(`❌ Gagal memuat box RIT ${r}: ${err.message}`, 'error');
     }
-  }, [allOrders, notify, loadPreload]);
+  }, [allOrders, notify, loadPreload, onClearResult]);
 
   const onWh = (v: string) => { setWh(v); setWeek(''); setDate(''); setRit(''); resetRit(); };
   const onWeek = (v: string) => { setWeek(v); setDate(''); setRit(''); resetRit(); };
   const onDate = (v: string) => { setDate(v); setRit(''); resetRit(); };
   const onRit = (v: string) => {
     setRit(v);
+    setEditPick(false);
     if (!v) return resetRit();
     fetchLogs(wh, date, v);
   };
@@ -136,9 +146,10 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
       savedSinceLoad.current.add(ctx.id);
       setLogs(prev => prev.map(b => (b.id === ctx.id ? { ...b, is_loaded: true } : b)));
       if (rit !== ctx.rit || !poList.includes(ctx.po)) return false;
+      const saved = mark('MASUK TRUK', logs.find(b => b.id === ctx.id)?.serial_number ?? '');
       if (!preloadError && !monitorProgress(preload[ctx.po]).complete) {
-        notify(`✅ VALID! Box Masuk Truk. ⚠️ Monitoring sebelum loading PO ${ctx.po} belum lengkap.`, 'warning');
-      } else notify('✅ VALID! Box Masuk Truk.', 'success');
+        notify(`✅ VALID! Box Masuk Truk. ⚠️ Monitoring sebelum loading PO ${ctx.po} belum lengkap.`, 'warning', false, saved);
+      } else notify('✅ VALID! Box Masuk Truk.', 'success', false, saved);
       return true;
     };
     return () => { loadedListenerRef.current = null; };
@@ -150,11 +161,11 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
     if (!rit) return notify('⚠️ Pilih RIT / Jam dulu!', 'warning');
     if (load !== 'ready') return notify(`❌ Scan TIDAK diproses: box RIT ${rit} belum selesai dimuat. Tunggu, lalu scan ulang box ini.`, 'error');
     const parsed = parseHMSBarcode(raw);
-    if (!parsed.isValid) return notify(`❌ ${parsed.message}`, 'error');
+    if (!parsed.isValid) return notify(`❌ ${parsed.message}`, 'error', false, mark('DITOLAK', raw));
 
     const box = logs.find(b => b.serial_number === parsed.serialNumber);
-    if (!box) return notify(`❌ SALAH BARANG! Box ${parsed.serialNumber} BUKAN milik RIT ini / Belum di-Picking!`, 'error');
-    if (box.is_loaded) return notify('⚠️ DUPLIKAT! Box ini SUDAH tervalidasi masuk truk.', 'warning');
+    if (!box) return notify(`❌ SALAH BARANG! Box ${parsed.serialNumber} BUKAN milik RIT ini / Belum di-Picking!`, 'error', false, mark('SALAH BARANG', raw));
+    if (box.is_loaded) return notify('⚠️ DUPLIKAT! Box ini SUDAH tervalidasi masuk truk.', 'warning', false, mark('SUDAH MASUK TRUK', raw));
     onScan(raw, parsed.serialNumber, { tab: 'loading', po: box.po_number, rit, date, id: box.id });
   };
 
@@ -178,139 +189,88 @@ export default function LoadingTab({ allOrders, whList, defaultWH, checkerName, 
     notify('❌ Scan TIDAK diproses. Selesaikan konfirmasi dulu, lalu scan ulang box ini.', 'error');
   }, [dialogOpen, notify]);
 
-  const selectCls = 'w-full min-h-12 border-2 border-gray-300 rounded-lg px-3 font-semibold bg-white disabled:opacity-50';
+  // --- TAMPILAN ---
+  const pickOpen = !rit || editPick;
+  const idle: ScanIdle = load === 'ready' && total > 0
+    ? { left: total - loaded, unit: 'box lagi', note: `${loaded} dari ${total} box masuk truk`, pct }
+    : { note: load === 'loading' ? `Memuat box RIT ${shortTime(rit)}...` : load === 'error' ? 'Box gagal dimuat. Tekan Muat ulang di bawah.' : 'Belum ada box di staging RIT ini' };
 
   return (
-    <div className="bg-white p-4 rounded-lg shadow-sm border-t-4 border-orange-500">
-      <h2 className="font-bold text-orange-600 mb-4">🚚 Validasi Muat Barang (Outbound)</h2>
-
-      <div className="mb-3">
-        <label className="block text-xs font-bold text-gray-500 mb-1">0. Warehouse (WHID):</label>
-        <select value={wh} onChange={e => onWh(e.target.value)} className={selectCls}>
-          <option value="">-- Pilih WHID --</option>
-          {whList.map(w => <option key={w} value={w}>{w}</option>)}
-        </select>
-      </div>
-
-      <div className="mb-3">
-        <label className="block text-xs font-bold text-gray-500 mb-1">1. Week Kedatangan:</label>
-        <select value={week} onChange={e => onWeek(e.target.value)} disabled={!wh} className={selectCls}>
-          <option value="">- Pilih Week -</option>
-          {weeks.map(w => <option key={w} value={w}>{w}</option>)}
-        </select>
-      </div>
-
-      <div className="grid grid-cols-2 gap-2">
-        <div>
-          <label className="block text-xs font-bold text-gray-500 mb-1">2. Tanggal Kedatangan:</label>
-          <select value={date} onChange={e => onDate(e.target.value)} disabled={!week} className={selectCls}>
-            <option value="">- Date -</option>
-            {dates.map(d => <option key={d} value={d}>{d}</option>)}
-          </select>
+    <div>
+      {rit && <PickSummary main={`RIT ${shortTime(rit)}`} rest={`${wh} · ${shortDate(date)} · ${poList.length} PO`} open={editPick} onToggle={() => setEditPick(v => !v)} />}
+      {pickOpen && (
+        <div className="grid grid-cols-2 gap-3 border-b border-line p-3">
+          <PickField label="Gudang" value={wh} onChange={onWh} empty="Pilih gudang" options={whList.map(w => ({ value: w, label: w }))} />
+          <PickField label="Minggu" value={week} onChange={onWeek} disabled={!wh} empty="Pilih minggu" options={weeks.map(w => ({ value: w, label: w }))} />
+          <PickField label="Tanggal tiba" value={date} onChange={onDate} disabled={!week} empty="Pilih tanggal" options={dates.map(d => ({ value: d, label: d }))} />
+          <PickField label="RIT / jam" value={rit} onChange={onRit} disabled={!date} empty="Pilih RIT" options={rits.map(r => ({ value: r, label: r }))} />
         </div>
-        <div>
-          <label className="block text-xs font-bold text-gray-500 mb-1">3. Pilih RIT / Jam:</label>
-          <select value={rit} onChange={e => onRit(e.target.value)} disabled={!date} className={selectCls}>
-            <option value="">- RIT -</option>
-            {rits.map(r => <option key={r} value={r}>{r}</option>)}
-          </select>
-        </div>
-      </div>
+      )}
 
-      {!panelOpen && backlog && <div className="mt-3 pb-3">{backlog}</div>}
+      <ScanStage result={result} onClear={onClearResult} idle={idle} showPanel={!pickOpen} inputRef={inputRef} onKeyDown={handleScan}
+        placeholder="Scan Serial Number..." label="Scan box masuk truk" backlog={backlog} />
+
+      {!panelOpen && <p className="p-4 text-center text-mute">Pilih RIT untuk memuat daftar box</p>}
 
       {panelOpen && (
-        <div className="mt-3">
+        <div className="px-3 pt-3">
           {load === 'error' && (
-            <button type="button" onClick={() => fetchLogs(wh, date, rit)} className="mb-3 min-h-12 w-full rounded-lg bg-red-700 font-bold text-white">
-              Gagal memuat box RIT {rit}. Muat ulang
+            <button type="button" onClick={() => fetchLogs(wh, date, rit)} className={`${ACT_PRIMARY} mb-3`}>
+              Muat ulang box RIT {shortTime(rit)}
             </button>
           )}
-          {load === 'loading' && <p role="status" className="mb-3 text-center text-sm font-bold text-gray-600">⏳ Memuat box RIT {rit}...</p>}
-          <div className="bg-blue-50 border border-dashed border-orange-500 rounded-lg p-3 mb-3 text-sm">
-            <div className="flex justify-between mb-1"><span>Total Box di Staging:</span><strong>{total} Box</strong></div>
-            <div className="flex justify-between mb-2"><span>Tervalidasi Masuk Truk:</span><strong className="text-green-600">{loaded} Box</strong></div>
-            <div className="bg-gray-200 rounded-md h-3.5 overflow-hidden">
-              <div className="h-full transition-all" style={{ width: `${pct}%`, backgroundColor: pct >= 100 ? '#38a169' : '#dd6b20' }} />
-            </div>
-          </div>
+          <div className="flex justify-between gap-3 border-b border-line py-1.5"><span>Total Box di Staging:</span><strong className="tabular-nums">{total} Box</strong></div>
+          <div className="flex justify-between gap-3 py-1.5"><span>Tervalidasi Masuk Truk:</span><strong className="tabular-nums">{loaded} Box</strong></div>
+          <ProgressBar pct={pct} />
 
           {/* MONITORING KAIN MORI SEBELUM LOADING (per PO) */}
-          <div className="border border-gray-200 rounded-lg p-3 mb-3">
-            <div className="flex items-center justify-between mb-1">
-              <span className="font-bold text-sm text-gray-800">🧺 Monitoring Sebelum Loading (per PO)</span>
-              <span className={`text-[11px] font-extrabold px-2 py-0.5 rounded-md ${
-                poList.length > 0 && preloadDone === poList.length ? 'bg-green-100 text-green-900' : 'bg-orange-100 text-orange-900'}`}>
-                {preloadDone}/{poList.length} PO
-              </span>
-            </div>
-            <p className="text-[11px] text-gray-500 mb-2">Cek serrico, temuan beetle &amp; kain mori tiap PO sebelum box dimuat. Foto masuk report evidence PO &amp; armada.</p>
-            {preloadError && <p className="text-xs text-red-600 mb-2">⚠️ Gagal memuat data monitoring: {preloadError}</p>}
-            {beetleTotal > 0 && <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-md p-2 mb-2">🐞 Ada {beetleTotal} temuan beetle di RIT ini.</p>}
-            <ul className="divide-y divide-gray-100">
-              {poList.map(po => {
-                const row = preload[po];
-                const st = monitorProgress(row);
-                const beetle = Number(row?.beetle_found) || 0;
-                return (
-                  <li key={po}>
-                    <button onClick={() => setPreloadPo(po)} className="w-full min-h-12 flex items-center justify-between gap-2 py-2 text-left">
-                      <span className="min-w-0">
-                        <span className="block font-bold text-sm">PO {po}</span>
-                        <span className="block text-[11px] text-gray-500">
-                          {boxesOf(po)} box · serrico {st.serrico ? '✅' : '⬜'} · kain mori {stagingMori[po] || '-'} {st.mori ? '✅' : '⬜'}
-                          {row ? <> · beetle <strong className={beetle > 0 ? 'text-red-600' : ''}>{beetle}</strong></> : null}
-                        </span>
+          <h2 className="mt-7 flex items-end justify-between gap-3 border-b-[3px] border-ink pb-1.5 text-lead font-extrabold">
+            Monitoring sebelum loading <span className="flex-none tabular-nums">{preloadDone}/{poList.length} PO</span>
+          </h2>
+          <p className="py-2 text-note text-mute">Cek serrico, beetle dan kain mori tiap PO sebelum box dimuat.</p>
+          {preloadError && <p className="mb-2 font-bold text-bad-ink">Gagal memuat data monitoring: {preloadError}</p>}
+          {beetleTotal > 0 && <p className="mb-2 flex items-center gap-2 bg-bad px-3 py-2 font-bold text-on-status"><StatusIcon tone="warning" size={22} /> Ada {beetleTotal} temuan beetle di RIT ini.</p>}
+          <ul>
+            {poList.map(po => {
+              const row = preload[po];
+              const st = monitorProgress(row);
+              const beetle = Number(row?.beetle_found) || 0;
+              return (
+                <li key={po} className="border-t border-line">
+                  <button type="button" onClick={() => setPreloadPo(po)} className="flex min-h-16 w-full items-center justify-between gap-3 py-2 text-left hover:bg-soft">
+                    <span className="min-w-0">
+                      <span className="block font-bold">PO {po}</span>
+                      <span className="block text-note text-mute">
+                        {boxesOf(po)} box · serrico {st.serrico ? 'sudah' : 'belum'} · mori {stagingMori[po] || '-'} {st.mori ? 'sudah' : 'belum'}
+                        {row ? <> · beetle <strong className={beetle > 0 ? 'text-bad-ink' : ''}>{beetle}</strong></> : null}
                       </span>
-                      <span className={`flex-none text-[10px] font-extrabold px-2 py-1 rounded-md ${
-                        st.complete ? 'bg-green-100 text-green-900' : row ? 'bg-orange-100 text-orange-900' : 'bg-gray-200 text-gray-600'}`}>
-                        {st.complete ? 'LENGKAP' : row ? `SEBAGIAN ${st.photos}/3` : 'ISI'}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
+                    </span>
+                    <span className="flex flex-none items-center gap-1">
+                      <LotStatus tone={st.complete ? 'done' : row ? 'part' : 'open'}>{st.complete ? 'Lengkap' : row ? `Foto ${st.photos}/3` : 'Isi'}</LotStatus>
+                      <ChevronRight size={22} aria-hidden />
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
 
-          <div className="bg-orange-50 border-2 border-orange-500 rounded-lg p-3 mb-3 sticky top-0 z-40">
-            <label className="block text-xs font-bold text-orange-600 mb-1">SCAN BOX MASUK TRUK (VALIDASI):</label>
-            <input
-              ref={inputRef}
-              type="text"
-              autoComplete="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              onKeyDown={handleScan}
-              placeholder="Scan Serial Number..."
-              className="w-full min-h-14 border-2 border-orange-500 rounded-lg text-center font-mono font-bold text-xl tracking-wider focus:outline-none focus:ring-4 focus:ring-orange-200"
-            />
-            {backlog}
-          </div>
-
-          <button
-            onClick={() => setShowDispatch(true)}
-            className="w-full min-h-12 rounded-lg bg-green-700 text-white font-bold text-sm"
-          >
-            📸 FOTO SERRICO &amp; DISPATCH (BEFORE / AFTER)
-          </button>
+          <h2 className="mt-7 border-b-[3px] border-ink pb-1.5 text-lead font-extrabold">Foto dan laporan armada</h2>
+          <button type="button" onClick={() => setShowDispatch(true)} className={`${ACT_PRIMARY} mt-3`}>Foto serrico &amp; dispatch</button>
           {!canDispatch && (
-            <p className={`mt-1.5 text-xs text-center ${isAdmin ? 'text-orange-700 font-semibold' : 'text-gray-500'}`}>
+            <p className={`mt-1.5 text-note ${isAdmin ? 'font-semibold text-warn-ink' : 'text-mute'}`}>
               {isAdmin
-                ? `🔓 Bypass Admin: foto AFTER bisa diupload walau scan loading baru ${loaded}/${total} box.`
-                : 'Foto BEFORE bisa disimpan sekarang. Foto AFTER aktif setelah semua box tervalidasi masuk truk.'}
+                ? `Bypass Admin: foto AFTER bisa diupload walau scan loading baru ${loaded}/${total} box.`
+                : 'Foto BEFORE bisa disimpan sekarang. Foto AFTER aktif setelah semua box masuk truk.'}
             </p>
           )}
-
-          <div className="mt-3 pt-3 border-t border-dashed border-gray-300">
-            <label className="block text-xs font-bold text-gray-500 mb-1">Report evidence armada (untuk grup WhatsApp):</label>
-            <GenerateReportButton
-              target={{ scope: 'dispatch', wh_id: wh, arrival_date: date, arrival_time: rit }}
-              refreshKey={dispatchTick}
-              label="📤 Buat Laporan Armada"
-              notify={(m, t) => notify(m, t, true)}
-            />
-          </div>
+          <GenerateReportButton
+            className="mt-4"
+            target={{ scope: 'dispatch', wh_id: wh, arrival_date: date, arrival_time: rit }}
+            refreshKey={dispatchTick}
+            label="Buat laporan armada"
+            notify={(m, t) => notify(m, t, true)}
+          />
         </div>
       )}
 

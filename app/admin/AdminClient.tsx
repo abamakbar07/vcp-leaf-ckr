@@ -3,6 +3,7 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { fetchOrders } from '@/lib/orders';
 import { loadSkuMaster, type SkuMasterRow } from '@/lib/sku';
 import { PageContainer, PageHeader } from '@/components/ui/Page';
@@ -17,29 +18,51 @@ import InventoryImportSection from '@/components/admin/InventoryImportSection';
 import MaterialTraceSection from '@/components/admin/MaterialTraceSection';
 import MonthlyMonitoringReportSection from '@/components/admin/MonthlyMonitoringReportSection';
 
-// Navigasi cepat antar seksi (halaman admin panjang, terutama di HP)
-const SECTIONS = [
-  { id: 'inventory-balance', label: 'Inventory Balance' },
-  { id: 'tracing', label: 'Tracing Material' },
-  { id: 'sku-master', label: 'SKU Master' },
-  { id: 'import-order', label: 'Import Order' },
-  { id: 'export-scan', label: 'Export Scan Log' },
-  { id: 'query-scan', label: 'Query Data Scan' },
-  { id: 'monitoring-report', label: 'Report Monitoring Bulanan' },
-  { id: 'share-links', label: 'Tautan Laporan' },
-  { id: 'master-orders', label: 'Master Order' },
+// Menu seksi, dikelompokkan menurut pekerjaan. Urutannya sama dengan urutan seksi di halaman.
+const GROUPS = [
+  { title: 'Data master', items: [{ id: 'inventory-balance', label: 'Inventory Balance' }, { id: 'sku-master', label: 'SKU Master' }] },
+  { title: 'Order', items: [{ id: 'import-order', label: 'Import Order' }, { id: 'master-orders', label: 'Master Order' }] },
+  { title: 'Data scan', items: [{ id: 'tracing', label: 'Tracing' }, { id: 'query-scan', label: 'Query' }, { id: 'export-scan', label: 'Export' }] },
+  { title: 'Laporan', items: [{ id: 'monitoring-report', label: 'Monitoring Bulanan' }, { id: 'share-links', label: 'Tautan' }] },
 ] as const;
 
+function GroupLinks({ onPick }: { onPick?: () => void }) {
+  return GROUPS.map(g => (
+    <div key={g.title}>
+      <p className="text-note font-semibold text-mute lg:text-xs">{g.title}</p>
+      <ul className="grid grid-cols-2 gap-x-4 sm:grid-cols-3 lg:flex lg:gap-x-4">
+        {g.items.map(s => (
+          <li key={s.id}>
+            <a href={`#${s.id}`} onClick={onPick}
+              className="flex min-h-tap items-center border-b border-line text-body font-bold text-ink hover:border-ink lg:min-h-8 lg:whitespace-nowrap lg:border-b-2 lg:border-transparent lg:text-note">
+              {s.label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  ));
+}
+
+/** Menempel di atas: tombol "Menu bagian" di HP / tablet, deretan kelompok di layar lebar */
 function SectionNav() {
+  const [open, setOpen] = useState(false);
   return (
-    <nav aria-label="Admin sections"
-      className="sticky top-[var(--app-header-h)] z-30 -mx-3 mb-3 flex gap-1.5 overflow-x-auto border-b border-gray-200 bg-gray-50/95 px-3 py-2 backdrop-blur sm:-mx-4 sm:px-4">
-      {SECTIONS.map(s => (
-        <a key={s.id} href={`#${s.id}`}
-          className="flex min-h-9 shrink-0 items-center rounded-full border border-gray-300 bg-white px-3 text-xs font-bold text-gray-700 hover:bg-gray-100">
-          {s.label}
-        </a>
-      ))}
+    <nav aria-label="Bagian Admin Panel" className="sticky top-[var(--app-header-h)] z-40 -mx-3 mb-4 border-b border-line bg-page px-3 sm:-mx-4 sm:px-4"
+      onKeyDown={e => { if (e.key === 'Escape') setOpen(false); }}>
+      <div className="hidden justify-between gap-x-6 py-1.5 lg:flex"><GroupLinks /></div>
+      <div className="lg:hidden">
+        <button type="button" aria-expanded={open} aria-controls="admin-menu" onClick={() => setOpen(o => !o)}
+          className="flex min-h-12 w-full items-center justify-between gap-2 text-body font-extrabold text-ink">
+          Menu bagian
+          <ChevronDown size={20} strokeWidth={3} aria-hidden className={open ? 'rotate-180' : ''} />
+        </button>
+        {open && (
+          <div id="admin-menu" className="absolute inset-x-0 top-full max-h-[calc(100dvh-4rem)] space-y-3 overflow-y-auto border-t border-line border-b-[3px] border-b-ink bg-page px-3 pt-3 pb-4 sm:px-4">
+            <GroupLinks onPick={() => setOpen(false)} />
+          </div>
+        )}
+      </div>
     </nav>
   );
 }
@@ -77,18 +100,18 @@ export default function AdminPage() {
   return (
     <PageContainer>
       {toast}
-      <PageHeader title="Admin Panel" description="Inventory balance, tracing material, SKU master, import order, export scan log, query data scan, report monitoring bulanan & link report evidence." />
+      <PageHeader title="Admin Panel" description="Data master, order, data scan, dan laporan." />
       <SectionNav />
-      <Suspense fallback={<div className="p-4 text-gray-400">Memuat halaman admin...</div>}>
+      <Suspense fallback={<div className="py-4 text-mute">Memuat halaman admin...</div>}>
         <div id="inventory-balance" className={sectionCls}><InventoryImportSection notify={notify} /></div>
-        <div id="tracing" className={sectionCls}><MaterialTraceSection notify={notify} /></div>
         <div id="sku-master" className={sectionCls}><SkuMasterSection rows={skuRows} hasTypeColumn={hasTypeColumn} onSaved={loadSku} notify={notify} /></div>
         <div id="import-order" className={sectionCls}><OrderImportSection skuMap={skuMap} onSaved={loadMaster} notify={notify} /></div>
-        <div id="export-scan" className={sectionCls}><ExportSection orders={orders} notify={notify} /></div>
+        <div id="master-orders" className={sectionCls}><MasterOrdersSection orders={orders} skuMap={skuMap} sinceDays={sinceDays} onSinceDaysChange={setSinceDays} loading={loading} onReload={loadMaster} notify={notify} /></div>
+        <div id="tracing" className={sectionCls}><MaterialTraceSection notify={notify} /></div>
         <div id="query-scan" className={sectionCls}><ScanQuerySection notify={notify} /></div>
+        <div id="export-scan" className={sectionCls}><ExportSection orders={orders} notify={notify} /></div>
         <div id="monitoring-report" className={sectionCls}><MonthlyMonitoringReportSection orders={orders} notify={notify} /></div>
         <div id="share-links" className={sectionCls}><ShareLinksSection notify={notify} /></div>
-        <div id="master-orders" className={sectionCls}><MasterOrdersSection orders={orders} skuMap={skuMap} sinceDays={sinceDays} onSinceDaysChange={setSinceDays} loading={loading} onReload={loadMaster} notify={notify} /></div>
       </Suspense>
     </PageContainer>
   );

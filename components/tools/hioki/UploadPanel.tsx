@@ -6,6 +6,9 @@ import {
   batchPrefix, dupKey, fmtBytes, planPaths, parseSelection, prefixToLabel,
   type HiokiSelection,
 } from '@/lib/tools/hioki';
+import { FolderOpen } from 'lucide-react';
+import { Bar, CheckLabel, DROP_CLS, Figures, Flag, Notice, ROW, Section, TABLE, TABLE_BOX, THEAD } from '@/components/admin/ui';
+import { ACT_PRIMARY, BTN_SECONDARY } from '@/components/ui/styles';
 import type { ToastType } from '@/components/ui/Toast';
 
 interface Props {
@@ -156,96 +159,85 @@ export default function UploadPanel({ notify }: Props) {
 
   return (
     <div>
-      <section className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 mb-4">
-        <h2 className="font-bold text-gray-900 mb-1">1. Pilih folder induk</h2>
-        <p className="text-xs text-gray-500 mb-3">
-          Pilih folder induk hasil ekstrak (struktur <code className="bg-gray-100 px-1 rounded">data/hioki/serial_device/file.luw</code>). Semua file <strong>.luw</strong> di dalamnya
-          terdeteksi otomatis, nama folder serial dibaca sebagai serial device. Folder induk mana pun boleh dipilih (<em>data</em>, <em>hioki</em>, atau langsung folder serial).
-        </p>
-        <input ref={inputRef} type="file" multiple onChange={onPick} disabled={running} className="hidden" id="hiokiFolder" />
-        <label htmlFor="hiokiFolder" className={`block text-center min-h-14 leading-[3.5rem] rounded-lg font-bold text-sm cursor-pointer border-2 border-dashed border-amber-500 bg-amber-50 text-gray-900 ${running ? 'opacity-50 pointer-events-none' : ''}`}>
-          📂 Pilih Folder
+      <Section title="1. Pilih folder induk"
+        note={<>Struktur <code>data/hioki/serial_device/file.luw</code>. Boleh pilih folder <em>data</em>, <em>hioki</em>, atau langsung folder serial. Semua file <strong>.luw</strong> di dalamnya terdeteksi; nama folder serial dibaca sebagai serial device.</>}>
+        <label className={`${DROP_CLS} ${running ? 'pointer-events-none opacity-60' : 'hover:bg-soft'} border-mute`}>
+          <span className="flex items-center gap-2 text-body font-extrabold text-ink"><FolderOpen size={20} aria-hidden /> Pilih folder</span>
+          <span className="text-note text-mute">Pakai browser di PC / laptop. Pemilih folder umumnya tidak ada di HP Android.</span>
+          <input ref={inputRef} type="file" multiple onChange={onPick} disabled={running} className="sr-only" id="hiokiFolder" />
         </label>
-        <p className="text-[11px] text-gray-400 mt-2">Gunakan browser di PC/laptop (Chrome, Edge, Firefox, Safari). Pemilih folder umumnya tidak tersedia di browser HP Android.</p>
-      </section>
+      </Section>
 
       {sel && (
         <>
-          <section className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 mb-4">
-            <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
-              <h2 className="font-bold text-gray-900">2. Hasil deteksi {sel.rootName && <span className="text-xs font-normal text-gray-500">(folder: {sel.rootName})</span>}</h2>
-              <button onClick={reset} disabled={running} className="px-3 min-h-9 rounded-md border border-gray-300 bg-white text-xs font-bold disabled:opacity-50">✖ Ganti folder</button>
-            </div>
-
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">
-              <div className="rounded-md bg-gray-50 border border-gray-200 p-2"><div className="text-[11px] text-gray-500 font-bold uppercase">File .luw</div><div className="text-xl font-extrabold">{sel.luw.length}</div></div>
-              <div className="rounded-md bg-gray-50 border border-gray-200 p-2"><div className="text-[11px] text-gray-500 font-bold uppercase">Serial device</div><div className="text-xl font-extrabold">{bySerial.length}</div></div>
-              <div className="rounded-md bg-gray-50 border border-gray-200 p-2"><div className="text-[11px] text-gray-500 font-bold uppercase">Total ukuran</div><div className="text-xl font-extrabold">{fmtBytes(sel.luw.reduce((s, f) => s + f.size, 0))}</div></div>
-              <div className="rounded-md bg-gray-50 border border-gray-200 p-2"><div className="text-[11px] text-gray-500 font-bold uppercase">Diabaikan</div><div className="text-xl font-extrabold">{sel.ignored}</div></div>
-            </div>
+          <Section title="2. Hasil deteksi" note={sel.rootName && <>Folder: <strong>{sel.rootName}</strong></>}
+            actions={<button type="button" onClick={reset} disabled={running} className={BTN_SECONDARY}>Ganti folder</button>}>
+            <Figures className="mb-3" items={[
+              { label: 'File .luw', value: sel.luw.length }, { label: 'Serial device', value: bySerial.length },
+              { label: 'Total ukuran', value: fmtBytes(sel.luw.reduce((s, f) => s + f.size, 0)) }, { label: 'Diabaikan', value: sel.ignored },
+            ]} />
 
             {sel.ignored > 0 && (
-              <p className="text-xs text-gray-500 mb-2">Bukan .luw, tidak diupload: {Object.entries(sel.ignoredExt).map(([e, n]) => `${e} (${n})`).join(', ')}</p>
+              <p className="mb-2 text-note text-mute">Bukan .luw, tidak diupload: {Object.entries(sel.ignoredExt).map(([e, n]) => `${e} (${n})`).join(', ')}</p>
             )}
             {sel.luw.some(f => f.serial === 'UNKNOWN') && (
-              <p className="text-xs text-red-700 font-semibold mb-2">⚠️ Ada file tanpa folder serial (serial = UNKNOWN). Pilih folder yang di dalamnya ada folder serial device.</p>
+              <Notice tone="error" className="mb-3">Ada file tanpa folder serial (serial = UNKNOWN). Pilih folder yang di dalamnya ada folder serial device.</Notice>
             )}
 
-            <div className="overflow-auto border border-gray-200 rounded-md max-h-72">
-              <table className="w-full text-xs">
-                <thead className="bg-gray-900 text-white sticky top-0"><tr><th className="p-2 text-left">Serial device</th><th className="p-2 text-left">File</th><th className="p-2 text-left">Ukuran</th><th className="p-2 text-left">Sama dgn upload lama</th></tr></thead>
+            <div className={`${TABLE_BOX} max-h-72`}>
+              <table className={TABLE}>
+                <thead className={THEAD}><tr><th>Serial device</th><th>File</th><th>Ukuran</th><th>Sama dgn upload lama</th></tr></thead>
                 <tbody>
                   {bySerial.map(([serial, v]) => (
-                    <tr key={serial} className="border-b align-top">
-                      <td className="p-2 font-bold">{serial}</td>
-                      <td className="p-2">
-                        <details><summary className="cursor-pointer">{v.count} file</summary>
-                          <ul className="mt-1 text-[11px] text-gray-600 max-h-40 overflow-auto">{v.names.map(n => <li key={n}>{n}</li>)}</ul>
+                    <tr key={serial} className={`${ROW} align-top`}>
+                      <td className="!py-3 font-bold lg:!py-2">{serial}</td>
+                      <td className="!py-0">
+                        <details><summary className="min-h-tap min-w-tap cursor-pointer content-center font-bold lg:min-h-9">{v.count} file</summary>
+                          <ul className="max-h-40 overflow-auto pb-2 text-mute">{v.names.map(n => <li key={n}>{n}</li>)}</ul>
                         </details>
                       </td>
-                      <td className="p-2">{fmtBytes(v.size)}</td>
-                      <td className="p-2">{checking ? '...' : v.dup > 0 ? <span className="text-orange-700 font-bold">{v.dup} file</span> : <span className="text-gray-300">—</span>}</td>
+                      <td className="!py-3 lg:!py-2">{fmtBytes(v.size)}</td>
+                      <td className="!py-3 lg:!py-2">{checking ? '...' : v.dup > 0 ? <Flag tone="warning">{v.dup} file</Flag> : <span className="text-mute">-</span>}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          </section>
+          </Section>
 
-          <section className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 mb-4">
-            <h2 className="font-bold text-gray-900 mb-2">3. Upload</h2>
-            <div className="text-xs bg-amber-50 border border-amber-200 rounded-md p-2 mb-3">
-              Nama file di server diberi prefix tanggal &amp; jam upload, contoh:<br />
-              <code className="font-bold">{examplePrefix}_{sel.luw[0]?.name ?? 'namafile.luw'}</code>
-              <div className="text-gray-500 mt-0.5">Jam final diambil saat tombol Upload ditekan{batchRef.current ? ` (batch ini: ${prefixToLabel(batchRef.current.prefix)})` : ''}. Satu kali upload = satu prefix yang sama untuk semua file.</div>
+          <Section title="3. Upload">
+            <div className="mb-3 text-note text-mute">
+              Nama file di server diberi prefix tanggal dan jam upload, contoh:
+              <code className="my-0.5 block break-all font-bold text-ink">{examplePrefix}_{sel.luw[0]?.name ?? 'namafile.luw'}</code>
+              Jam final diambil saat tombol Upload ditekan{batchRef.current ? ` (batch ini: ${prefixToLabel(batchRef.current.prefix)})` : ''}. Satu kali upload = satu prefix yang sama untuk semua file.
             </div>
 
             {dupCount > 0 && (
-              <label className="flex items-start gap-2 text-xs mb-3 cursor-pointer">
-                <input type="checkbox" checked={skipDup} disabled={running || started} onChange={e => setSkipDup(e.target.checked)} className="w-5 h-5 accent-gray-900 mt-0.5" />
-                <span><strong>Lewati {dupCount} file yang nama &amp; ukurannya sama</strong> dengan upload sebelumnya.<br />
-                  <span className="text-gray-500">Biarkan tidak dicentang kalau mau tetap menyimpan semuanya (aman, karena tiap upload punya prefix berbeda). File yang isinya berubah tapi ukurannya sama bisa ikut terlewati, jadi centang hanya bila yakin.</span></span>
-              </label>
+              <div className="mb-3">
+                <CheckLabel checked={skipDup} disabled={running || started} onChange={setSkipDup}>Lewati {dupCount} file yang nama &amp; ukurannya sama dengan upload sebelumnya</CheckLabel>
+                <p className="pl-7 text-note text-mute">Tanpa centang semuanya disimpan (aman, tiap upload punya prefix berbeda). File yang isinya berubah tapi ukurannya sama bisa ikut terlewati, jadi centang hanya bila yakin.</p>
+              </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-3 mb-2 text-sm">
-              <span><strong>{queue.length}</strong> file ({fmtBytes(totalSize)}) akan diupload</span>
-              {started && <span className="text-green-700 font-bold">✓ {counts.done}</span>}
-              {counts.error > 0 && <span className="text-red-600 font-bold">✗ {counts.error}</span>}
+            <div className="mb-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-note">
+              <span className="text-ink"><strong>{queue.length}</strong> file ({fmtBytes(totalSize)}) akan diupload</span>
+              {started && <Flag tone="success">{counts.done} selesai</Flag>}
+              {counts.error > 0 && <Flag tone="error">{counts.error} gagal</Flag>}
             </div>
-            <div className="bg-gray-200 rounded h-3 overflow-hidden mb-3"><div className={`h-full transition-all ${finished ? 'bg-green-700' : 'bg-amber-600'}`} style={{ width: `${pct}%` }} /></div>
+            <Bar pct={pct} className="mb-3 h-3" />
 
-            <button onClick={start} disabled={running || checking || queue.length === 0 || finished}
-              className="w-full min-h-12 rounded-lg bg-green-700 text-white font-bold text-sm disabled:opacity-50">
-              {running ? `⏳ Mengupload... ${counts.done}/${queue.length}` : finished ? '✅ Selesai' : counts.error > 0 ? `🔁 Ulangi yang gagal (${failedItems.length})` : `⬆️ Upload ${queue.length} File`}
+            <button type="button" onClick={start} disabled={running || checking || queue.length === 0 || finished} className={ACT_PRIMARY}>
+              {running ? `Mengupload... ${counts.done}/${queue.length}` : finished ? 'Selesai' : counts.error > 0 ? `Ulangi yang gagal (${failedItems.length})` : `Upload ${queue.length} File`}
             </button>
 
             {failedItems.length > 0 && !running && (
-              <ul className="mt-3 space-y-1 max-h-48 overflow-auto">
-                {failedItems.map(f => <li key={f.id} className="text-xs bg-red-50 text-red-800 rounded px-2 py-1"><strong>{f.serial}/{f.name}</strong>: {status[f.id]?.msg}</li>)}
-              </ul>
+              <Notice tone="error" role="alert" className="mt-3">
+                <ul className="max-h-48 overflow-auto">
+                  {failedItems.map(f => <li key={f.id} className="border-b border-line py-1 last:border-b-0"><strong className="break-all">{f.serial}/{f.name}</strong>: {status[f.id]?.msg}</li>)}
+                </ul>
+              </Notice>
             )}
-          </section>
+          </Section>
         </>
       )}
     </div>

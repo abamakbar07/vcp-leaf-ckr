@@ -90,64 +90,64 @@ export default function PreloadMonitoringModal({ po, rit, whId, totalBox, existi
   const field = (k: MonitorPhotoKey, label: string) => (
     <MonitorPhotoField label={label} saved={existing?.[k]} picked={photos[k]} onPick={f => setPhotos(p => ({ ...p, [k]: f }))} />
   );
-  const inputCls = 'w-full min-h-12 border-2 border-gray-300 rounded-lg px-3 font-semibold';
+  const inputCls = 'w-full min-h-12 border-2 border-mute px-3 font-semibold';
 
   return (
-    <Modal title={`🧺 Monitoring Sebelum Loading (PO: ${po})`} onClose={onClose} accent="border-orange-500">
-      <p className="text-[11px] text-gray-500 mb-3">
-        ETA {rit} · Bisa diisi bertahap. Foto tersimpan: <strong>{saved.photos}/3</strong>
+    <Modal title="Monitoring sebelum loading" onClose={onClose}>
+      <p className="text-note text-mute mb-3">
+        <strong className="text-ink">PO {po}</strong> · ETA {rit} · Bisa diisi bertahap. Foto tersimpan: <strong>{saved.photos}/3</strong>
         {existing?.inspected_by ? <> · oleh {existing.inspected_by}</> : null}
       </p>
 
-      <div className="border border-gray-200 rounded-lg p-3 mb-3">
+      <div className="border border-line p-3 mb-3">
         <div className="flex items-center justify-between mb-2">
-          <span className="font-bold text-sm text-gray-800">1. Serrico Trap &amp; Beetle</span>
+          <span className="font-bold text-sm text-ink">1. Serrico Trap &amp; Beetle</span>
           <StepBadge done={serricoDone} />
         </div>
         <div className="grid grid-cols-3 gap-2 mb-3">
           <div>
-            <label className="block text-xs font-bold text-gray-500 mb-1">Total Box:</label>
-            <input readOnly value={totalBox} className="w-full min-h-12 border-2 border-gray-200 bg-gray-100 rounded-lg px-3 font-semibold" />
+            <label className="block text-note font-semibold text-mute mb-1">Total Box:</label>
+            <input readOnly value={totalBox} className="w-full min-h-12 border-2 border-line bg-soft px-3 font-semibold" />
           </div>
           <div>
-            <label className="block text-xs font-bold text-gray-500 mb-1">Serrico Qty:</label>
+            <label className="block text-note font-semibold text-mute mb-1">Serrico Qty:</label>
             <input type="number" inputMode="numeric" min={0} step={1} value={serricoInput}
               onChange={e => setSerricoInput(e.target.value)} className={inputCls} />
-            <span className="block text-[10px] text-gray-400 mt-0.5">Saran: {defaultSerricoQty}</span>
+            <span className="block text-note text-mute mt-0.5">Saran: {defaultSerricoQty}</span>
           </div>
           <div>
-            <label className="block text-xs font-bold text-gray-500 mb-1">Temuan Beetle:</label>
+            <label className="block text-note font-semibold text-mute mb-1">Temuan Beetle:</label>
             <input type="number" inputMode="numeric" min={0} step={1} value={beetleInput}
               onChange={e => setBeetleInput(e.target.value)}
-              className={`${inputCls} ${beetle > 0 ? 'border-red-500 bg-red-50 text-red-700' : ''}`} />
-            <span className={`block text-[10px] mt-0.5 ${beetle > 0 ? 'text-red-600 font-bold' : 'text-gray-400'}`}>
+              className={`${inputCls} ${beetle > 0 ? 'border-red-500 bg-red-50 text-bad-ink' : ''}`} />
+            <span className={`block text-note mt-0.5 ${beetle > 0 ? 'text-bad-ink font-bold' : 'text-mute'}`}>
               {beetle > 0 ? 'Ada temuan!' : 'Normal: 0'}
             </span>
           </div>
         </div>
-        {field('photo_serrico_out_url', '📷 Foto Serrico (Luar)')}
-        {field('photo_serrico_in_url', '📷 Foto Serrico (Dalam)')}
+        {field('photo_serrico_out_url', 'Foto Serrico (Luar)')}
+        {field('photo_serrico_in_url', 'Foto Serrico (Dalam)')}
       </div>
 
-      <div className="border border-gray-200 rounded-lg p-3 mb-3">
+      <div className="border border-line p-3 mb-3">
         <div className="flex items-center justify-between mb-2">
-          <span className="font-bold text-sm text-gray-800">2. Kain Mori (penutup)</span>
+          <span className="font-bold text-sm text-ink">2. Kain Mori (penutup)</span>
           <StepBadge done={moriDone} />
         </div>
         <div className="mb-3">
-          <label className="block text-xs font-bold text-gray-500 mb-1">Nomor Kain Mori (dari monitoring staging):</label>
-          <div className={`w-full min-h-12 flex items-center rounded-lg px-3 font-semibold border-2 ${
-            kainMori ? 'border-gray-200 bg-gray-100' : 'border-red-300 bg-red-50 text-red-700 text-xs'}`}>
+          <label className="block text-note font-semibold text-mute mb-1">Nomor Kain Mori (dari monitoring staging):</label>
+          <div className={`w-full min-h-12 flex items-center px-3 font-semibold border-2 ${
+            kainMori ? 'border-line bg-soft' : 'border-red-300 bg-red-50 text-bad-ink text-note'}`}>
             {kainMori || 'Belum ada. Isi nomor kain mori di tab Monitoring (monitoring staging) dulu.'}
           </div>
         </div>
-        {field('photo_mori_url', '📷 Foto Material + Kain Mori')}
+        {field('photo_mori_url', 'Foto Material + Kain Mori')}
       </div>
 
-      <button onClick={submit} disabled={busy} className="w-full min-h-12 rounded-lg bg-orange-600 text-white font-bold disabled:opacity-60">
-        {busy ? '⏳ Mengunggah Data...' : '💾 Simpan'}
+      <button onClick={submit} disabled={busy} className="inline-flex w-full items-center justify-center gap-2 min-h-act bg-ink text-lead font-extrabold text-page disabled:opacity-60">
+        {busy ? 'Mengunggah Data...' : 'Simpan'}
       </button>
-      <p className="text-[10px] text-gray-400 text-center mt-1">Tercatat sebagai: {checkerName.trim() || 'user login'}</p>
+      <p className="text-note text-mute text-center mt-1">Tercatat sebagai: {checkerName.trim() || 'user login'}</p>
     </Modal>
   );
 }

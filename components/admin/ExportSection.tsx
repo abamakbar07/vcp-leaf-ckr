@@ -2,10 +2,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 import { useEffect, useMemo, useState } from 'react';
+import { Download } from 'lucide-react';
 import { fetchScanLogs, findOrdersByPo } from '@/lib/orders';
 import { writeWorkbook } from '@/lib/excel';
 import { sfpCols } from '@/lib/dashboardExport';
+import { BTN_PRIMARY, FIELD, FIELD_LABEL } from '@/components/ui/styles';
 import type { ToastType } from '@/components/ui/Toast';
+import { CheckLabel, LINK_BTN, Section } from './ui';
 
 interface Props {
   orders: any[];
@@ -84,67 +87,54 @@ export default function ExportSection({ orders, notify }: Props) {
     finally { setBusyXls(false); }
   };
 
-  const selCls = 'w-full border border-gray-300 rounded-md p-2 bg-gray-50 font-semibold';
-
   return (
-    <section className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 mb-4">
-      <h2 className="font-bold text-base text-gray-900 mb-3">3. Export Scan Log</h2>
-
-      {/* EXCEL SCAN LOG */}
-      <div>
-        <div className="flex justify-between items-center mb-2">
-          <label className="text-xs font-bold text-gray-500">Export Excel (data scan monitoring)</label>
-          <span onClick={() => setManual(v => !v)} className="text-xs font-semibold text-yellow-800 underline cursor-pointer">
-            {manual ? 'Gunakan Dropdown' : 'Input Manual PO?'}
-          </span>
-        </div>
-
-        {!manual ? (
-          <>
-            <div className="grid grid-cols-2 gap-2 mb-2">
-              <div>
-                <label className="block text-xs font-bold text-gray-500 mb-1">Tanggal</label>
-                <select value={date} onChange={e => { setDate(e.target.value); setRit(''); }} className={selCls}>
-                  <option value="">Semua tanggal</option>
-                  {dates.map(d => <option key={d} value={d}>{d}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-gray-500 mb-1">RIT / jam</label>
-                <select value={rit} onChange={e => setRit(e.target.value)} className={selCls}>
-                  <option value="">Semua RIT</option>
-                  {rits.map(r => <option key={r} value={r}>{r}</option>)}
-                </select>
-              </div>
+    <Section title="Export Scan Log" note="Unduh data scan per PO ke Excel."
+      actions={
+        <button type="button" onClick={() => setManual(v => !v)} className={LINK_BTN}>{manual ? 'Pilih dari daftar' : 'Input Manual PO?'}</button>
+      }>
+      {!manual ? (
+        <>
+          <div className="mb-2 grid grid-cols-2 gap-2">
+            <div>
+              <label className={FIELD_LABEL} htmlFor="ex-date">Tanggal</label>
+              <select id="ex-date" value={date} onChange={e => { setDate(e.target.value); setRit(''); }} className={FIELD}>
+                <option value="">Semua tanggal</option>
+                {dates.map(d => <option key={d} value={d}>{d}</option>)}
+              </select>
             </div>
-            <div className="flex justify-between items-center text-xs text-gray-600 mb-1">
-              <label className="flex items-center gap-2 font-bold cursor-pointer">
-                <input type="checkbox" checked={allVisibleChecked} onChange={e => toggleAll(e.target.checked)} className="w-5 h-5 accent-gray-900" />
-                Pilih semua yang tampil
+            <div>
+              <label className={FIELD_LABEL} htmlFor="ex-rit">RIT / jam</label>
+              <select id="ex-rit" value={rit} onChange={e => setRit(e.target.value)} className={FIELD}>
+                <option value="">Semua RIT</option>
+                {rits.map(r => <option key={r} value={r}>{r}</option>)}
+              </select>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 text-note">
+            <CheckLabel checked={allVisibleChecked} onChange={toggleAll}>Pilih semua yang tampil</CheckLabel>
+            <span className="text-mute"><strong className="text-ink">{selected.size}</strong> dari {orders.length} PO dipilih</span>
+          </div>
+          <div className="max-h-56 overflow-y-auto border-y border-line">
+            {visible.length === 0 && <p className="py-4 text-center text-note text-mute">Tidak ada PO untuk filter ini.</p>}
+            {visible.map(o => (
+              <label key={keyOf(o)} className="flex min-h-tap cursor-pointer flex-wrap items-center gap-x-3 border-b border-line px-2 py-1 last:border-b-0 hover:bg-soft lg:min-h-9">
+                <input type="checkbox" checked={selected.has(keyOf(o))} onChange={e => toggleOne(keyOf(o), e.target.checked)} className="h-5 w-5 accent-gray-900" />
+                <span className="text-note font-extrabold tabular-nums">{o.po_number}</span>
+                <span className="ml-auto text-note text-mute tabular-nums">{o.wh_id || 'WH01'} · {o.arrival_date} · {o.arrival_time} · {o.blend_code || '-'}</span>
               </label>
-              <strong>{selected.size} dari {orders.length} dipilih</strong>
-            </div>
-            <div className="max-h-56 overflow-y-auto border border-gray-200 rounded-md">
-              {visible.length === 0 && <div className="p-4 text-center text-gray-500 text-sm">Tidak ada PO untuk filter ini.</div>}
-              {visible.map(o => (
-                <label key={keyOf(o)} className={`flex flex-wrap items-center gap-3 min-h-11 px-3 py-1 border-b border-gray-100 cursor-pointer ${selected.has(keyOf(o)) ? 'bg-amber-50' : ''}`}>
-                  <input type="checkbox" checked={selected.has(keyOf(o))} onChange={e => toggleOne(keyOf(o), e.target.checked)} className="w-5 h-5 accent-gray-900" />
-                  <span className="font-extrabold tabular-nums">{o.po_number}</span>
-                  <span className="ml-auto text-xs text-gray-500">{o.wh_id || 'WH01'} · {o.arrival_date} · {o.arrival_time} · {o.blend_code || '-'}</span>
-                </label>
-              ))}
-            </div>
-          </>
-        ) : (
-          <input type="text" value={manualPo} onChange={e => setManualPo(e.target.value)} placeholder="Ketik Nomor PO Manual / Scan Barcode..."
-            className="w-full min-h-11 border-2 border-gray-300 rounded-lg px-3 font-semibold" />
-        )}
+            ))}
+          </div>
+        </>
+      ) : (
+        <div>
+          <label className={FIELD_LABEL} htmlFor="ex-po">Nomor PO</label>
+          <input id="ex-po" type="text" value={manualPo} onChange={e => setManualPo(e.target.value)} placeholder="Ketik Nomor PO Manual / Scan Barcode..." className={FIELD} />
+        </div>
+      )}
 
-        <button onClick={exportExcel} disabled={busyXls} className="mt-3 w-full min-h-11 rounded-lg bg-amber-600 text-white font-bold text-sm disabled:opacity-60">
-          {busyXls ? '⏳ Menyiapkan...' : '📥 Unduh Excel'}
-        </button>
-      </div>
-
-    </section>
+      <button type="button" onClick={exportExcel} disabled={busyXls} className={`${BTN_PRIMARY} mt-3 max-sm:w-full`}>
+        <Download size={16} aria-hidden /> {busyXls ? 'Menyiapkan...' : 'Unduh Excel'}
+      </button>
+    </Section>
   );
 }

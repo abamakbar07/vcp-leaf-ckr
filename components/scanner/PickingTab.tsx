@@ -1,13 +1,16 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
-import { MutableRefObject, ReactNode, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, MutableRefObject, ReactNode, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api, apiScan } from '@/lib/apiClient';
 import { isTextField, useStrayScan } from '@/components/scan/scanKeys';
 import { parseHMSBarcode, getISOWeek } from '@/lib/utils';
 import PickingLogsModal from './PickingLogsModal';
 import { ensureIb, unsentReason, type ScanCtx, type ScanOutcome, type SettledOutcome } from './useScanQueue';
 import { DEFAULT_FUM_LIMIT, IbCache, checkFumigation, fmtDate, ibStaleness, loadFumigationLimit, type FumCheck, type SnapshotMeta } from '@/lib/inventory';
-import { AskOperator, LoadState, Notify, Order } from './types';
+import { BTN_SECONDARY } from '@/components/ui/styles';
+import ScanStage, { LotStatus, PickField, PickSummary, ProgressBar, type ScanIdle } from './ScanStage';
+import { mark, shortDate } from './scanMark';
+import { AskOperator, LoadState, Notify, Order, ScanResult } from './types';
 
 type PickingCtx = Extract<ScanCtx, { tab: 'picking' }>;
 const LOAD_TIMEOUT_MS = 15000;
@@ -26,6 +29,8 @@ interface Props {
   /** Diisi tab ini: pengirim 1 box picking, dipakai juga untuk kirim ulang dari tab lain */
   sendRef: MutableRefObject<((raw: string, ctx: PickingCtx, resend: boolean) => Promise<SettledOutcome>) | null>;
   backlog: ReactNode;
+  result: ScanResult | null;
+  onClearResult: () => void;
 }
 
 interface SavedPick { lot: string; net: number; ok: boolean }
@@ -33,7 +38,7 @@ interface SavedPick { lot: string; net: number; ok: boolean }
 const whOf = (o: Order) => o.wh_id || 'WH01';
 type RowStatus = 'OPEN' | 'PARTIAL' | 'DONE' | 'OVER' | 'DI LUAR ORDER';
 
-function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify, ask, dialogOpen, submit, sendRef, backlog }: Props) {
+function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify, ask, dialogOpen, submit, sendRef, backlog, result, onClearResult }: Props) {
   const [wh, setWh] = useState('');
   const [week, setWeek] = useState('');
   const [date, setDate] = useState('');
@@ -42,7 +47,7 @@ function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify, ask, d
   const [boxes, setBoxes] = useState<Map<string, number>>(new Map());       // lot -> jumlah box
   const [load, setLoad] = useState<LoadState>('idle');
   const loaded = load === 'ready';
-  const [keyboardOn, setKeyboardOn] = useState(false);
+  const [editPick, setEditPick] = useState(false); // kolom pilihan dibuka lagi setelah tanggal terpilih
   const [showLogs, setShowLogs] = useState(false);
   const [mode, setMode] = useState<'scan' | 'manual'>('scan');
   const [sortBy, setSortBy] = useState<'lot' | 'type'>('lot'); // urutan tabel: LOT A-Z, atau per Material Type lalu LOT
@@ -153,13 +158,14 @@ function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify, ask, d
   }, [notify, showPicks]);
 
   const resetData = (w = '', d = '') => {
+    onClearResult();
     keyRef.current = w && d ? `${w}|${d}` : ''; loadedKeyRef.current = '';
     serverPicks.current = new Map(); recentPicks.current = new Map();
     applyTargets(new Map()); showPicks(); applyManual(new Map()); setDrafts({}); setLoad(keyRef.current ? 'loading' : 'idle');
   };
   const onWh = (v: string) => { setWh(v); setWeek(''); setDate(''); resetData(); };
   const onWeek = (v: string) => { setWeek(v); setDate(''); resetData(); };
-  const onDate = (v: string) => { setDate(v); resetData(wh, v); if (v) loadData(wh, v); focusScan(); };
+  const onDate = (v: string) => { setDate(v); setEditPick(false); resetData(wh, v); if (v) loadData(wh, v); focusScan(); };
 
   // --- tabel per LOT (picked = hasil scan + isian manual) ---
   const rows = useMemo(() => {
@@ -210,7 +216,8 @@ function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify, ask, d
   const sendPicking = useCallback(async (raw: string, ctx: PickingCtx, resend: boolean): Promise<SettledOutcome> => {
     const { wh: w, date: d } = ctx;
     const parsed = parseHMSBarcode(raw);
-    if (!parsed.isValid) { notify(`❌ ${parsed.message}`, 'error'); return 'rejected'; }
+    if (!parsed.isValid) { notify(`❌ ${parsed.message}`, 'error', false, mark('DITOLAK', raw)); return 'rejected'; }
+    const saved = mark('TERSIMPAN', raw);
     const lot = parsed.lotCode, box = `Box ${parsed.caseNo}`;
     if (resend && !ibRef.current.metaLoaded) throw new Error('Data fumigasi masih dimuat. Tekan Kirim ulang sebentar lagi.');
 
@@ -221,13 +228,13 @@ function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify, ask, d
       fum = checkFumigation(ibRef.current.lookup(parsed.serialNumber), d, fumLimitRef.current);
     }
     if (fum?.status === 'EXPIRED') {
-      notify('⚠️ Fumigasi melebihi batas!', 'warning');
+      notify('⚠️ Fumigasi melebihi batas!', 'warning', false, mark('PERLU PERSETUJUAN', raw));
       const ok = await ask({
         title: `⚠️ FUMIGASI > ${fumLimitRef.current} HARI`,
         message: `${box} · tgl ${fmtDate(d)}\nSN [${parsed.serialNumber}]\n${fum.message}\n\nTetap catat sebagai picked?`,
         confirmLabel: 'TETAP SIMPAN',
       });
-      if (!ok) { notify(`${box} dibatalkan, TIDAK disimpan.`, 'warning'); return 'rejected'; }
+      if (!ok) { notify(`${box} dibatalkan, TIDAK disimpan.`, 'warning', false, mark('TIDAK DISIMPAN', raw)); return 'rejected'; }
     }
 
     // scanned_by = user yang login (server); sqlMissing = kolom fumigasi belum ada, scan tetap tersimpan
@@ -246,17 +253,17 @@ function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify, ask, d
       }));
     } catch (e) {
       if (unsentReason(e) !== null) throw e;
-      notify(`❌ ${box}: ${(e as ApiError).message}`, 'error');
+      notify(`❌ ${box}: ${(e as ApiError).message}`, 'error', false, mark('DITOLAK', raw));
       return 'rejected';
     }
     // Duplikat setelah kirim ulang = kiriman sebelumnya ternyata sampai, hanya jawabannya yang hilang
     if (res.duplicate && !retried && !resend) {
-      notify(`⚠️ ${box}: SN sudah pernah di-scan picking pada tanggal ini (tidak dihitung dobel).`, 'warning');
+      notify(`⚠️ ${box}: SN sudah pernah di-scan picking pada tanggal ini (tidak dihitung dobel).`, 'warning', false, mark('SUDAH ADA', raw));
       return 'already';
     }
 
     if (keyRef.current !== `${w}|${d}`) { // operator sudah pindah tanggal: angka di layar bukan milik box ini
-      notify(`✅ [${lot}] OK (tgl ${fmtDate(d)})`, 'success');
+      notify(`✅ [${lot}] OK (tgl ${fmtDate(d)})`, 'success', false, saved);
       return 'saved';
     }
     recentPicks.current.set(parsed.serialNumber, { lot, net: parsed.netWeight, ok: fum?.status === 'OK', at: ++clockRef.current });
@@ -264,13 +271,13 @@ function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify, ask, d
     const target = targetsRef.current.get(lot);
     const picked = (pickedRef.current.get(lot) || 0) / (skuRef.current.get(lot) || 200) + (manualRef.current.get(lot) || 0);
 
-    if (res.sqlMissing) notify(`⚠️ [${lot}] tersimpan, tapi kolom fumigasi belum ada di database (jalankan SQL inventory).`, 'warning');
-    else if (fum?.status === 'EXPIRED') notify(`⚠️ [${lot}] tersimpan: fumigasi > ${fumLimitRef.current} hari (${fum.ageDays} hr)`, 'warning');
-    else if (fum?.status === 'UNKNOWN' || fum?.status === 'NOT_IN_IB') notify(`⚠️ [${lot}] tersimpan, ${fum.message}`, 'warning');
-    else if (loadedKeyRef.current !== keyRef.current) notify(`✅ [${lot}] OK`, 'success');
-    else if (target === undefined) notify(`⚠️ LOT [${lot}] DI LUAR ORDER tanggal ini (tersimpan).`, 'warning');
-    else if (picked > target + 0.05) notify(`⚠️ OVER! LOT [${lot}] melebihi target (tersimpan).`, 'warning');
-    else notify(`✅ [${lot}] OK`, 'success');
+    if (res.sqlMissing) notify(`⚠️ [${lot}] tersimpan, tapi kolom fumigasi belum ada di database (jalankan SQL inventory).`, 'warning', false, saved);
+    else if (fum?.status === 'EXPIRED') notify(`⚠️ [${lot}] tersimpan: fumigasi > ${fumLimitRef.current} hari (${fum.ageDays} hr)`, 'warning', false, saved);
+    else if (fum?.status === 'UNKNOWN' || fum?.status === 'NOT_IN_IB') notify(`⚠️ [${lot}] tersimpan, ${fum.message}`, 'warning', false, saved);
+    else if (loadedKeyRef.current !== keyRef.current) notify(`✅ [${lot}] OK`, 'success', false, saved);
+    else if (target === undefined) notify(`⚠️ LOT [${lot}] DI LUAR ORDER tanggal ini (tersimpan).`, 'warning', false, saved);
+    else if (picked > target + 0.05) notify(`⚠️ OVER! LOT [${lot}] melebihi target (tersimpan).`, 'warning', false, saved);
+    else notify(`✅ [${lot}] OK`, 'success', false, saved);
     return 'saved';
   }, [ask, notify, showPicks, skuRef]);
   useEffect(() => { sendRef.current = sendPicking; }, [sendRef, sendPicking]);
@@ -327,7 +334,7 @@ function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify, ask, d
       return notify('❌ Scan TIDAK diproses: data tanggal ini belum selesai dimuat. Tunggu LOT tampil, lalu scan ulang box ini.', 'error');
     }
     const parsed = parseHMSBarcode(raw);
-    if (!parsed.isValid) return notify(`❌ ${parsed.message}`, 'error');
+    if (!parsed.isValid) return notify(`❌ ${parsed.message}`, 'error', false, mark('DITOLAK', raw));
     const ctx: PickingCtx = { tab: 'picking', wh, date };
     submit(raw, parsed.serialNumber, ctx, () => sendPicking(raw, ctx, false));
   };
@@ -354,164 +361,121 @@ function PickingTab({ active, allOrders, whList, skuRef, typeMap, notify, ask, d
     setTimeout(() => { if (canFocusRef.current && !isTextField(document.activeElement)) inputRef.current?.focus({ preventScroll: true }); }, 0);
   };
 
-  const toggleKeyboard = () => {
-    setKeyboardOn(v => !v);
-    setTimeout(() => { inputRef.current?.blur(); inputRef.current?.focus(); }, 0);
+  // --- TAMPILAN ---
+  const pickOpen = !date || editPick;
+  const stale = !!ibMeta && ibStaleness(ibMeta.as_of_date).stale;
+  const idle: ScanIdle = loaded && totalTarget > 0
+    ? { left: +Math.max(0, totalTarget - fulfilled).toFixed(1), unit: 'CT lagi', note: `${+fulfilled.toFixed(1)} dari ${+totalTarget.toFixed(1)} CT · ${totalBoxes} box`, pct }
+    : { note: load === 'loading' ? 'Memuat data picking...' : load === 'error' ? 'Data gagal dimuat. Tekan Muat ulang di bawah.' : 'Tidak ada order pada tanggal ini' };
+  const STATUS: Record<RowStatus, { tone: 'done' | 'part' | 'open' | 'bad'; text: string }> = {
+    DONE: { tone: 'done', text: 'Selesai' }, PARTIAL: { tone: 'part', text: 'Sebagian' }, OPEN: { tone: 'open', text: 'Belum' },
+    OVER: { tone: 'bad', text: 'Lebih' }, 'DI LUAR ORDER': { tone: 'bad', text: 'Di luar order' },
   };
-
-  const selCls = 'w-full border border-gray-300 rounded-md p-2 bg-gray-50 font-semibold disabled:opacity-50';
-  const lblCls = 'block text-xs font-bold mb-1 text-gray-500';
-  const badge = (s: RowStatus) =>
-    s === 'DONE' ? 'bg-green-100 text-green-900' :
-    s === 'PARTIAL' ? 'bg-orange-100 text-orange-900' :
-    s === 'OPEN' ? 'bg-gray-200 text-gray-600' : 'bg-red-100 text-red-800';
+  const seg = (on: boolean) => `min-h-tap px-3 text-note font-bold -outline-offset-4 ${on ? 'bg-ink text-page' : 'text-ink hover:bg-soft'}`;
 
   return (
     <div onClick={handleRootClick}>
-      <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-200 mb-3">
-        <div className="flex justify-between items-center flex-wrap gap-2 mb-3">
-          <span className="font-bold text-base text-gray-900">Picking Summary</span>
-          {loaded && (
-            <div className="flex gap-2">
-              <div className="flex rounded-md overflow-hidden border border-gray-300">
-                <button onClick={() => { setMode('scan'); focusScan(); }} className={`px-3 min-h-10 text-xs font-bold ${mode === 'scan' ? 'bg-gray-900 text-white' : 'bg-white'}`}>📷 Scan</button>
-                <button onClick={() => setMode('manual')} className={`px-3 min-h-10 text-xs font-bold ${mode === 'manual' ? 'bg-gray-900 text-white' : 'bg-white'}`}>✍️ Manual</button>
-              </div>
-              <button onClick={() => loadData(wh, date)} className="px-3 min-h-10 rounded-md bg-white border border-gray-300 text-xs font-bold">🔄 Refresh</button>
-              <button onClick={() => setShowLogs(true)} className="px-3 min-h-10 rounded-md bg-amber-600 text-white text-xs font-bold">📋 Log</button>
-            </div>
-          )}
+      {date && <PickSummary main={shortDate(date)} rest={`${wh} · semua PO tanggal ini`} open={editPick} onToggle={() => setEditPick(v => !v)} />}
+      {pickOpen && (
+        <div className="grid grid-cols-2 gap-3 border-b border-line p-3">
+          <PickField label="Gudang" value={wh} onChange={onWh} empty="Pilih gudang" options={whList.map(w => ({ value: w, label: w }))} />
+          <PickField label="Minggu" value={week} onChange={onWeek} disabled={!wh} empty="Pilih minggu" options={weeks.map(w => ({ value: w, label: w }))} />
+          <PickField className="col-span-2" label="Tanggal order" value={date} onChange={onDate} disabled={!week} empty="Pilih tanggal" options={dates.map(d => ({ value: d, label: d }))} />
         </div>
+      )}
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div>
-            <label className={lblCls}>1. WAREHOUSE (WHID):</label>
-            <select value={wh} onChange={e => onWh(e.target.value)} className={selCls}>
-              <option value="">-- Pilih WHID --</option>
-              {whList.map(w => <option key={w} value={w}>{w}</option>)}
-            </select>
+      <ScanStage result={result} onClear={onClearResult} idle={idle} showPanel={!pickOpen} showField={mode === 'scan'}
+        inputRef={inputRef} onKeyDown={handleScan} placeholder="Siap scan..." label="Scan barcode box picking (31 karakter)" backlog={backlog} />
+
+      {loaded && (
+        <div className="px-3 pt-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex border border-mute" role="group" aria-label="Cara isi">
+              <button type="button" aria-pressed={mode === 'scan'} onClick={() => { setMode('scan'); focusScan(); }} className={seg(mode === 'scan')}>Scan</button>
+              <button type="button" aria-pressed={mode === 'manual'} onClick={() => setMode('manual')} className={seg(mode === 'manual')}>Manual</button>
+            </div>
+            <button type="button" onClick={() => loadData(wh, date)} className={`${BTN_SECONDARY} ml-auto`}>Refresh</button>
+            <button type="button" onClick={() => setShowLogs(true)} className={BTN_SECONDARY}>Log</button>
           </div>
-          <div>
-            <label className={lblCls}>2. WEEK:</label>
-            <select value={week} onChange={e => onWeek(e.target.value)} disabled={!wh} className={selCls}>
-              <option value="">- Pilih Week -</option>
-              {weeks.map(w => <option key={w} value={w}>{w}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className={lblCls}>3. TANGGAL ORDER:</label>
-            <select value={date} onChange={e => onDate(e.target.value)} disabled={!week} className={selCls}>
-              <option value="">- Pilih Tanggal -</option>
-              {dates.map(d => <option key={d} value={d}>{d}</option>)}
-            </select>
-          </div>
+          <p className="mt-3 tabular-nums"><strong className="text-title font-extrabold">{+fulfilled.toFixed(1)}</strong> / {+totalTarget.toFixed(1)} CT <span className="text-mute">({pct}%) · {totalBoxes} box{totalManual > 0 ? ` · manual ${+totalManual.toFixed(2)} CT` : ''}</span></p>
+          {extraCT > 0.05 && <p className="mt-1 font-bold text-bad-ink">Lebih / di luar order: {extraCT.toFixed(2)} CT</p>}
+          <p className={`mt-1 text-note ${stale ? 'font-bold text-bad-ink' : 'text-mute'}`} data-tick={ibTick}>
+            {ibMeta ? `Stok IB per ${fmtDate(ibMeta.as_of_date)}, fumigasi ≤ ${fumLimit} hari${stale ? '. IB basi, update di Admin' : ''}` : 'IB belum di-upload: fumigasi tidak dicek.'}
+          </p>
         </div>
-
-        {loaded && (
-          <div className="mt-3 bg-amber-50 border border-amber-200 rounded-lg p-3">
-            <div className="flex flex-wrap gap-x-4 gap-y-1">
-              <span><strong>Target:</strong> {totalTarget.toFixed(1)} CT</span>
-              <span><strong>Terpenuhi:</strong> {fulfilled.toFixed(1)} CT ({pct}%)</span>
-              <span><strong>Total scan:</strong> {totalBoxes} box</span>
-              {totalManual > 0 && <span><strong>Manual:</strong> {+totalManual.toFixed(2)} CT</span>}
-            </div>
-            <div className="mt-1 text-[11px]" data-tick={ibTick}>
-              {ibMeta
-                ? <span className={ibStaleness(ibMeta.as_of_date).stale ? 'text-red-700 font-bold' : 'text-gray-500'}>📦 IB per {fmtDate(ibMeta.as_of_date)} · batas fumigasi {fumLimit} hari s/d {fmtDate(date)}{ibStaleness(ibMeta.as_of_date).stale ? ' · ⚠️ IB basi, update di Admin' : ''}</span>
-                : <span className="text-gray-500">IB belum di-upload: pengecekan fumigasi nonaktif.</span>}
-            </div>
-            {extraCT > 0.05 && (
-              <div className="mt-1 text-red-700 font-semibold">⚠️ Kelebihan / di luar order: {extraCT.toFixed(2)} CT</div>
-            )}
-            <div className="bg-gray-200 rounded-md h-3.5 overflow-hidden mt-2">
-              <div className={`h-full transition-all ${pct >= 100 ? 'bg-green-700' : 'bg-gray-900'}`} style={{ width: `${Math.min(100, pct)}%` }} />
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* INPUT SCAN */}
-      <div className={`sticky top-0 z-50 bg-neutral-900 border-2 border-neutral-700 focus-within:border-amber-500 rounded-lg p-3 mb-3 shadow-lg ${mode === 'scan' || backlog ? '' : 'hidden'}`}>
-        <div className={mode === 'scan' ? 'flex justify-between items-center mb-1.5' : 'hidden'}>
-          <label className="text-xs font-bold text-amber-200">Scan picking (31 karakter)</label>
-          <button type="button" onClick={toggleKeyboard}
-            className={`min-h-8 px-2.5 text-xs font-semibold rounded-md border ${keyboardOn ? 'bg-amber-500 border-amber-500 text-gray-900' : 'border-neutral-500 text-neutral-200'}`}>
-            ⌨ Keyboard
-          </button>
-        </div>
-        <input
-          ref={inputRef}
-          type="text"
-          onKeyDown={handleScan}
-          inputMode={keyboardOn ? 'text' : 'none'}
-          autoComplete="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          placeholder="Siap scan..."
-          className={`w-full min-h-14 bg-white border-2 border-amber-500 rounded-lg text-center font-mono font-bold text-xl tracking-wider text-gray-900 focus:outline-none focus:ring-4 focus:ring-amber-300 ${mode === 'scan' ? '' : 'hidden'}`}
-        />
-        {backlog}
-      </div>
+      )}
 
       {/* TABEL PER LOT */}
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-        <div className="bg-gray-100 p-2 flex flex-wrap items-center justify-between gap-2">
-          <span className="font-bold text-xs text-gray-700">Progress Picking per LOT (target = total order tanggal ini)</span>
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-gray-600">Urut:
-            <span className="inline-flex rounded-md overflow-hidden border border-gray-300">
-              <button type="button" onClick={() => setSortBy('lot')} className={`px-2 min-h-8 font-bold ${sortBy === 'lot' ? 'bg-gray-900 text-white' : 'bg-white'}`}>LOT</button>
-              <button type="button" onClick={() => setSortBy('type')} className={`px-2 min-h-8 font-bold ${sortBy === 'type' ? 'bg-gray-900 text-white' : 'bg-white'}`}>Type</button>
-            </span>
+      <div className="mt-3 flex items-center justify-between gap-2 px-3 pb-1.5">
+        <h2 className="text-lead font-extrabold">Per LOT</h2>
+        <div className="flex items-center gap-2 text-note text-mute">Urut
+          <span className="flex border border-mute">
+            <button type="button" aria-pressed={sortBy === 'lot'} onClick={() => setSortBy('lot')} className={seg(sortBy === 'lot')}>LOT</button>
+            <button type="button" aria-pressed={sortBy === 'type'} onClick={() => setSortBy('type')} className={seg(sortBy === 'type')}>Type</button>
           </span>
         </div>
-        <div className="max-h-[50vh] overflow-auto">
-          <table className="w-full text-xs text-left">
-            <thead className="bg-gray-900 text-white sticky top-0">
-              <tr><th className="p-2">LOT</th><th className="p-2">TARGET</th><th className="p-2">PICKED</th><th className="p-2">SISA</th><th className="p-2">IB VALID</th><th className="p-2">STATUS</th>{mode === 'manual' && <th className="p-2">MANUAL (CT)</th>}</tr>
-            </thead>
-            <tbody>
-              {rows.length === 0 && (
-                <tr><td colSpan={7} className="p-3 text-center text-gray-400">
-                  {loaded ? 'Tidak ada order / scan pada tanggal ini' : load === 'loading' ? '⏳ Memuat data picking...' : load === 'error' ? (
-                    <button type="button" onClick={() => { setLoad('loading'); loadData(wh, date); }} className="min-h-11 rounded-lg bg-red-700 px-4 text-sm font-bold text-white">
-                      Gagal memuat data. Muat ulang
-                    </button>
-                  ) : 'Pilih WHID dan Tanggal Order'}
-                </td></tr>
-              )}
-              {rows.map(r => {
-                const sisa = +(r.target - r.picked).toFixed(2);
-                const { st } = ibByLot.get(r.lot) ?? { st: null };
-                const need = r.inOrder ? Math.max(0, r.target - r.scanCt) : 0;
-                const draft = drafts[r.lot];
-                const commit = () => { if (draft !== undefined) { const n = parseFloat(draft); if (!isNaN(n)) commitManual(r.lot, n); else setDrafts(p => { const x = { ...p }; delete x[r.lot]; return x; }); } };
-                return (
-                  <tr key={r.lot} className="border-b align-top">
-                    <td className="p-2"><div className="font-bold">{r.lot}</div>{r.type && <div className="text-[10px] font-semibold text-gray-500 uppercase">{r.type}</div>}</td>
-                    <td className="p-2">{r.inOrder ? `${r.target} CT` : '-'}</td>
-                    <td className="p-2 text-blue-600 font-bold">{r.picked} CT <span className="text-gray-400 font-normal">({r.boxes} bx{r.manualCt > 0 ? ` + ${r.manualCt} man` : ''})</span></td>
-                    <td className={`p-2 font-semibold ${r.inOrder && sisa < -0.05 ? 'text-red-600' : ''}`}>{r.inOrder ? `${sisa} CT` : '-'}</td>
-                    <td className={`p-2 font-semibold ${st && r.inOrder && st.eligible + 0.05 < need ? 'text-red-600' : 'text-green-700'}`} title={st ? `Total ${st.total} · >${fumLimit}hr ${st.expired} · tanpa tgl ${st.noDate}` : ''}>
-                      {st ? st.eligible : '-'}{st && st.total > st.eligible && <span className="block text-[10px] text-gray-400 font-normal">dari {st.total}</span>}
-                    </td>
-                    <td className="p-2"><span className={`inline-block px-2 py-1 rounded-md text-[11px] font-extrabold ${badge(r.status)}`}>{r.status}</span></td>
-                    {mode === 'manual' && (
-                      <td className="p-2 whitespace-nowrap">
-                        <input type="number" inputMode="decimal" step="0.25" min="0" value={draft ?? String(r.manualCt)}
-                          onChange={e => setDrafts(p => ({ ...p, [r.lot]: e.target.value }))} onBlur={commit}
-                          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }}
-                          className="w-20 min-h-10 border-2 border-gray-300 rounded-md px-2 font-bold text-sm" />
-                        {r.inOrder && <button onClick={() => commitManual(r.lot, need)} disabled={need <= 0.05 && r.manualCt === need} title="Isi sisa target dengan manual" className="ml-1 px-2 min-h-10 rounded-md bg-green-700 text-white text-xs font-bold disabled:opacity-40">✓ Penuh</button>}
-                        {r.manualCt > 0 && <button onClick={() => commitManual(r.lot, 0)} className="ml-1 px-2 min-h-10 rounded-md border border-gray-300 bg-white text-xs font-bold">↺</button>}
-                      </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
       </div>
+      <table className="w-full text-left tabular-nums">
+        <thead className="border-b-[3px] border-ink text-note text-mute">
+          <tr><th className="py-1.5 pl-3 pr-2 font-semibold">LOT</th><th className="px-2 font-semibold">Picked</th><th className="px-2 font-semibold">Sisa</th><th className="pl-2 pr-3 font-semibold">IB valid</th></tr>
+        </thead>
+        <tbody>
+          {rows.length === 0 && (
+            <tr><td colSpan={4} className="p-4 text-center text-mute">
+              {loaded ? 'Tidak ada order / scan pada tanggal ini' : load === 'loading' ? 'Memuat data picking...' : load === 'error' ? (
+                <button type="button" onClick={() => { setLoad('loading'); loadData(wh, date); }} className="min-h-act bg-ink px-5 text-body font-bold text-page">
+                  Muat ulang data ini
+                </button>
+              ) : 'Pilih gudang dan tanggal order'}
+            </td></tr>
+          )}
+          {rows.map(r => {
+            const sisa = +(r.target - r.picked).toFixed(2);
+            const { st } = ibByLot.get(r.lot) ?? { st: null };
+            const need = r.inOrder ? Math.max(0, r.target - r.scanCt) : 0;
+            const short = !!st && r.inOrder && st.eligible + 0.05 < need;
+            const draft = drafts[r.lot];
+            const commit = () => { if (draft !== undefined) { const n = parseFloat(draft); if (!isNaN(n)) commitManual(r.lot, n); else setDrafts(p => { const x = { ...p }; delete x[r.lot]; return x; }); } };
+            return (
+              <Fragment key={r.lot}>
+                <tr className={`align-top ${mode === 'manual' ? '' : 'border-b border-line'}`}>
+                  <td className="w-[31%] py-2 pl-3 pr-1">
+                    <span className="block text-body font-bold">{r.lot}</span>
+                    {r.type && <span className="block text-note text-mute">{r.type}</span>}
+                    <LotStatus tone={STATUS[r.status].tone}>{STATUS[r.status].text}</LotStatus>
+                  </td>
+                  <td className="px-2 py-2">
+                    <span className="whitespace-nowrap"><strong>{r.picked} CT</strong> <span className="text-note text-mute">({r.boxes} bx)</span></span>
+                    {r.manualCt > 0 && <span className="block text-note text-mute">+ {r.manualCt} CT manual</span>}
+                    {r.inOrder && <span className="block text-note text-mute">dari {r.target} CT</span>}
+                    {r.inOrder && <ProgressBar pct={r.target > 0 ? (r.picked / r.target) * 100 : 100} className="mt-1 !h-1.5" />}
+                  </td>
+                  <td className={`whitespace-nowrap px-2 py-2 font-bold ${r.inOrder && sisa < -0.05 ? 'text-bad-ink' : ''}`}>{r.inOrder ? `${sisa} CT` : '-'}</td>
+                  <td className={`py-2 pl-2 pr-3 font-bold ${short ? 'text-bad-ink' : ''}`} title={st ? `Total ${st.total} · >${fumLimit}hr ${st.expired} · tanpa tgl ${st.noDate}` : ''}>
+                    {st ? st.eligible : '-'}{short && <span className="block text-note">kurang</span>}{st && st.total > st.eligible && <span className="block text-note font-normal text-mute">dari {st.total}</span>}
+                  </td>
+                </tr>
+                {mode === 'manual' && (
+                  <tr className="border-b border-line">
+                    <td colSpan={4} className="px-3 pb-3">
+                      <div className="flex items-center gap-2">
+                        <label className="flex items-center gap-2 text-note font-semibold">Manual
+                          <input type="number" inputMode="decimal" step="0.25" min="0" value={draft ?? String(r.manualCt)}
+                            onChange={e => setDrafts(p => ({ ...p, [r.lot]: e.target.value }))} onBlur={commit}
+                            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }}
+                            className="min-h-tap w-24 border-2 border-ink bg-page px-2 text-body font-bold text-ink" /> CT
+                        </label>
+                        {r.inOrder && <button type="button" onClick={() => commitManual(r.lot, need)} disabled={need <= 0.05 && r.manualCt === need} title="Isi sisa target dengan manual" className={BTN_SECONDARY}>Penuh</button>}
+                        {r.manualCt > 0 && <button type="button" onClick={() => commitManual(r.lot, 0)} className={BTN_SECONDARY}>Nol</button>}
+                      </div>
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
 
       {showLogs && (
         <PickingLogsModal

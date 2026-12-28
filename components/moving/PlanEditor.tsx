@@ -4,15 +4,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Plus, Trash2, Upload } from 'lucide-react';
 import { api } from '@/lib/apiClient';
 import { readNamedSheet, writeWorkbook } from '@/lib/excel';
-import { BTN_PRIMARY, BTN_SECONDARY, FIELD, FIELD_LABEL } from '@/components/ui/styles';
-import { DccCard, fmtDate, fmtNum, type Notify } from '@/components/dcc/ui';
+import { ACT_PRIMARY, BTN_PRIMARY, BTN_SECONDARY, FIELD, FIELD_LABEL } from '@/components/ui/styles';
+import { StatusIcon } from '@/components/ui/status';
+import { CELL_HEAD, DccCard, ICON_BTN, StatusWord, fmtDate, fmtNum, type Notify } from '@/components/dcc/ui';
 import {
   LOCATION_CAPACITY, MOVING_SHEET, MOVING_SN_EXAMPLE, MOVING_TEMPLATE, PLAN_MAX_LINES, draftFromSheet, isSnPlan, lineKey, validateLines,
   type MovingDetail, type MovingDraftLine, type MovingPlanCheck, type MovingPlanSn,
 } from '@/lib/moving';
 
 const SHOW = 200;
-const CELL = 'min-h-9 w-full rounded border border-gray-300 bg-white px-1.5 text-xs font-semibold';
+const CELL = 'min-h-tap w-full border border-mute bg-page px-2 text-note font-semibold text-ink';
 const EMPTY: MovingDraftLine = { serial_no: '', wave: '1', source_location: '', dest_location: '', sku: '', qty: '' };
 
 export const downloadTemplate = () => writeWorkbook([{ name: MOVING_SHEET, rows: MOVING_TEMPLATE }, { name: 'Contoh per SN', rows: MOVING_SN_EXAMPLE }], 'Template_Moving.xlsx');
@@ -89,78 +90,79 @@ export function PlanEditor({ detail, notify, onSaved }: { detail?: MovingDetail;
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <DccCard title={job ? 'Ubah plan' : 'Isi plan'} actions={
         <>
           <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" aria-label="File plan moving" onChange={e => { const f = e.target.files?.[0]; if (f) void onFile(f); }} />
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => void downloadTemplate()} className={BTN_SECONDARY}><Download size={14} aria-hidden /> Template</button>
-            <button type="button" disabled={busy} onClick={() => fileRef.current?.click()} className={rows.length ? BTN_SECONDARY : BTN_PRIMARY}><Upload size={14} aria-hidden /> {job ? 'Ganti dengan file revisi' : 'Upload Excel'}</button>
+            <button type="button" onClick={() => void downloadTemplate()} className={BTN_SECONDARY}><Download size={18} aria-hidden /> Template</button>
+            <button type="button" disabled={busy} onClick={() => fileRef.current?.click()} className={rows.length ? BTN_SECONDARY : BTN_PRIMARY}><Upload size={18} aria-hidden /> {job ? 'Ganti dengan file revisi' : 'Upload Excel'}</button>
           </div>
         </>
       }>
         <label htmlFor="mv-name" className={FIELD_LABEL}>Nama plan</label>
         <input id="mv-name" value={name} onChange={e => setName(e.target.value)} maxLength={120} placeholder="mis. Moving FSUB ke KR04, 22 Des" className={FIELD} />
-        <p className="mt-2 text-[11px] text-gray-500">
-          Sheet &quot;{MOVING_SHEET}&quot; dibaca otomatis. Wajib: New Location, SKU, Qty (box). Source Location boleh kosong, artinya box boleh dari lokasi mana saja.
+        <details className="mt-1 text-note text-mute">
+          <summary className="flex min-h-tap cursor-pointer items-center font-bold text-ink underline underline-offset-4">Aturan isi file</summary>
+          <p className="max-w-[75ch]">Sheet &quot;{MOVING_SHEET}&quot; dibaca otomatis. Wajib: New Location, SKU, Qty (box). Source Location boleh kosong, artinya box boleh dari lokasi mana saja.
           {' '}Untuk plan per SN, isi Serial No di semua baris: cukup Serial No dan New Location, SKU dan lokasi asal diambil dari IB. SN di luar daftar akan memunculkan peringatan saat di-scan.
-          {job && ' Scan yang sudah ada tidak hilang, dan tandanya tetap mengikuti versi plan saat box di-scan.'}
-        </p>
+          {job && ' Scan yang sudah ada tidak hilang, dan tandanya tetap mengikuti versi plan saat box di-scan.'}</p>
+        </details>
       </DccCard>
 
       <DccCard title={`Baris plan${bySn ? ' per SN' : ''} (${fmtNum(rows.length)})`} actions={
         <div className="flex flex-wrap items-center gap-2">
-          {rows.length > 0 && <input value={q === '!' ? '' : q} onChange={e => setQ(e.target.value)} placeholder="Cari SN / SKU / lokasi" aria-label="Cari baris" className={`${FIELD} !w-44`} />}
-          <button type="button" onClick={() => { change([{ ...EMPTY }, ...rows]); setQ(''); }} className={BTN_SECONDARY}><Plus size={14} aria-hidden /> Tambah baris</button>
+          {rows.length > 0 && <input value={q === '!' ? '' : q} onChange={e => setQ(e.target.value)} placeholder="Cari SN / SKU / lokasi" aria-label="Cari baris" className={`${FIELD} !w-52`} />}
+          <button type="button" onClick={() => { change([{ ...EMPTY }, ...rows]); setQ(''); }} className={BTN_SECONDARY}><Plus size={18} aria-hidden /> Tambah baris</button>
         </div>
       }>
         {errors.length > 0 && (
-          <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
-            {fmtNum(errors.length)} baris perlu diperbaiki.
-            <button type="button" onClick={() => setQ(q === '!' ? '' : '!')} className="underline">{q === '!' ? 'Tampilkan semua' : 'Tampilkan baris itu saja'}</button>
+          <div role="alert" className="mb-2 flex flex-wrap items-center gap-x-3 bg-bad px-3 py-2 text-body font-bold text-on-status">
+            <StatusIcon tone="error" size={22} />{fmtNum(errors.length)} baris perlu diperbaiki.
+            <button type="button" onClick={() => setQ(q === '!' ? '' : '!')} className="min-h-tap underline underline-offset-4">{q === '!' ? 'Tampilkan semua' : 'Tampilkan baris itu saja'}</button>
           </div>
         )}
-        {loading ? <p className="text-xs text-gray-500">Memuat daftar SN...</p> : rows.length === 0 ? <p className="text-xs text-gray-500">Upload file Excel atau tambah baris satu per satu.</p> : (
-          <div className="max-h-[55vh] overflow-auto rounded border border-gray-200">
-            <table className="w-full min-w-[920px] text-xs">
-              <thead className="sticky top-0 z-10 bg-gray-50"><tr className="text-left text-gray-500">
-                <th className="w-10 p-1.5">No</th><th className="w-72 p-1.5">Serial No</th><th className="w-14 p-1.5">Wave</th><th className="p-1.5">Source Location</th><th className="p-1.5">New Location</th><th className="w-28 p-1.5">SKU</th><th className="w-20 p-1.5">Qty (box)</th><th className="w-10" />
+        {loading ? <p className="text-note text-mute">Memuat daftar SN...</p> : rows.length === 0 ? <p className="text-note text-mute">Upload file Excel atau tambah baris satu per satu.</p> : (
+          <div className="max-h-[60vh] overflow-auto">
+            <table className="w-full min-w-[70rem] text-note">
+              <thead className="sticky top-0 z-10 bg-page"><tr className={CELL_HEAD}>
+                <th className="w-10 p-1.5">No</th><th className="w-80 p-1.5">Serial No</th><th className="w-18 p-1.5">Wave</th><th className="p-1.5">Source Location</th><th className="p-1.5">New Location</th><th className="w-28 p-1.5">SKU</th><th className="w-20 p-1.5">Qty (box)</th><th className="w-10" />
               </tr></thead>
               <tbody>
                 {shown.slice(0, SHOW).map(({ r, i }) => (
-                  <tr key={i} className={`border-t border-gray-100 align-top ${errorOf.has(i) ? 'bg-red-50' : ''}`}>
-                    <td className="p-1.5 text-gray-500">{i + 1}</td>
+                  <tr key={i} className={`border-b border-line align-top ${errorOf.has(i) ? 'bg-soft' : ''}`}>
+                    <td className="px-1.5 py-4 tabular-nums text-mute">{i + 1}</td>
                     <td className="p-1"><input value={r.serial_no} placeholder={bySn ? 'wajib' : 'opsional'} aria-label={`Serial No baris ${i + 1}`} onChange={e => edit(i, 'serial_no', e.target.value.toUpperCase())} className={`${CELL} font-mono`} /></td>
                     <td className="p-1"><input value={r.wave} inputMode="numeric" aria-label={`Wave baris ${i + 1}`} onChange={e => edit(i, 'wave', e.target.value)} className={CELL} /></td>
                     <td className="p-1"><input value={r.source_location} placeholder={bySn ? 'dari IB' : 'mana saja'} aria-label={`Source Location baris ${i + 1}`} onChange={e => edit(i, 'source_location', e.target.value.toUpperCase())} className={`${CELL} font-mono`} /></td>
                     <td className="p-1">
                       <input value={r.dest_location} aria-label={`New Location baris ${i + 1}`} onChange={e => edit(i, 'dest_location', e.target.value.toUpperCase())} className={`${CELL} font-mono`} />
-                      {errorOf.has(i) && <div className="mt-0.5 text-[11px] font-semibold text-red-700">{errorOf.get(i)}</div>}
+                      {errorOf.has(i) && <StatusWord tone="error" className="mt-1">{errorOf.get(i)}</StatusWord>}
                     </td>
                     <td className="p-1"><input value={r.sku} aria-label={`SKU baris ${i + 1}`} onChange={e => edit(i, 'sku', e.target.value.toUpperCase())} className={`${CELL} font-mono`} /></td>
                     <td className="p-1"><input value={r.qty} inputMode="numeric" aria-label={`Qty baris ${i + 1}`} onChange={e => edit(i, 'qty', e.target.value)} className={CELL} /></td>
-                    <td className="p-1"><button type="button" onClick={() => change(rows.filter((_, n) => n !== i))} aria-label={`Hapus baris ${i + 1}`} className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-md text-gray-500 hover:bg-red-50 hover:text-red-600"><Trash2 size={15} aria-hidden /></button></td>
+                    <td className="p-1"><button type="button" onClick={() => change(rows.filter((_, n) => n !== i))} aria-label={`Hapus baris ${i + 1}`} className={ICON_BTN}><Trash2 size={20} aria-hidden /></button></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         )}
-        {shown.length > SHOW && <p className="mt-1 text-[11px] text-gray-500">Menampilkan {SHOW} dari {fmtNum(shown.length)} baris. Pakai pencarian untuk baris lainnya; semua baris tetap ikut disimpan.</p>}
+        {shown.length > SHOW && <p className="mt-2 text-note text-mute">Menampilkan {SHOW} dari {fmtNum(shown.length)} baris. Pakai pencarian untuk baris lainnya; semua baris tetap ikut disimpan.</p>}
       </DccCard>
 
       {rows.length > 0 && (
         <DccCard title="Pratinjau">
           {!check ? (
             <>
-              <p className="mb-2 text-xs text-gray-500">Bandingkan plan dengan IB terbaru sebelum {job ? 'disimpan' : 'diterbitkan'}.</p>
-              <button type="button" disabled={busy || errors.length > 0} onClick={() => void preview()} className={BTN_PRIMARY}>{busy ? 'Memeriksa...' : 'Periksa plan'}</button>
+              <p className="mb-3 text-body">Bandingkan plan dengan IB terbaru sebelum {job ? 'disimpan' : 'diterbitkan'}.</p>
+              <button type="button" disabled={busy || errors.length > 0} onClick={() => void preview()} className={`${ACT_PRIMARY} sm:!w-auto sm:min-w-64`}>{busy ? 'Memeriksa...' : 'Periksa plan'}</button>
             </>
           ) : (
             <>
               <CheckSummary c={check} />
-              <button type="button" disabled={busy || !name.trim()} onClick={() => void save()} className={`${BTN_PRIMARY} mt-3 min-h-11`}>{busy ? 'Menyimpan...' : job ? `Simpan sebagai versi ${job.version + 1}` : 'Terbitkan plan'}</button>
-              {!name.trim() && <p className="mt-1 text-xs font-semibold text-red-700">Isi nama plan dulu.</p>}
+              <button type="button" disabled={busy || !name.trim()} onClick={() => void save()} className={`${ACT_PRIMARY} mt-4 sm:!w-auto sm:min-w-64`}>{busy ? 'Menyimpan...' : job ? `Simpan sebagai versi ${job.version + 1}` : 'Terbitkan plan'}</button>
+              {!name.trim() && <p className="mt-1 text-note font-bold text-bad-ink">Isi nama plan dulu.</p>}
             </>
           )}
         </DccCard>
@@ -172,10 +174,10 @@ export function PlanEditor({ detail, notify, onSaved }: { detail?: MovingDetail;
 function CheckSummary({ c }: { c: MovingPlanCheck }) {
   const clean = !c.unknown_locations.length && !c.qty_diff.length && !c.over_capacity.length && !c.unchecked_locations.length && !c.unknown_serials.length && !c.sn_diff.length;
   return (
-    <div className="space-y-3 text-xs">
-      <p className="text-sm"><b>{fmtNum(c.lines)}</b> baris, <b>{fmtNum(c.boxes)}</b> box. Dibandingkan dengan IB {fmtDate(c.ib_as_of_date)}.</p>
-      {clean && <p className="font-bold text-green-700">Plan cocok dengan IB dan tidak ada lokasi yang lewat {LOCATION_CAPACITY} box.</p>}
-      {!clean && <p className="text-gray-500">Peringatan di bawah tidak menghalangi plan untuk disimpan.</p>}
+    <div className="space-y-3 text-note">
+      <p className="text-body"><b>{fmtNum(c.lines)}</b> baris, <b>{fmtNum(c.boxes)}</b> box. Dibandingkan dengan IB {fmtDate(c.ib_as_of_date)}.</p>
+      {clean && <StatusWord tone="success" className="!text-body">Plan cocok dengan IB dan tidak ada lokasi yang lewat {LOCATION_CAPACITY} box.</StatusWord>}
+      {!clean && <p className="text-mute">Peringatan di bawah tidak menghalangi plan untuk disimpan.</p>}
       <Group title={`Isi lokasi tujuan akan lewat ${LOCATION_CAPACITY} box`} items={c.over_capacity.map(o => `${o.location_id}: ${o.fill} sekarang + ${o.incoming} dari plan = ${o.fill + o.incoming} box`)} />
       <Group title="Qty plan beda dari IB" items={c.qty_diff.map(d => `${d.sku} di ${d.source_location ?? 'semua lokasi'}: plan ${d.plan}, IB ${d.ib}`)} />
       <Group title="SN tidak ada di IB terbaru" items={c.unknown_serials} />
@@ -189,9 +191,9 @@ function CheckSummary({ c }: { c: MovingPlanCheck }) {
 function Group({ title, items }: { title: string; items: string[] }) {
   if (items.length === 0) return null;
   return (
-    <details open={items.length <= 12} className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-800">
-      <summary className="cursor-pointer font-bold">{title} ({fmtNum(items.length)})</summary>
-      <ul className="mt-1 max-h-60 overflow-y-auto font-mono">{items.map(i => <li key={i} className="break-all py-0.5">{i}</li>)}</ul>
+    <details open={items.length <= 12} className="border-l-8 border-warn bg-soft px-3 pb-1">
+      <summary className="flex min-h-tap cursor-pointer items-center gap-2 text-body font-bold"><StatusIcon tone="warning" size={20} className="text-warn-ink" />{title} ({fmtNum(items.length)})</summary>
+      <ul className="max-h-60 overflow-y-auto pb-1">{items.map(i => <li key={i} className="border-t border-line py-1.5 [overflow-wrap:anywhere]">{i}</li>)}</ul>
     </details>
   );
 }

@@ -185,68 +185,68 @@ export default function DispatchModal({ whId, loadDate, loadRit, allLoaded, admi
     const bypassed = isAfter && !allLoaded && adminBypass;
     return (
       <div key={k} className="flex-1 min-w-[140px]">
-        <label className="block text-[11px] font-bold text-gray-500 mb-1">
-          {LABEL[k]} {existing[k] && <span className="text-green-700">✅ sudah ada</span>}
+        <label className="block text-note font-semibold text-mute mb-1">
+          {LABEL[k].replace('📷 ', '')} {existing[k] && <span className="font-bold text-ok-ink">✓ sudah ada</span>}
         </label>
         {existing[k] && (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={existing[k]} alt={LABEL[k]} className="w-full h-20 object-cover rounded-md mb-1 border border-gray-200" />
+          <img src={existing[k]} alt={LABEL[k]} className="w-full h-20 object-cover mb-1 border border-line" />
         )}
         <input type="file" accept="image/*" capture="environment" onChange={setFile(k)} disabled={locked}
-          className="w-full text-xs p-1.5 border-2 border-dashed border-gray-300 rounded-md disabled:opacity-40" />
-        {existing[k] && <p className="text-[10px] text-gray-400 mt-0.5">Pilih foto lagi untuk mengganti.</p>}
-        {locked && <p className="text-[10px] text-orange-600 mt-0.5">Aktif setelah semua box masuk truk.</p>}
-        {bypassed && <p className="text-[10px] text-orange-700 font-semibold mt-0.5">🔓 Bypass Admin (scan loading belum lengkap).</p>}
+          className="min-h-tap w-full text-note p-1.5 border-2 border-dashed border-line disabled:opacity-40" />
+        {existing[k] && <p className="text-note text-mute mt-0.5">Pilih foto lagi untuk mengganti.</p>}
+        {locked && <p className="text-note text-warn-ink mt-0.5">Aktif setelah semua box masuk truk.</p>}
+        {bypassed && <p className="text-note text-warn-ink font-semibold mt-0.5">Bypass Admin (scan loading belum lengkap).</p>}
       </div>
     );
   };
 
   return (
-    <Modal title="🚚 Foto Serrico & Dispatch" onClose={onClose} accent="border-orange-500">
+    <Modal title="Foto serrico & dispatch" onClose={onClose}>
       {loadingExisting ? (
-        <p className="text-center text-gray-500 py-6">⏳ Mengecek data dispatch...</p>
+        <p className="text-center text-mute py-6">Mengecek data dispatch...</p>
       ) : (
         <>
           {sessionId && (
-            <div className="mb-3 text-xs bg-blue-50 border border-blue-200 rounded-md p-2 text-blue-900">
+            <div className="mb-3 text-note bg-soft border border-mute p-2 text-ink">
               Melanjutkan sesi dispatch yang sudah tersimpan. Hanya foto baru yang diunggah.
             </div>
           )}
           <div className="flex gap-2 mb-3">
             <div className="flex-1">
-              <label className="block text-xs font-bold text-gray-500 mb-1">No. RIT:</label>
+              <label className="block text-note font-semibold text-mute mb-1">No. RIT:</label>
               <input type="text" value={ritNum} onChange={e => setRitNum(e.target.value)} placeholder="Contoh: RIT 1"
-                className="w-full min-h-12 border-2 border-gray-300 rounded-lg px-3 font-semibold" />
+                className="w-full min-h-12 border-2 border-mute px-3 font-semibold" />
             </div>
             <div className="flex-1">
-              <label className="block text-xs font-bold text-gray-500 mb-1">Plat Kendaraan:</label>
+              <label className="block text-note font-semibold text-mute mb-1">Plat Kendaraan:</label>
               <input type="text" value={vehicle} onChange={e => setVehicle(e.target.value)} placeholder="Contoh: B 1234 CD"
-                className="w-full min-h-12 border-2 border-gray-300 rounded-lg px-3 font-semibold" />
+                className="w-full min-h-12 border-2 border-mute px-3 font-semibold" />
             </div>
           </div>
           <div className="mb-3">
-            <label className="block text-xs font-bold text-gray-500 mb-1">No. Container <span className="font-normal text-gray-400">(opsional)</span>:</label>
+            <label className="block text-note font-semibold text-mute mb-1">No. Container <span className="font-normal text-mute">(opsional)</span>:</label>
             <input type="text" value={container} onChange={e => setContainer(e.target.value)} placeholder="Contoh: TGHU 1234567"
-              className="w-full min-h-12 border-2 border-gray-300 rounded-lg px-3 font-semibold uppercase" />
+              className="w-full min-h-12 border-2 border-mute px-3 font-semibold uppercase" />
           </div>
-          <hr className="border-dashed border-gray-300 my-3" />
-          <div className="text-xs font-bold text-gray-700 mb-2">Foto Trap Serrico</div>
+          <hr className="border-dashed border-line my-3" />
+          <div className="text-note font-bold text-ink mb-2">Foto Trap Serrico</div>
           <div className="flex flex-wrap gap-2 mb-2">{photoField('outBefore')}{photoField('inBefore')}</div>
           <div className="flex flex-wrap gap-2 mb-4">{photoField('outAfter')}{photoField('inAfter')}</div>
 
-          <hr className="border-dashed border-gray-300 my-3" />
-          <div className="text-xs font-bold text-gray-700 mb-1">Foto Lainnya <span className="font-normal text-gray-400">(kondisi container, surat jalan, evidence lain)</span></div>
+          <hr className="border-dashed border-line my-3" />
+          <div className="text-note font-bold text-ink mb-1">Foto Lainnya <span className="font-normal text-mute">(kondisi container, surat jalan, evidence lain)</span></div>
           {extras.length > 0 && (
             <ul className="grid grid-cols-3 gap-2 mb-2">
               {extras.map(x => (
-                <li key={x.id} className="relative">
+                <li key={x.id} className="flex flex-col justify-between">
                   <a href={x.url} target="_blank" rel="noreferrer">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={x.url} alt={dispatchPhotoLabel(x.category)} className="w-full h-20 object-cover rounded-md border border-gray-200" />
+                    <img src={x.url} alt={dispatchPhotoLabel(x.category)} className="w-full h-20 object-cover border border-line" />
                   </a>
-                  <div className="text-[10px] leading-tight text-gray-600 mt-0.5">{dispatchPhotoLabel(x.category)}{x.note ? ` · ${x.note}` : ''}</div>
+                  <div className="text-note leading-tight text-mute mt-0.5">{dispatchPhotoLabel(x.category)}{x.note ? ` · ${x.note}` : ''}</div>
                   <button type="button" onClick={() => removeExtra(x)} aria-label="Hapus foto"
-                    className="absolute top-1 right-1 w-7 h-7 rounded-full bg-white/90 border border-gray-300 text-xs">✕</button>
+                    className="mt-1 min-h-tap w-full border border-mute text-note font-bold">Hapus</button>
                 </li>
               ))}
             </ul>
@@ -254,29 +254,29 @@ export default function DispatchModal({ whId, loadDate, loadRit, allLoaded, admi
           {pending.length > 0 && (
             <ul className="mb-2 space-y-1">
               {pending.map(p => (
-                <li key={p.id} className="flex items-center justify-between gap-2 text-[11px] bg-blue-50 border border-blue-200 rounded-md px-2 py-1">
-                  <span className="min-w-0 truncate">🆕 {dispatchPhotoLabel(p.category)}{p.note ? ` · ${p.note}` : ''}</span>
-                  <button type="button" onClick={() => setPending(list => list.filter(i => i.id !== p.id))} className="text-red-600 font-bold px-1">✕</button>
+                <li key={p.id} className="flex items-center justify-between gap-2 text-note bg-soft border border-mute pl-2">
+                  <span className="min-w-0 truncate">{dispatchPhotoLabel(p.category)}{p.note ? ` · ${p.note}` : ''}</span>
+                  <button type="button" onClick={() => setPending(list => list.filter(i => i.id !== p.id))} className="min-h-tap flex-none px-3 font-bold underline underline-offset-4">Hapus</button>
                 </li>
               ))}
             </ul>
           )}
           <div className="grid grid-cols-2 gap-2 mb-2">
             <select value={extraCat} onChange={e => setExtraCat(e.target.value as DispatchPhotoCategory)}
-              className="w-full min-h-11 border-2 border-gray-300 rounded-lg px-2 text-xs font-semibold bg-white">
+              className="w-full min-h-tap border-2 border-mute px-2 text-note font-semibold bg-white">
               {DISPATCH_PHOTO_CATEGORIES.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}
             </select>
             <input type="text" value={extraNote} onChange={e => setExtraNote(e.target.value)} maxLength={200}
               placeholder={extraCat === 'OTHER' ? 'Keterangan (wajib)' : 'Keterangan (opsional)'}
-              className="w-full min-h-11 border-2 border-gray-300 rounded-lg px-2 text-xs" />
+              className="w-full min-h-tap border-2 border-mute px-2 text-note" />
           </div>
-          <label className="mb-4 flex min-h-11 items-center justify-center rounded-md border-2 border-dashed border-gray-300 text-xs font-semibold text-gray-600 cursor-pointer">
-            📷 Tambah foto {dispatchPhotoLabel(extraCat)}
+          <label className="mb-4 flex min-h-tap items-center justify-center border-2 border-dashed border-line text-note font-semibold text-mute cursor-pointer">
+            Tambah foto {dispatchPhotoLabel(extraCat)}
             <input type="file" accept="image/*" capture="environment" className="hidden"
               onChange={e => { addPending(e.target.files?.[0]); e.target.value = ''; }} />
           </label>
-          <button onClick={submit} disabled={busy} className="w-full min-h-12 rounded-lg bg-green-700 text-white font-bold disabled:opacity-60">
-            {busy ? '⏳ Menyimpan...' : '💾 Simpan Foto'}
+          <button onClick={submit} disabled={busy} className="inline-flex w-full items-center justify-center gap-2 min-h-act bg-ink text-lead font-extrabold text-page disabled:opacity-60">
+            {busy ? 'Menyimpan...' : 'Simpan Foto'}
           </button>
         </>
       )}

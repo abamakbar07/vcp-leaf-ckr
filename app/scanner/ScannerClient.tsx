@@ -7,7 +7,6 @@ import { ApiError, api, apiScan } from '@/lib/apiClient';
 import { loadSkuMaps } from '@/lib/sku';
 import { fetchOrders, findOrdersByPo } from '@/lib/orders';
 import { parseHMSBarcode, playAudio, triggerHaptic, getISOWeek } from '@/lib/utils';
-import { Package, Truck, ClipboardCheck } from 'lucide-react';
 import BypassModal from '@/components/scanner/BypassModal';
 import ScanBacklog, { type FailedScan } from '@/components/scan/ScanBacklog';
 import { isTextField, useStrayScan } from '@/components/scan/scanKeys';
@@ -20,10 +19,14 @@ import LoadingTab from '@/components/scanner/LoadingTab';
 import { canAccessModule } from '@/lib/auth/rbac';
 import GenerateReportButton from '@/components/reports/GenerateReportButton';
 import { SegmentedTabs } from '@/components/ui/Tabs';
+import { BTN_SECONDARY, FIELD_LG } from '@/components/ui/styles';
+import { STATUS_BLOCK, StatusIcon, plainText } from '@/components/ui/status';
+import ScanStage, { LotStatus, PickField, PickSummary, ProgressBar, type ScanIdle } from '@/components/scanner/ScanStage';
+import { mark, shortDate, shortTime } from '@/components/scanner/scanMark';
 import PickingTab from '@/components/scanner/PickingTab';
 import StatusConfirmModal from '@/components/scanner/StatusConfirmModal';
 import { DEFAULT_FUM_LIMIT, IbCache, checkFumigation, fmtDate, ibStaleness, loadFumigationLimit, type FumCheck, type LotStock, type SnapshotMeta } from '@/lib/inventory';
-import type { AskOperator, FeedbackType, LoadState, Notify, Order, OrderItem, PoStatus } from '@/components/scanner/types';
+import type { AskOperator, FeedbackType, LoadState, Notify, Order, OrderItem, PoStatus, ScanNote, ScanResult } from '@/components/scanner/types';
 
 type MonitoringCtx = Extract<ScanCtx, { tab: 'monitoring' }>;
 type LoadingCtx = Extract<ScanCtx, { tab: 'loading' }>;
@@ -32,8 +35,10 @@ type SnUsage = { po_number: string; arrival_time: string };
 const SCANNER_ORDER_WINDOW_DAYS = 45;
 /** Batas waktu memuat detail PO: lewat dari ini operator diberi tombol muat ulang */
 const LOAD_TIMEOUT_MS = 15000;
-/** Alasan box ditolak tetap terlihat selama ini walau scan berikutnya sudah berhasil */
+/** Alasan box ditolak tetap terlihat minimal selama ini, walau scan berikutnya sudah berhasil */
 const ERROR_HOLD_MS = 2500;
+/** Hasil lama disingkirkan kalau jawaban scan baru belum datang selama ini */
+const STALE_RESULT_MS = 600;
 /** Jeda antar popup konfirmasi, supaya ketukan ganda tidak ikut menyetujui popup berikutnya */
 const ASK_GAP_MS = 300;
 const whOf = (o: Order) => o.wh_id || 'WH01';
@@ -48,11 +53,33 @@ export default function ScannerApp() {
   const [isAdmin, setIsAdmin] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const [feedback, setFeedback] = useState<{ msg: string; type: FeedbackType } | null>(null);
+  const [feedback, setFeedback] = useState<{ msg: string; type: FeedbackType; silent: boolean; seq: number } | null>(null); // toast
+  const [result, setResult] = useState<ScanResult | null>(null); // panel hasil scan terakhir
   const [flash, setFlash] = useState<FeedbackType | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const recentErrors = useRef<{ msg: string; at: number }[]>([]);
+  const seqRef = useRef(0);
+  const recentErrors = useRef<{ note: ScanNote; at: number }[]>([]);
+  const staleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const ackRef = useRef(0); // terakhir kali operator mengetuk layar / men-scan
+  useEffect(() => {
+    const ack = (e: Event) => {
+      const tap = e.type === 'pointerdown';
+      const enter = (e as KeyboardEvent).key === 'Enter';
+      if (tap || enter) ackRef.current = Date.now();
+      if (enter) {
+        // Jawaban box baru belum datang: hasil box sebelumnya jangan sampai terbaca sebagai hasil box ini
+        const seq = seqRef.current, held = recentErrors.current.reduce((ms, r) => Math.max(ms, r.at + ERROR_HOLD_MS - Date.now()), 0);
+        clearTimeout(staleTimer.current);
+        staleTimer.current = setTimeout(() => setResult(r => (seqRef.current === seq ? null : r)), Math.max(STALE_RESULT_MS, held));
+      }
+      if (tap) setFeedback(f => (f && !f.silent ? null : f)); // pesan lama tidak ikut menutupi dialog yang baru dibuka
+    };
+    window.addEventListener('pointerdown', ack, true);
+    window.addEventListener('keydown', ack, true);
+    return () => { clearTimeout(staleTimer.current); window.removeEventListener('pointerdown', ack, true); window.removeEventListener('keydown', ack, true); };
+  }, []);
+  const clearResult = useCallback(() => { recentErrors.current = []; setResult(null); }, []);
 
   // --- STATES DROPDOWN & DATA ---
   const [allOrders, setAllOrders] = useState<Order[]>([]);
@@ -78,7 +105,7 @@ export default function ScannerApp() {
   // --- STATES UI ---
   const [isManual, setIsManual] = useState(false);
   const [manualPo, setManualPo] = useState('');
-  const [keyboardOn, setKeyboardOn] = useState(false);
+  const [editPick, setEditPick] = useState(false); // kolom pilihan dibuka lagi setelah PO terpilih
   const [showLogs, setShowLogs] = useState(false);
   const [showMon, setShowMon] = useState(false);
   const [showWeigh, setShowWeigh] = useState(false); // modal penimbangan box (opsional, order WH SFP)
@@ -101,8 +128,8 @@ export default function ScannerApp() {
     return answered;
   }, []);
 
-  // --- FEEDBACK: suara + getar + flash + toast ---
-  const notify: Notify = useCallback((msg, type, silent = false) => {
+  // --- FEEDBACK: suara + getar + kilat bingkai + panel hasil (tetap tampil) + toast (saat dialog terbuka) ---
+  const notify: Notify = useCallback((msg, type, silent = false, scanMark) => {
     if (!silent) {
       playAudio(type);
       triggerHaptic(type);
@@ -110,11 +137,16 @@ export default function ScannerApp() {
       if (flashTimer.current) clearTimeout(flashTimer.current);
       flashTimer.current = setTimeout(() => setFlash(null), type === 'error' ? 800 : 400);
     }
-    const now = Date.now();
-    recentErrors.current = recentErrors.current.filter(e => now - e.at < ERROR_HOLD_MS && e.msg !== msg).slice(-2);
-    const errors = silent ? [] : recentErrors.current.map(e => e.msg);
-    setFeedback({ msg: [...errors, msg].join('\n'), type: errors.length ? 'error' : type });
-    if (type === 'error') recentErrors.current.push({ msg, at: now });
+    const now = Date.now(), seq = ++seqRef.current, note: ScanNote = { msg, type, mark: scanMark };
+    // Box ditolak tetap di panel sampai operator men-scan lagi / mengetuk, juga kalau jawaban box yang sudah antre datang duluan
+    recentErrors.current = recentErrors.current.filter(e => (now - e.at < ERROR_HOLD_MS || ackRef.current <= e.at) && e.note.msg !== msg).slice(-4);
+    const errors = silent ? [] : recentErrors.current.map(e => e.note);
+    if (!silent) {
+      const held = [...errors].reverse();
+      setResult({ seq, items: type === 'error' ? [note, ...held] : [...held, note] });
+    }
+    setFeedback({ msg: [...errors.map(e => e.msg), msg].join('\n'), type: errors.length ? 'error' : type, silent, seq });
+    if (type === 'error' && !silent) recentErrors.current.push({ note, at: now });
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setFeedback(null), 4500);
   }, []);
@@ -160,6 +192,7 @@ export default function ScannerApp() {
   }, [notify]);
 
   const changeTab = (t: Tab) => {
+    clearResult();
     setActiveTab(t);
     localStorage.setItem('scanner_last_tab', t);
     if (t === 'monitoring') setTimeout(() => inputRef.current?.focus(), 0);
@@ -235,13 +268,14 @@ export default function ScannerApp() {
   // --- HANDLER DROPDOWN (reset berjenjang, tabel LOT ikut dikosongkan) ---
   const clearPO = (key: string, state: LoadState) => {
     poKeyRef.current = key; loadedKeyRef.current = ''; ibKeyRef.current = '';
-    applyItems([]); setPoStatus(null); setPoLoad(state);
+    applyItems([]); setPoStatus(null); setPoLoad(state); clearResult();
   };
   const resetPO = () => { setActivePO(''); clearPO('', 'idle'); };
   // Data PO sebelumnya dikosongkan dulu: selama memuat (atau kalau gagal) tidak ada LOT PO lain di layar
   const openPO = async (po: string, rit: string, whHint?: string) => {
     if (!po || !rit) return resetPO();
     setActivePO(po);
+    setEditPick(false);
     clearPO(`${po}|${rit}`, 'loading');
     await loadPODetails(po, rit, whHint);
     if (poKeyRef.current === `${po}|${rit}`) focusScan();
@@ -293,9 +327,10 @@ export default function ScannerApp() {
     const { po, rit } = ctx;
     const key = `${po}|${rit}`;
     const parsed = parseHMSBarcode(raw);
-    if (!parsed.isValid) { notify(`❌ ${parsed.message}`, 'error'); return 'rejected'; }
+    if (!parsed.isValid) { notify(`❌ ${parsed.message}`, 'error', false, mark('DITOLAK', raw)); return 'rejected'; }
     const lot = parsed.lotCode, box = `Box ${parsed.caseNo}`;
-    const reject = (msg: string) => { notify(`❌ ${box}: ${msg}`, 'error'); return 'rejected' as const; };
+    const reject = (msg: string) => { notify(`❌ ${box}: ${msg}`, 'error', false, mark('DITOLAK', raw)); return 'rejected' as const; };
+    const saved = mark('TERSIMPAN', raw);
     if (opt.resend && !ibRef.current.metaLoaded) throw new Error('Data fumigasi masih dimuat. Tekan Kirim ulang sebentar lagi.');
 
     const sku = skuRef.current;
@@ -333,12 +368,12 @@ export default function ScannerApp() {
         const used = res.usage[0];
         if (used) reasons.push(`SUDAH DI-SCAN di PO [${used.po_number}] Jam [${used.arrival_time}].`);
         if (expired) reasons.push(`FUMIGASI MELEBIHI BATAS ${fumLimitRef.current} HARI\n${fum!.message}`);
-        notify(expired ? '⚠️ Fumigasi melebihi batas!' : '⚠️ SN sudah pernah di-scan di PO lain', 'warning');
+        notify(expired ? '⚠️ Fumigasi melebihi batas!' : '⚠️ SN sudah pernah di-scan di PO lain', 'warning', false, mark('PERLU PERSETUJUAN', raw));
         const ok = await ask({
           title: expired ? `⚠️ FUMIGASI > ${fumLimitRef.current} HARI` : undefined,
           message: `${box} · PO ${po}\nSN [${parsed.serialNumber}]\n\n${reasons.join('\n\n')}\n\nTetap masukkan?`,
         });
-        if (!ok) { notify(`${box} dibatalkan, TIDAK disimpan.`, 'warning'); return 'rejected'; }
+        if (!ok) { notify(`${box} dibatalkan, TIDAK disimpan.`, 'warning', false, mark('TIDAK DISIMPAN', raw)); return 'rejected'; }
         res = (await post(true)).data;
       }
     } catch (e) {
@@ -347,7 +382,7 @@ export default function ScannerApp() {
         // Kiriman sebelumnya ternyata sampai, hanya jawabannya yang hilang
         if (opt.resend || (e as ApiError).retried) {
           refreshPOInBackground(po, rit);
-          notify(`✅ [${lot}] ${box} sudah tersimpan${other}.`, 'success');
+          notify(`✅ [${lot}] ${box} sudah tersimpan${other}.`, 'success', false, saved);
           return 'saved';
         }
         if (opt.quietDuplicate) return 'already';
@@ -362,10 +397,10 @@ export default function ScannerApp() {
       applyItems(poItemsRef.current.map(i => (i.lot_code === lot ? { ...i, scanned_ct: ct } : i)));
     }
 
-    if (res.sqlMissing) notify(`⚠️ [${lot}] tersimpan${other}, tapi kolom fumigasi belum ada di database (jalankan SQL inventory).`, 'warning');
-    else if (expired) notify(`⚠️ [${lot}] tersimpan${other}: fumigasi > ${fumLimitRef.current} hari (${fum!.ageDays} hr)`, 'warning');
-    else if (fum?.status === 'UNKNOWN' || fum?.status === 'NOT_IN_IB') notify(`⚠️ [${lot}] OK${other}, tapi ${fum.message}`, 'warning');
-    else notify(`✅ [${lot}] SN OK!${other}`, 'success');
+    if (res.sqlMissing) notify(`⚠️ [${lot}] tersimpan${other}, tapi kolom fumigasi belum ada di database (jalankan SQL inventory).`, 'warning', false, saved);
+    else if (expired) notify(`⚠️ [${lot}] tersimpan${other}: fumigasi > ${fumLimitRef.current} hari (${fum!.ageDays} hr)`, 'warning', false, saved);
+    else if (fum?.status === 'UNKNOWN' || fum?.status === 'NOT_IN_IB') notify(`⚠️ [${lot}] OK${other}, tapi ${fum.message}`, 'warning', false, saved);
+    else notify(`✅ [${lot}] SN OK!${other}`, 'success', false, saved);
     refreshPOInBackground(po, rit);
     return 'saved';
   }, [applyItems, ask, notify, refreshPOInBackground]);
@@ -393,7 +428,7 @@ export default function ScannerApp() {
       return notify('❌ Scan TIDAK diproses: data PO belum selesai dimuat. Tunggu LOT tampil, lalu scan ulang box ini.', 'error');
     }
     const parsed = parseHMSBarcode(raw);
-    if (!parsed.isValid) return notify(`❌ ${parsed.message}`, 'error');
+    if (!parsed.isValid) return notify(`❌ ${parsed.message}`, 'error', false, mark('DITOLAK', raw));
     const ctx = activeCtx();
     submit(raw, parsed.serialNumber, ctx, () => sendMonitoring(raw, ctx));
   };
@@ -436,10 +471,10 @@ export default function ScannerApp() {
       await apiScan('/api/scanner/loading', { method: 'POST', json: { action: 'load', id: ctx.id, po: ctx.po, rit: ctx.rit } });
     } catch (e) {
       if (unsentReason(e) !== null) throw e;
-      notify(`❌ Box ${label}: ${(e as Error).message}`, 'error');
+      notify(`❌ Box ${label}: ${(e as Error).message}`, 'error', false, mark('DITOLAK', label));
       return 'rejected';
     }
-    if (!loadedListenerRef.current?.(ctx)) notify(`✅ VALID! Box masuk truk (PO ${ctx.po} · RIT ${ctx.rit}).`, 'success');
+    if (!loadedListenerRef.current?.(ctx)) notify(`✅ VALID! Box masuk truk (PO ${ctx.po} · RIT ${ctx.rit}).`, 'success', false, mark('MASUK TRUK', label));
     return 'saved';
   }, [notify]);
   const submitLoading = useCallback((raw: string, label: string, ctx: LoadingCtx) => {
@@ -459,7 +494,7 @@ export default function ScannerApp() {
   }, [submit, sendMonitoring, sendLoading]);
   // Tampil bersama kolom scan di tiap tab, jadi tetap terlihat saat halaman digulir
   const backlog = useMemo(() => (waiting > 0 || failed.length > 0) && (
-    <div className="mt-2 -mb-3 max-h-[35vh] overflow-auto">
+    <div className="mt-2 -mb-3 max-h-[35svh] overflow-auto">
       <ScanBacklog waiting={waiting} failed={failed} onRetry={retryFailed} onRemove={removeFailed} describe={describeScan} />
     </div>
   ), [waiting, failed, retryFailed, removeFailed]);
@@ -579,40 +614,41 @@ _Reported via VCP-OP RF Scanner App_`;
     setTimeout(() => { if (canFocusRef.current && !isTextField(document.activeElement)) focusScan(); }, 0);
   };
 
-  const toggleKeyboard = () => {
-    setKeyboardOn(v => !v);
-    setTimeout(() => { inputRef.current?.blur(); inputRef.current?.focus(); }, 0);
-  };
-
-  const selCls = 'w-full border border-gray-300 rounded-md p-2 bg-gray-50 font-semibold disabled:opacity-50';
-  const lblCls = 'block text-xs font-bold mb-1 text-gray-500';
+  // --- TAMPILAN ---
+  const pickOpen = !activePO || editPick;
+  const leftCT = +Math.max(0, totalTargetCT - totalScannedCT).toFixed(1);
+  const idle: ScanIdle = poItems.length > 0
+    ? { left: leftCT, unit: 'CT lagi', note: `${+totalScannedCT.toFixed(1)} dari ${totalTargetCT} CT`, pct }
+    : { note: poLoad === 'loading' ? 'Memuat LOT PO ini...' : poLoad === 'error' ? 'PO gagal dimuat. Tekan Muat ulang di bawah.' : 'Tidak ada LOT di PO ini' };
+  // LOT yang belum selesai lebih dulu: itu yang masih dicari checker
+  const lotDone = (i: OrderItem) => (i.scanned_ct || 0) >= i.qty_usage_ct;
+  const lotRows = [...poItems].sort((a, b) => Number(lotDone(a)) - Number(lotDone(b)));
 
   return (
     // Navigasi (bar RF ringkas + drawer menu) dari root layout: lib/navigation.ts -> mode "compact"
-    <div onClick={handleRootClick} className="w-full max-w-3xl mx-auto px-3 pt-3 pb-6 sm:p-4 text-sm">
+    <div onClick={handleRootClick} className="w-full max-w-3xl mx-auto pb-8 text-body text-ink">
 
-      {/* FLASH LAYAR */}
+      {/* KILAT BINGKAI: terlihat di sudut mata tanpa menutup hasil scan */}
       {flash && (
-        <div className={`fixed inset-0 z-[9999] pointer-events-none opacity-80 ${
-          flash === 'success' ? 'bg-green-700' : flash === 'warning' ? 'bg-amber-500' : 'bg-red-600'}`} />
+        <div className={`fixed inset-0 z-[9999] pointer-events-none border-[14px] motion-reduce:hidden ${
+          flash === 'success' ? 'border-ok' : flash === 'warning' ? 'border-warn' : 'border-bad'}`} />
       )}
 
-      {/* TOAST FEEDBACK (fixed di atas layar, tinggi & kontras; di atas modal supaya pesan scan dari modal penimbangan terlihat) */}
+      {/* TOAST: pesan ringan di bawah layar. Saat dialog terbuka semua pesan tampil di atasnya (panel hasil sedang tertutup). */}
       {feedback && (
-        <div className={`fixed left-2.5 right-2.5 top-3 z-[1100] pointer-events-none max-w-3xl mx-auto p-4 rounded-xl text-center font-extrabold text-base shadow-2xl whitespace-pre-line ${
-          feedback.type === 'success' ? 'bg-green-700 text-white' :
-          feedback.type === 'error' ? 'bg-red-600 text-white' : 'bg-amber-500 text-gray-900'}`}>
-          {feedback.msg}
+        <div data-scan-toast data-seq={feedback.seq} role={feedback.type === 'error' ? 'alert' : 'status'}
+          className={`${feedback.silent ? 'flex' : 'hidden'} fixed inset-x-3 bottom-4 z-[1100] pointer-events-none mx-auto max-w-3xl items-center gap-3 border-2 border-page px-4 py-3 text-body font-bold shadow-2xl [body:has([data-dialog])_&]:bottom-auto [body:has([data-dialog])_&]:top-3 [body:has([data-dialog])_&]:flex ${STATUS_BLOCK[feedback.type]}`}>
+          <StatusIcon tone={feedback.type} size={32} />
+          <span data-msg data-tone={feedback.type} className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">{plainText(feedback.msg)}</span>
         </div>
       )}
 
-      {/* TABS NAVIGATION */}
-      {/* TABS NAVIGATION (Dashboard, Stok IB & Admin sekarang di menu drawer bar atas, sesuai role) */}
-      <SegmentedTabs className="mb-4" size="lg" ariaLabel="Tahap scanner" value={activeTab} onChange={changeTab}
+      {/* TABS NAVIGATION (Dashboard, Stok IB & Admin di menu drawer bar atas, sesuai role) */}
+      <SegmentedTabs size="lg" ariaLabel="Tahap scanner" value={activeTab} onChange={changeTab}
         items={[
-          { key: 'picking', label: <><Package size={15} aria-hidden className="shrink-0" /> 1. PICKING</> },
-          { key: 'monitoring', label: <><ClipboardCheck size={15} aria-hidden className="shrink-0" /> 2. MONITORING</> },
-          { key: 'loading', label: <><Truck size={15} aria-hidden className="shrink-0" /> 3. LOADING</>, activeClass: 'bg-orange-500 text-white' },
+          { key: 'picking', label: '1. Picking' },
+          { key: 'monitoring', label: '2. Monitoring' },
+          { key: 'loading', label: '3. Loading' },
         ]} />
 
       {/* --- TAB: PICKING (summary per tanggal order, dibiarkan mounted supaya state tidak hilang) --- */}
@@ -629,223 +665,144 @@ _Reported via VCP-OP RF Scanner App_`;
           submit={submit}
           sendRef={sendPickingRef}
           backlog={backlog}
+          result={activeTab === 'picking' ? result : null}
+          onClearResult={clearResult}
         />
       </div>
 
       {/* --- TAB: MONITORING (scan per PO, sebelumnya 'Picking & Staging') --- */}
       {activeTab === 'monitoring' && (
         <>
-          <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-200 mb-3">
-            <div className="flex justify-between items-center flex-wrap gap-2 mb-3">
-              <span className="font-bold text-base text-gray-900">Pilih PO</span>
-              {activePO && (
-                <div className="flex gap-2">
-                  <button onClick={() => setShowLogs(true)} className="px-3 min-h-10 rounded-md bg-amber-600 text-white text-xs font-bold">📋 Log</button>
-                  <button onClick={copyWA} className="px-3 min-h-10 rounded-md bg-green-600 text-white text-xs font-bold">📱 Copy WA</button>
-                </div>
-              )}
-            </div>
-
-            <div className="mb-3 text-xs text-gray-500">
-              👤 Checker (PIC): <strong className="text-gray-800">{checkerName || '—'}</strong>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
-              <div>
-                <label className={lblCls}>1. WAREHOUSE (WHID):</label>
-                <select value={activeWH} onChange={e => onWH(e.target.value)} className={selCls}>
-                  <option value="">-- Pilih WHID --</option>
-                  {whList.map(wh => <option key={wh} value={wh}>{wh}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className={lblCls}>2. WEEK KEDATANGAN:</label>
-                <select value={activeWeek} onChange={e => onWeek(e.target.value)} disabled={!activeWH} className={selCls}>
-                  <option value="">- Pilih Week -</option>
-                  {filteredWeeks.map(w => <option key={w} value={w}>{w}</option>)}
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
-              <div>
-                <label className={lblCls}>3. TANGGAL KEDATANGAN:</label>
-                <select value={activeDate} onChange={e => onDate(e.target.value)} disabled={!activeWeek} className={selCls}>
-                  <option value="">- Pilih Tanggal -</option>
-                  {filteredDates.map(d => <option key={d} value={d}>{d}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className={lblCls}>4. RIT / JAM (TIME):</label>
-                <select value={activeRit} onChange={e => onRit(e.target.value)} disabled={!activeDate} className={selCls}>
-                  <option value="">- Pilih RIT -</option>
-                  {filteredRits.map(r => <option key={r} value={r}>{r}</option>)}
-                </select>
-              </div>
-            </div>
-
-            <div className="mb-2">
-              <div className="flex justify-between items-center">
-                <label className={lblCls}>5. PO TARGET AKTIF:</label>
-                <span onClick={() => setIsManual(v => !v)} className="text-xs font-semibold text-yellow-800 underline cursor-pointer pb-1">
-                  {isManual ? 'Gunakan Dropdown' : 'Input Manual PO?'}
-                </span>
-              </div>
+          {activePO && (
+            <PickSummary main={`PO ${activePO}`} rest={`${activeWH} · ${shortDate(activeDate)} · ${shortTime(activeRit)}`}
+              open={editPick} onToggle={() => setEditPick(v => !v)} />
+          )}
+          {pickOpen && (
+            <div className="grid grid-cols-2 gap-3 border-b border-line p-3">
+              <PickField label="Gudang" value={activeWH} onChange={onWH} empty="Pilih gudang" options={whList.map(w => ({ value: w, label: w }))} />
+              <PickField label="Minggu" value={activeWeek} onChange={onWeek} disabled={!activeWH} empty="Pilih minggu" options={filteredWeeks.map(w => ({ value: w, label: w }))} />
+              <PickField label="Tanggal tiba" value={activeDate} onChange={onDate} disabled={!activeWeek} empty="Pilih tanggal" options={filteredDates.map(d => ({ value: d, label: d }))} />
+              <PickField label="RIT / jam" value={activeRit} onChange={onRit} disabled={!activeDate} empty="Pilih RIT" options={filteredRits.map(t => ({ value: t, label: t }))} />
               {!isManual ? (
-                <select value={activePO} onChange={e => onPO(e.target.value)} disabled={!activeRit}
-                  className="w-full border-2 border-blue-400 rounded-md p-2 bg-white font-bold text-blue-900 disabled:opacity-50 focus:outline-none">
-                  <option value="">-- Pilih PO Target --</option>
-                  {filteredPOs.map(po => <option key={po.po_number} value={po.po_number}>PO: {po.po_number} ({po.blend_code || '-'})</option>)}
-                </select>
+                <PickField className="col-span-2" label="PO" value={activePO} onChange={onPO} disabled={!activeRit} empty="Pilih PO"
+                  options={filteredPOs.map(po => ({ value: po.po_number, label: `${po.po_number} (${po.blend_code || '-'})` }))} />
               ) : (
-                <input
-                  type="text" autoFocus value={manualPo} onChange={e => setManualPo(e.target.value)} onKeyDown={onManualEnter}
-                  placeholder="Ketik Nomor PO Manual lalu Enter..."
-                  className="w-full border-2 border-blue-400 rounded-md p-2 font-bold focus:outline-none"
-                />
+                <div className="col-span-2">
+                  <label htmlFor="manual-po" className="mb-1 block text-note font-semibold text-mute">Nomor PO, lalu Enter</label>
+                  <input id="manual-po" type="text" autoFocus value={manualPo} onChange={e => setManualPo(e.target.value)} onKeyDown={onManualEnter} className={FIELD_LG} />
+                </div>
               )}
-            </div>
-
-            {/* PO SUMMARY */}
-            {activePO && poItems.length > 0 && (
-              <div className="mt-3 bg-amber-50 border border-amber-200 rounded-lg p-3">
-                <div><strong>RIT:</strong> {activeRit || '-'} | <strong>Blend:</strong> {poHeader?.blend_code || poItems[0].blend_code || '-'} | <strong>Tgl:</strong> {activeDate || '-'}</div>
-                <div className="mt-1">
-                  <strong>Progress PO:</strong>{' '}
-                  <span className="font-extrabold tabular-nums">{totalScannedCT.toFixed(1)} / {totalTargetCT} CT ({pct}%)</span>
-                  <div className="bg-gray-200 rounded-md h-3.5 overflow-hidden mt-1.5">
-                    <div className={`h-full transition-all ${pct >= 100 ? 'bg-green-700' : 'bg-gray-900'}`} style={{ width: `${pct}%` }} />
-                  </div>
-                </div>
-                <div className="mt-3 border-t border-amber-200 pt-2 space-y-1">
-                  {(['grouping', 'qc'] as const).map(f => {
-                    const done = f === 'grouping' ? poStatus?.grouping_done : poStatus?.qc_done;
-                    const at = f === 'grouping' ? poStatus?.grouping_at : poStatus?.qc_at;
-                    const by = f === 'grouping' ? poStatus?.grouping_by : poStatus?.qc_by;
-                    return (
-                      <label key={f} className="flex items-center gap-3 min-h-11 cursor-pointer">
-                        <input type="checkbox" checked={!!done} onChange={() => requestStatus(f)} className="w-6 h-6 accent-gray-900 flex-none" />
-                        <span className="font-bold">{f === 'grouping' ? 'GROUPING' : 'QC'}</span>
-                        {done && <span className="text-xs text-green-800 ml-auto text-right">✅ {fmtTime(at)} • {by}</span>}
-                      </label>
-                    );
-                  })}
-                </div>
-                {isSfpWh(poHeader?.wh_id) && (
-                  <div className="mt-1 border-t border-amber-200 pt-2">
-                    <label className="flex items-center gap-3 min-h-11 cursor-pointer">
-                      <input type="checkbox" checked={weighWanted} onChange={toggleWeigh} className="w-6 h-6 accent-indigo-600 flex-none" />
-                      <span className="font-bold">PERLU TIMBANG <span className="font-normal text-xs text-gray-500">(order produksi SFP)</span></span>
-                      {weighWanted && <span className="text-xs text-indigo-800 ml-auto text-right">⚖️ {weighCount ?? '…'} box ditimbang</span>}
-                    </label>
-                    {weighWanted && (
-                      <button onClick={() => setShowWeigh(true)} className="mt-1 w-full min-h-10 rounded-md bg-indigo-600 text-white text-xs font-bold">
-                        ⚖️ Buka Penimbangan Box
-                      </button>
-                    )}
-                  </div>
-                )}
-                {ibMeta && poHeader?.arrival_date && (
-                  <details className="mt-3 border-t border-amber-200 pt-2" data-tick={ibTick}>
-                    <summary className="cursor-pointer text-xs font-bold text-gray-700">
-                      📦 Stok IB per {fmtDate(ibMeta.as_of_date)} · valid ≤{fumLimit} hr s/d kirim {fmtDate(poHeader.arrival_date)}
-                      {ibStaleness(ibMeta.as_of_date).stale && <span className="ml-1 text-red-700">⚠️ IB basi</span>}
-                    </summary>
-                    <table className="w-full text-[11px] mt-1">
-                      <thead><tr className="text-gray-500"><th className="text-left p-1">LOT</th><th className="text-left p-1">Stok</th><th className="text-left p-1">Valid</th><th className="text-left p-1">&gt;{fumLimit}hr</th><th className="text-left p-1">Tanpa tgl</th></tr></thead>
-                      <tbody>
-                        {poItems.map(i => {
-                          const st = ibStocks[i.lot_code];
-                          const need = Number(i.qty_usage_ct) - (i.scanned_ct || 0);
-                          return (
-                            <tr key={i.lot_code} className="border-t border-amber-100">
-                              <td className="p-1 font-bold">{i.lot_code}</td><td className="p-1">{st?.total ?? '—'}</td>
-                              <td className={`p-1 font-bold ${st ? (st.eligible + 0.05 < need ? 'text-red-600' : 'text-green-700') : ''}`}>{st?.eligible ?? '—'}</td>
-                              <td className="p-1">{st?.expired ?? '—'}</td><td className="p-1">{st?.noDate ?? '—'}</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                    <p className="text-[10px] text-gray-500 mt-1">Merah = stok valid kurang dari sisa kebutuhan LOT ini.</p>
-                  </details>
-                )}
-                <button onClick={() => setShowMon(true)} className="mt-2 w-full min-h-10 rounded-md bg-amber-600 text-white text-xs font-bold">
-                  📸 Monitoring Staging
-                </button>
-                <GenerateReportButton
-                  className="mt-2"
-                  target={{ scope: 'order', po_number: activePO, arrival_time: activeRit }}
-                  refreshKey={monTick}
-                  notify={(m, t) => notify(m, t, true)}
-                />
-              </div>
-            )}
-          </div>
-
-          {/* INPUT SCAN (sticky, keyboard HP mati default) */}
-          <div className="sticky top-0 z-50 bg-neutral-900 border-2 border-neutral-700 focus-within:border-amber-500 rounded-lg p-3 mb-3 shadow-lg">
-            <div className="flex justify-between items-center mb-1.5">
-              <label className="text-xs font-bold text-amber-200">Scan barcode (31 karakter)</label>
-              <button type="button" onClick={toggleKeyboard}
-                className={`min-h-8 px-2.5 text-xs font-semibold rounded-md border ${keyboardOn ? 'bg-amber-500 border-amber-500 text-gray-900' : 'border-neutral-500 text-neutral-200'}`}>
-                ⌨ Keyboard
+              <button type="button" onClick={() => setIsManual(v => !v)} className="col-span-2 -my-2 min-h-tap justify-self-start text-note font-bold underline underline-offset-4">
+                {isManual ? 'Pilih dari daftar' : 'Ketik nomor PO'}
               </button>
             </div>
-            <input
-              ref={inputRef}
-              type="text"
-              onKeyDown={handleScan}
-              inputMode={keyboardOn ? 'text' : 'none'}
-              autoFocus
-              autoComplete="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              placeholder="Siap scan..."
-              className="w-full min-h-14 bg-white border-2 border-amber-500 rounded-lg text-center font-mono font-bold text-xl tracking-wider text-gray-900 focus:outline-none focus:ring-4 focus:ring-amber-300"
-            />
-            {backlog}
-          </div>
+          )}
+
+          <ScanStage result={result} onClear={clearResult} idle={idle} showPanel={!pickOpen} inputRef={inputRef} onKeyDown={handleScan}
+            placeholder="Siap scan..." label="Scan barcode box (31 karakter)" autoFocus backlog={backlog} />
+
+          {activePO && poItems.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
+              <span className="flex-1 whitespace-nowrap tabular-nums"><strong className="text-title font-extrabold">{+totalScannedCT.toFixed(1)}</strong> / {totalTargetCT} CT <span className="text-mute">({pct}%)</span></span>
+              <button type="button" onClick={() => setShowLogs(true)} className={BTN_SECONDARY}>Log</button>
+              <button type="button" onClick={copyWA} className={BTN_SECONDARY}>Copy WA</button>
+            </div>
+          )}
 
           {/* TABEL LOT */}
-          <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-            <div className="bg-gray-100 p-2 font-bold text-xs text-gray-700">Target Lot Progress</div>
-            <div className="max-h-[50vh] overflow-auto">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-gray-900 text-white sticky top-0">
-                  <tr><th className="p-2">LOT</th><th className="p-2">TARGET</th><th className="p-2">SCANNED</th><th className="p-2">STATUS</th></tr>
-                </thead>
-                <tbody>
-                  {poItems.length === 0 && (
-                    <tr><td colSpan={4} className="p-3 text-center text-gray-400">
-                      {!activePO ? 'Pilih PO untuk menampilkan LOT' : poLoad === 'loading' ? '⏳ Memuat LOT PO ini...' : poLoad === 'error' ? (
-                        <button type="button" onClick={() => openPO(activePO, activeRit, activeWH)} className="min-h-11 rounded-lg bg-red-700 px-4 text-sm font-bold text-white">
-                          Gagal memuat PO. Muat ulang
-                        </button>
-                      ) : 'Tidak ada LOT'}
-                    </td></tr>
-                  )}
-                  {poItems.map(item => {
-                    const sc = item.scanned_ct || 0;
-                    const done = sc >= item.qty_usage_ct;
-                    return (
-                      <tr key={item.lot_code} className="border-b">
-                        <td className="p-2 font-bold">{item.lot_code}</td>
-                        <td className="p-2">{item.qty_usage_ct} CT</td>
-                        <td className="p-2 text-blue-600 font-bold">{sc} CT</td>
-                        <td className="p-2">
-                          <span className={`inline-block px-2 py-1 rounded-md text-[11px] font-extrabold ${
-                            done ? 'bg-green-100 text-green-900' : sc > 0 ? 'bg-orange-100 text-orange-900' : 'bg-gray-200 text-gray-600'}`}>
-                            {done ? 'DONE' : sc > 0 ? 'PARTIAL' : 'OPEN'}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <table className="mt-2 w-full text-left tabular-nums">
+            <thead className="border-b-[3px] border-ink text-note text-mute">
+              <tr><th className="py-1.5 pl-3 pr-2 font-semibold">LOT</th><th className="px-2 font-semibold">Target</th><th className="px-2 font-semibold">Scan</th><th className="pl-2 pr-3 font-semibold">Status</th></tr>
+            </thead>
+            <tbody>
+              {poItems.length === 0 && (
+                <tr><td colSpan={4} className="p-4 text-center text-mute">
+                  {!activePO ? 'Pilih PO untuk menampilkan LOT' : poLoad === 'loading' ? 'Memuat LOT PO ini...' : poLoad === 'error' ? (
+                    <button type="button" onClick={() => openPO(activePO, activeRit, activeWH)} className="min-h-act bg-ink px-5 text-body font-bold text-page">
+                      Muat ulang PO ini
+                    </button>
+                  ) : 'Tidak ada LOT'}
+                </td></tr>
+              )}
+              {lotRows.map(item => {
+                const sc = item.scanned_ct || 0;
+                const done = lotDone(item);
+                return (
+                  <tr key={item.lot_code} className="border-b border-line">
+                    <td className="w-[34%] py-2 pl-3 pr-2">
+                      <span className="block text-body font-bold">{item.lot_code}</span>
+                      <ProgressBar pct={item.qty_usage_ct > 0 ? (sc / item.qty_usage_ct) * 100 : 100} className="mt-1 !h-1.5" />
+                    </td>
+                    <td className="px-2">{item.qty_usage_ct} CT</td>
+                    <td className="px-2 font-bold">{sc} CT</td>
+                    <td className="pl-2 pr-3"><LotStatus tone={done ? 'done' : sc > 0 ? 'part' : 'open'}>{done ? 'Selesai' : sc > 0 ? 'Sebagian' : 'Belum'}</LotStatus></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          {/* STATUS & FOTO PO */}
+          {activePO && poItems.length > 0 && (
+            <section className="mt-8 px-3">
+              <h2 className="border-b-[3px] border-ink pb-1.5 text-lead font-extrabold">Status PO</h2>
+              {(['grouping', 'qc'] as const).map(f => {
+                const done = f === 'grouping' ? poStatus?.grouping_done : poStatus?.qc_done;
+                const at = f === 'grouping' ? poStatus?.grouping_at : poStatus?.qc_at;
+                const by = f === 'grouping' ? poStatus?.grouping_by : poStatus?.qc_by;
+                return (
+                  <label key={f} className="flex min-h-act cursor-pointer items-center gap-3 border-b border-line">
+                    <input type="checkbox" checked={!!done} onChange={() => requestStatus(f)} className="h-7 w-7 flex-none accent-ink" />
+                    <span className="font-bold">{f === 'grouping' ? 'Grouping' : 'QC'}</span>
+                    <span className="ml-auto text-right text-note text-mute">{done ? `${fmtTime(at)} · ${by}` : 'Belum'}</span>
+                  </label>
+                );
+              })}
+              {isSfpWh(poHeader?.wh_id) && (
+                <>
+                  <label className="flex min-h-act cursor-pointer items-center gap-3 border-b border-line">
+                    <input type="checkbox" checked={weighWanted} onChange={toggleWeigh} className="h-7 w-7 flex-none accent-ink" />
+                    <span className="font-bold">Perlu timbang <span className="block text-note font-normal text-mute">Order produksi SFP</span></span>
+                    {weighWanted && <span className="ml-auto text-right text-note text-mute">{weighCount ?? '…'} box ditimbang</span>}
+                  </label>
+                  {weighWanted && <button type="button" onClick={() => setShowWeigh(true)} className={`${BTN_SECONDARY} mt-3 w-full`}>Buka penimbangan box</button>}
+                </>
+              )}
+              {ibMeta && poHeader?.arrival_date && (
+                <details className="border-b border-line" data-tick={ibTick}>
+                  <summary className="flex min-h-act cursor-pointer items-center gap-3">
+                    <span className="min-w-0 flex-1"><strong>Stok IB</strong> <span className="block text-note text-mute">Per {fmtDate(ibMeta.as_of_date)}, fumigasi ≤ {fumLimit} hari saat kirim</span></span>
+                    {ibStaleness(ibMeta.as_of_date).stale && <LotStatus tone="bad">IB basi</LotStatus>}
+                    <span className="text-note font-bold underline underline-offset-4">Lihat</span>
+                  </summary>
+                  <table className="mb-2 w-full text-left text-note tabular-nums">
+                    <thead className="text-mute"><tr><th className="py-1.5 font-semibold">LOT</th><th className="p-1.5 font-semibold">Stok</th><th className="p-1.5 font-semibold">Valid</th><th className="p-1.5 font-semibold">&gt;{fumLimit} hr</th><th className="p-1.5 font-semibold">Tanpa tgl</th></tr></thead>
+                    <tbody>
+                      {lotRows.map(i => {
+                        const st = ibStocks[i.lot_code];
+                        const short = !!st && st.eligible + 0.05 < Number(i.qty_usage_ct) - (i.scanned_ct || 0);
+                        return (
+                          <tr key={i.lot_code} className="border-t border-line">
+                            <td className="py-2 font-bold">{i.lot_code}</td><td className="p-1.5">{st?.total ?? '—'}</td>
+                            <td className={`p-1.5 font-bold ${short ? 'text-bad-ink' : ''}`}>{st?.eligible ?? '—'}{short && ' kurang'}</td>
+                            <td className="p-1.5">{st?.expired ?? '—'}</td><td className="p-1.5">{st?.noDate ?? '—'}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </details>
+              )}
+              <button type="button" onClick={() => setShowMon(true)} className={`${BTN_SECONDARY} mt-4 min-h-act w-full !text-body`}>Foto monitoring staging</button>
+              <GenerateReportButton
+                className="mt-3"
+                target={{ scope: 'order', po_number: activePO, arrival_time: activeRit }}
+                refreshKey={monTick}
+                notify={(m, t) => notify(m, t, true)}
+              />
+              <p className="mt-4 text-note text-mute">Checker: <strong className="text-ink">{checkerName || '—'}</strong></p>
+            </section>
+          )}
         </>
       )}
 
@@ -862,6 +819,8 @@ _Reported via VCP-OP RF Scanner App_`;
           onScan={submitLoading}
           loadedListenerRef={loadedListenerRef}
           backlog={backlog}
+          result={result}
+          onClearResult={clearResult}
           onDone={() => changeTab('monitoring')}
         />
       )}

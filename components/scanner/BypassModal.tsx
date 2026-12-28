@@ -2,6 +2,7 @@
 import { useEffect } from 'react';
 import Modal from './Modal';
 import { useDialogScanGuard } from '@/components/scan/scanKeys';
+import { StatusIcon, plainText } from '@/components/ui/status';
 
 interface Props {
   title?: string;
@@ -19,13 +20,13 @@ export default function BypassModal({ title = '⚠️ DUPLICATE SN DETECTED', co
   useEffect(() => { (document.activeElement as HTMLElement | null)?.blur(); }, []);
 
   return (
-    <Modal title={<span className="text-orange-700">{title}</span>} accent="border-orange-500">
-      <p className="text-base text-gray-700 mb-4 leading-snug whitespace-pre-line break-words">{message}</p>
-      <div className="flex gap-2">
-        <button type="button" onClick={onCancel} className="flex-1 min-h-14 rounded-lg border-2 border-gray-300 bg-white font-bold">
+    <Modal tone="warning" title={<span className="flex items-center gap-3"><StatusIcon tone="warning" size={36} />{plainText(title)}</span>}>
+      <p className="text-body font-medium mb-4 whitespace-pre-line [overflow-wrap:anywhere]">{plainText(message)}</p>
+      <div className="grid grid-cols-2 gap-2.5">
+        <button type="button" onClick={onCancel} className="min-h-16 border-[3px] border-on-gold bg-[#fff] text-lead font-extrabold text-on-gold">
           BATAL
         </button>
-        <button type="button" onClick={onConfirm} className="flex-1 min-h-14 rounded-lg bg-orange-400 text-gray-900 font-bold">
+        <button type="button" onClick={onConfirm} className="min-h-16 border-[3px] border-on-gold bg-on-gold text-lead font-extrabold text-[#fff]">
           {confirmLabel}
         </button>
       </div>

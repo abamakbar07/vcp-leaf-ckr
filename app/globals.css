@@ -2,9 +2,26 @@
 @import "./dark-theme.css";
 
 :root {
-  /* latar halaman = gray-50: kartu putih (bg-white) tampil terpisah dari latar di semua halaman */
-  --background: #f9fafb;
-  --foreground: #171717;
+  /* Token warna "Papan RIT". Komponen baru memakai utilitas token (bg-page, text-ink, border-line, ...), yang ikut
+     tema gelap sendiri. Komponen lama memakai utilitas gray / slate: skalanya di @theme, versi gelapnya di dark-theme.css. */
+  --page: #ffffff;
+  --ink: #1a1513;          /* teks, garis tebal, tombol utama (teksnya --page) */
+  --mute: #5c554f;         /* teks pendukung */
+  --line: #d8d3cc;
+  --soft: #f5f2ec;         /* baris / blok yang dibedakan dari halaman */
+  --track: #e4dfd7;        /* sisa bar progres */
+  --gold: #d3ab14;         /* blok scan & tanda aktif; teks di atasnya selalu --on-gold, di kedua tema */
+  --on-gold: #1a1513;
+  --ok: #0b6b35;           /* bidang status: teksnya --on-status (putih), kecuali --warn: --on-gold */
+  --bad: #b0121a;
+  --warn: #ffc233;
+  --on-status: #ffffff;
+  --ok-ink: #0b6b35;       /* teks status di atas halaman */
+  --bad-ink: #b0121a;
+  --warn-ink: #7a4b00;
+  --focus: #1d4fd7;
+  --background: var(--page);
+  --foreground: var(--ink);
   /* Tinggi bar navigasi yang menempel (sticky) di atas layar; 0 kalau bar ikut ter-scroll.
      Dipakai elemen sticky di halaman (bar scan inbound, menu admin) supaya tidak tertutup navigasi. */
   --app-header-h: 0px;
@@ -25,12 +42,97 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+
+  --color-page: var(--page);
+  --color-ink: var(--ink);
+  --color-mute: var(--mute);
+  --color-line: var(--line);
+  --color-soft: var(--soft);
+  --color-track: var(--track);
+  --color-gold: var(--gold);
+  --color-on-gold: var(--on-gold);
+  --color-ok: var(--ok);
+  --color-bad: var(--bad);
+  --color-warn: var(--warn);
+  --color-on-status: var(--on-status);
+  --color-ok-ink: var(--ok-ink);
+  --color-bad-ink: var(--bad-ink);
+  --color-warn-ink: var(--warn-ink);
+  --color-focus: var(--focus);
+}
+
+@theme {
+  /* Skala huruf. note = terkecil yang dipakai di komponen baru. */
+  --text-note: 0.875rem;
+  --text-note--line-height: 1.3;
+  --text-body: 1rem;
+  --text-body--line-height: 1.4;
+  --text-lead: 1.125rem;
+  --text-lead--line-height: 1.25;
+  --text-title: 1.375rem;
+  --text-title--line-height: 1.15;
+  --text-head: 1.75rem;
+  --text-head--line-height: 1.1;
+  --text-count: 2.875rem;
+  --text-count--line-height: 0.95;
+
+  /* Target sentuh: min-h-tap = 44px, min-h-act = 56px (aksi scan utama) */
+  --spacing-tap: 2.75rem;
+  --spacing-act: 3.5rem;
+
+  /* Hasil scan baru: satu hentakan singkat */
+  --animate-pop: pop 0.18s ease-out;
+  @keyframes pop {
+    from {
+      transform: scale(0.96);
+    }
+  }
+
+  /* Netral hangat untuk utilitas lama. gray-400 ke atas terbaca sebagai teks di atas putih (>= 4.5:1). */
+  --color-gray-50: #faf8f5;
+  --color-gray-100: #f3f0ea;
+  --color-gray-200: #e4dfd7;
+  --color-gray-300: #cbc4ba;
+  --color-gray-400: #766e65;
+  --color-gray-500: #665e56;
+  --color-gray-600: #554e47;
+  --color-gray-700: #3f3831;
+  --color-gray-800: #2b2521;
+  --color-gray-900: #1a1513;
+  --color-slate-50: #faf8f5;
+  --color-slate-100: #f3f0ea;
+  --color-slate-200: #e4dfd7;
+  --color-slate-300: #cbc4ba;
+  --color-slate-400: #766e65;
+  --color-slate-500: #665e56;
+  --color-slate-600: #554e47;
+  --color-slate-700: #3f3831;
+  --color-slate-800: #2b2521;
+  --color-slate-900: #1a1513;
+
+  /* Sudut siku dan garis, bukan kartu melayang (rounded-full tetap bulat) */
+  --radius: 0;
+  --radius-xs: 0;
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius-xl: 0;
+  --radius-2xl: 0;
+  --shadow-sm: 0 0 #0000;
 }
 
 /* Dark mode: warna dasar di sini, pemetaan utilitas Tailwind di dark-theme.css */
 :root[data-theme='dark'] {
-  --background: #0d1219;
-  --foreground: #e6eaf2;
+  --page: #14110f;
+  --ink: #f6f3ee;
+  --mute: #bab2a9;
+  --line: #3f3831;
+  --soft: #211c18;
+  --track: #3a332d;
+  --ok-ink: #7fdba1;
+  --bad-ink: #ff9d95;
+  --warn-ink: #ffd06b;
+  --focus: #9dbcff;
 }
 
 html {
@@ -47,6 +149,28 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+/* Fokus keyboard terlihat di semua kontrol; kolom isian yang punya gaya fokus sendiri menang (utilitas) */
+@layer base {
+  :focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled),
+  [role='button'] {
+    cursor: pointer;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
 }
 
 /* =========================================
@@ -109,5 +233,46 @@ body {
   .stock-card-table tr {
     break-inside: avoid;
     page-break-inside: avoid;
+  }
+}
+
+/* =========================================
+   LAPORAN PUBLIK /r/<token> (A4 POTRET)
+   Halaman yang memuat .report-print boleh dicetak; aturan "sembunyikan semua" di atas tetap untuk halaman lain.
+   ========================================= */
+@media print {
+  @page report {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  .report-print {
+    page: report;
+  }
+
+  .report-print,
+  .report-print * {
+    visibility: visible;
+  }
+
+  .report-print .report-no-print {
+    display: none !important;
+  }
+
+  .report-keep {
+    break-inside: avoid;
+  }
+
+  /* Tema gelap di layar tetap dicetak hitam di atas putih */
+  :root[data-theme='dark']:has(.report-print) {
+    --page: #ffffff;
+    --ink: #1a1513;
+    --mute: #5c554f;
+    --line: #d8d3cc;
+    --soft: #f5f2ec;
+    --track: #e4dfd7;
+    --ok-ink: #0b6b35;
+    --bad-ink: #b0121a;
+    --warn-ink: #7a4b00;
   }
 }

@@ -1,6 +1,8 @@
 'use client';
 // Input total koli bongkar/muat + tombol simpan. Dipakai di panel kedatangan (security / checker) dan link evidence driver.
 import { useState } from 'react';
+import { BTN_PRIMARY } from '@/components/ui/styles';
+import { StatusWord } from '@/components/dcc/ui';
 import { TOTAL_KOLI_LABEL, fmtKoli, parseKoli } from '@/config/dockTimeslot';
 
 interface Props {
@@ -42,28 +44,23 @@ export default function TotalKoliField({ value, disabled, verb, size = 'sm', met
 
   const lg = size === 'lg';
   return (
-    <form onSubmit={save} className={lg ? 'space-y-2' : ''}>
+    <form onSubmit={save}>
       <label className="block">
-        <span className={`block font-bold ${lg ? 'text-sm text-gray-800 mb-1' : 'text-[11px] text-gray-600 mb-0.5'}`}>
-          {TOTAL_KOLI_LABEL} {verb.toLowerCase()}
-        </span>
+        <span className={`mb-1 block font-semibold ${lg ? 'text-body' : 'text-note text-mute'}`}>{TOTAL_KOLI_LABEL} {verb.toLowerCase()}</span>
         <div className="flex gap-2">
-          <div className="relative flex-1">
+          <div className="relative min-w-0 flex-1">
             <input value={text} disabled={disabled || busy} inputMode="numeric" enterKeyHint="done" placeholder="0"
               onChange={e => { setText(e.target.value.replace(/[^\d]/g, '').slice(0, 6)); setErr(''); }}
-              className={`w-full rounded-md border border-gray-300 bg-white pr-12 font-extrabold tabular-nums disabled:bg-gray-100 ${lg ? 'min-h-14 px-3 text-2xl' : 'min-h-10 px-2 text-base'}`} />
-            <span className={`absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 font-bold ${lg ? 'text-sm' : 'text-xs'}`}>koli</span>
+              className={`w-full border-2 border-ink bg-page pl-3 pr-14 font-extrabold tabular-nums disabled:border-line disabled:bg-soft ${lg ? 'min-h-act text-head' : 'min-h-12 text-lead'}`} />
+            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-note font-semibold text-mute">koli</span>
           </div>
-          {!disabled && (
-            <button type="submit" disabled={busy || !dirty}
-              className={`flex-none rounded-md font-extrabold disabled:opacity-50 ${dirty ? 'bg-amber-600 text-white' : 'bg-gray-200 text-gray-600'} ${lg ? 'min-h-14 px-4 text-base' : 'min-h-10 px-3 text-xs'}`}>
-              {busy ? '⏳' : dirty ? '💾 Simpan' : '✓ Tersimpan'}
-            </button>
-          )}
+          {!disabled && (dirty || busy ? (
+            <button type="submit" disabled={busy} className={`${BTN_PRIMARY} shrink-0 !px-4 ${lg ? '!min-h-act !text-body' : '!min-h-12'}`}>{busy ? 'Menyimpan...' : 'Simpan'}</button>
+          ) : value !== null && <StatusWord tone="success" className="shrink-0">Tersimpan</StatusWord>)}
         </div>
       </label>
-      {err && <p className="text-xs font-bold text-red-700 mt-1">{err}</p>}
-      {!err && meta && value !== null && <p className="text-[11px] text-gray-500 mt-1">{fmtKoli(value)} · {meta}</p>}
+      {err && <div role="alert" className="mt-1"><StatusWord tone="error">{err}</StatusWord></div>}
+      {!err && meta && value !== null && <p className="mt-1 text-note text-mute">{fmtKoli(value)} · {meta}</p>}
     </form>
   );
 }

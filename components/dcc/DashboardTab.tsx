@@ -1,13 +1,14 @@
 'use client';
 // Dashboard DCC: KPI siklus, progress per denah, ringkasan harian, heatmap + detail lokasi, export ringkasan.
 import { useMemo, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, X } from 'lucide-react';
+import { BTN_SECONDARY, FIELD } from '@/components/ui/styles';
 import { writeWorkbook } from '@/lib/excel';
 import { DCC_STATUS_LABEL, accuracyOf, type DccLocRow, type DccOverview } from '@/lib/dcc';
 import { sortLayouts } from '@/config/dccLayouts';
 import { DccHeatmap } from './DccHeatmap';
 import { LocationDetail } from './LocationDetail';
-import { DccCard, HEAT, HEAT_LEGEND, HEAT_MODE_LABEL, Kpi, fmtDate, fmtNum, fmtPct, type HeatMode, type Notify } from './ui';
+import { CELL_HEAD, DccCard, HEAT_LEGEND, HEAT_MODE_LABEL, Kpi, fmtDate, fmtNum, fmtPct, type HeatMode, type Notify } from './ui';
 
 export function DashboardTab({ data, canScan, onCount, notify, onChanged }: {
   data: DccOverview; canScan: boolean; onCount: (locationId: string) => void; notify: Notify; onChanged: () => void;
@@ -70,84 +71,92 @@ export function DashboardTab({ data, canScan, onCount, notify, onChanged }: {
   };
 
   if (!data.cycle) {
-    return <DccCard><p className="text-sm text-gray-600">Belum ada siklus DCC. Admin bisa membuat siklus di tab Kelola.</p></DccCard>;
+    return <DccCard><p className="text-body">Belum ada siklus DCC. Admin bisa membuat siklus di tab Kelola.</p></DccCard>;
   }
 
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+    <div className="space-y-5">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-1 md:grid-cols-3 xl:grid-cols-6">
         <Kpi label="Lokasi selesai" value={`${fmtNum(stats.done)} / ${fmtNum(stats.total)}`} pct={stats.total ? (stats.done / stats.total) * 100 : 0} sub={`${stats.today} hari ini · ${stats.sedang} sedang`} />
         <Kpi label="Box ter-scan" value={fmtNum(stats.scanned)} pct={stats.boxTotal ? (stats.scanned / stats.boxTotal) * 100 : 0} sub={`dari ± ${fmtNum(stats.boxTotal)} box`} />
-        <Kpi label="Akurasi SN" value={fmtPct(stats.acc)} sub="lokasi yang sudah selesai" tone={HEAT.green} />
+        <Kpi label="Akurasi SN" value={fmtPct(stats.acc)} sub="lokasi yang sudah selesai" />
         <Kpi label="Tidak ditemukan" value={fmtNum(stats.tdk)} sub="SN baseline tidak ter-scan" />
         <Kpi label="Beda lokasi" value={fmtNum(stats.bl)} sub="gudang sama, rak beda" />
         <Kpi label="Beda warehouse + tak dikenal" value={fmtNum(stats.bwtk)} sub="zone group beda / tidak ada di IB" />
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-5 lg:grid-cols-[repeat(2,minmax(0,1fr))]">
         <DccCard title="Progress per denah">
           {perLayout.map(p => (
-            <div key={p.k} className="my-1.5 grid grid-cols-[64px_minmax(0,1fr)_92px] items-center gap-2 text-xs">
-              <b>{p.k}</b>
-              <div className="flex h-3.5 overflow-hidden rounded-sm bg-gray-200">
-                <div style={{ width: `${(p.done / p.total) * 100}%`, backgroundColor: HEAT.green }} />
-                <div style={{ width: `${(p.sedang / p.total) * 100}%`, backgroundColor: HEAT.blue }} />
+            <div key={p.k} className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-x-3 border-b border-line py-2 text-note">
+              <b className="text-body">{p.k}</b>
+              <span className="text-right tabular-nums">{p.sedang > 0 && <span className="text-mute">{p.sedang} sedang · </span>}<b>{p.done}</b> / {p.total} lokasi</span>
+              <div className="col-span-2 mt-1 flex h-2 overflow-hidden bg-track">
+                <div className="bg-ok-ink" style={{ width: `${(p.done / p.total) * 100}%` }} />
+                <div className="border-y-2 border-ink" style={{ width: `${(p.sedang / p.total) * 100}%` }} />
               </div>
-              <span className="text-right tabular-nums">{p.done} / {p.total} lokasi</span>
             </div>
           ))}
         </DccCard>
         <DccCard title="Ringkasan harian" actions={
-          <button type="button" onClick={exportSummary} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-gray-300 bg-white px-2.5 text-xs font-bold text-gray-800 hover:bg-gray-100">
-            <Download size={14} aria-hidden /> Export ringkasan
+          <button type="button" onClick={exportSummary} className={BTN_SECONDARY}>
+            <Download size={18} aria-hidden /> Export ringkasan
           </button>
         }>
-          {data.daily.length === 0 ? <p className="text-xs text-gray-500">Belum ada lokasi yang selesai dihitung.</p> : (
-            <div className="max-h-64 overflow-auto">
-              <table className="w-full text-xs">
-                <thead><tr className="text-left text-gray-500"><th className="py-1">Tanggal</th><th className="text-right">Lokasi</th><th className="text-right">Box</th><th className="text-right">Akurasi</th><th className="text-right">Selisih</th><th className="pl-2">IB dipakai</th></tr></thead>
+          {data.daily.length === 0 ? <p className="text-note text-mute">Belum ada lokasi yang selesai dihitung.</p> : (
+            <div className="max-h-72 overflow-auto" tabIndex={0} role="region" aria-label="Ringkasan harian">
+              <table className="w-full min-w-[34rem] text-note">
+                <thead className="sticky top-0 bg-page"><tr className={CELL_HEAD}><th className="py-1.5">Tanggal</th><th className="text-right">Lokasi</th><th className="text-right">Box</th><th className="text-right">Akurasi</th><th className="text-right">Selisih</th><th className="pl-4">IB dipakai</th></tr></thead>
                 <tbody>
                   {data.daily.map(d => (
-                    <tr key={d.work_date} className="border-t border-gray-100">
-                      <td className="py-1">{fmtDate(d.work_date)}{d.work_date === data.today ? ' (hari ini)' : ''}</td>
+                    <tr key={d.work_date} className="border-b border-line">
+                      <td className="py-2">{fmtDate(d.work_date)}{d.work_date === data.today ? ' (hari ini)' : ''}</td>
                       <td className="text-right tabular-nums">{d.locations}</td>
                       <td className="text-right tabular-nums">{fmtNum(d.scanned)}</td>
                       <td className="text-right tabular-nums">{fmtPct(d.accuracy)}</td>
                       <td className="text-right tabular-nums">{fmtNum(d.n_selisih)}</td>
-                      <td className="pl-2">{d.ib_dates.map(fmtDate).join(', ')}</td>
+                      <td className="pl-4">{d.ib_dates.map(fmtDate).join(', ')}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           )}
-          <p className="mt-1 text-[11px] text-gray-500">Setiap lokasi dibandingkan dengan IB yang aktif saat lokasi itu mulai dihitung.</p>
+          <p className="mt-2 text-note text-mute">Setiap lokasi dibandingkan dengan IB yang aktif saat lokasi itu mulai dihitung.</p>
         </DccCard>
       </div>
 
       <DccCard title="Heatmap denah">
-        <div className="mb-2 flex flex-wrap items-center gap-2">
-          <div role="group" aria-label="Mode warna" className="inline-flex overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
-            {(Object.keys(HEAT_MODE_LABEL) as HeatMode[]).map(m => (
-              <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}
-                className={`min-h-10 px-3 text-xs font-bold ${mode === m ? 'bg-blue-600 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>{HEAT_MODE_LABEL[m]}</button>
-            ))}
+        <div className="mb-3 space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div role="group" aria-label="Mode warna" className="flex border border-mute max-sm:w-full">
+              {(Object.keys(HEAT_MODE_LABEL) as HeatMode[]).map(m => (
+                <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}
+                  className={`min-h-tap flex-auto px-3 text-note font-bold -outline-offset-4 ${mode === m ? 'bg-ink text-page' : 'hover:bg-soft'}`}>{HEAT_MODE_LABEL[m]}</button>
+              ))}
+            </div>
+            <select aria-label="Filter denah" value={layout} onChange={e => setLayout(e.target.value)} className={`${FIELD} max-sm:flex-1 sm:w-auto`}>
+              <option value="">Semua denah</option>
+              {layouts.map(k => <option key={k} value={k}>{k}</option>)}
+            </select>
+            <select aria-label="Pilih lokasi" value={picked ?? ''} onChange={e => setPicked(e.target.value || null)} className={`${FIELD} max-sm:flex-1 sm:w-auto`}>
+              <option value="">Pilih lokasi</option>
+              {data.locations.filter(l => !layout || l.layout === layout).map(l => <option key={l.location_id} value={l.location_id}>{l.location_id}</option>)}
+            </select>
           </div>
-          <select aria-label="Filter denah" value={layout} onChange={e => setLayout(e.target.value)} className="min-h-10 rounded-md border border-gray-300 bg-white px-2 text-sm font-semibold">
-            <option value="">Semua denah</option>
-            {layouts.map(k => <option key={k} value={k}>{k}</option>)}
-          </select>
-          <div className="flex flex-wrap gap-2.5 text-[11px] text-gray-500">
-            {HEAT_LEGEND[mode].map(([c, t]) => <span key={t} className="inline-flex items-center gap-1"><i className="inline-block h-3 w-3 rounded-sm border border-gray-300" style={{ backgroundColor: c }} />{t}</span>)}
+          <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-note">
+            {HEAT_LEGEND[mode].map(([c, t]) => <span key={t} className="inline-flex items-center gap-1.5"><i className="inline-block h-4 w-4 border border-mute" style={{ background: c }} />{t}</span>)}
           </div>
+          <p className="text-note text-mute">Garis tebal = rencana hari ini. Arsir = tidak aktif. Angka kecil miring = jumlah hitung ulang.</p>
         </div>
-        <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
           <DccHeatmap locations={data.locations} mode={mode} layoutFilter={layout} selected={picked} today={data.today} onPick={setPicked} />
-          <div className="xl:sticky xl:top-2 xl:self-start">
+          {/* Di layar sempit detail menempel di bawah layar: denahnya panjang, jadi kalau di bawah denah tidak terlihat */}
+          <div key={picked ?? ''} className={`xl:sticky xl:top-[calc(var(--app-header-h)+0.5rem)] xl:block xl:self-start ${pickedLoc ? 'max-xl:fixed max-xl:inset-x-0 max-xl:bottom-0 max-xl:z-40 max-xl:max-h-[60svh] max-xl:overflow-y-auto max-xl:border-t-4 max-xl:border-ink max-xl:bg-page max-xl:p-4' : 'hidden'}`}>
+            {pickedLoc && <button type="button" onClick={() => setPicked(null)} aria-label="Tutup detail lokasi" className="sticky top-0 float-right -mr-2 -mt-2 grid h-11 w-11 place-items-center bg-page hover:bg-soft"><X size={24} aria-hidden /></button>}
             <LocationDetail loc={pickedLoc} cycleId={data.cycle.id} canScan={canScan && data.cycle.status === 'OPEN'} onCount={onCount} notify={notify} onChanged={onChanged} />
           </div>
         </div>
-        <p className="mt-2 text-[11px] text-gray-500">Angka kecil miring = jumlah hitung ulang. Garis biru = rencana hari ini. Arsir = lokasi tidak aktif.</p>
       </DccCard>
     </div>
   );

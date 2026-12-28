@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Download, Lock, Plus, RefreshCw } from 'lucide-react';
 import { api, apiScan } from '@/lib/apiClient';
 import { writeWorkbook } from '@/lib/excel';
 import { parseHMSBarcode, playAudio, triggerHaptic } from '@/lib/utils';
@@ -10,7 +11,13 @@ import { useStrayScan } from '@/components/scan/scanKeys';
 import type { FailedScan } from '@/components/scan/ScanBacklog';
 import BypassModal from '@/components/scanner/BypassModal';
 import InboundLogsModal from './InboundLogsModal';
-import { LOT_BADGE, ProgressBar } from './shared';
+import ScanStage, { LotStatus, type ScanIdle } from '@/components/scanner/ScanStage';
+import { mark } from '@/components/scanner/scanMark';
+import type { ScanMark } from '@/components/scanner/types';
+import { STATUS_BLOCK, StatusIcon, plainText } from '@/components/ui/status';
+import { ACT_PRIMARY } from '@/components/ui/styles';
+import { BTN_GHOST, Choice, ExceptionNote, LOT_STATUS, Note } from './shared';
+import { useScanResult } from './useScanResult';
 import type { ToastType } from '@/components/ui/Toast';
 
 type ValidBarcode = Extract<ParsedBarcode, { isValid: true }>;
@@ -38,9 +45,11 @@ interface Props {
   /** scan gagal yang diminta kirim ulang */
   retry: FailedScan<InboundScanCtx> | null;
   onRetryTaken: () => void;
+  /** Daftar belum tersimpan + jumlah yang sedang dikirim: tampil bersama kolom scan */
+  backlog: ReactNode;
 }
 
-export default function RecordTab({ asn, reloadKey, skuMap, typeMap, notify, onAddSkus, onReopen, paused, waiting, onWaiting, failed, addFailed, removeFailed, retry, onRetryTaken }: Props) {
+export default function RecordTab({ asn, reloadKey, skuMap, typeMap, notify, onAddSkus, onReopen, paused, waiting, onWaiting, failed, addFailed, removeFailed, retry, onRetryTaken, backlog }: Props) {
   const asnId = asn.asn_id;
   const closed = asn.status === 'CLOSED';
   const [items, setItems] = useState<AsnItem[]>([]);
@@ -49,8 +58,8 @@ export default function RecordTab({ asn, reloadKey, skuMap, typeMap, notify, onA
   const [ready, setReady] = useState(false); // item + scan dokumen sudah dimuat
   const [pending, setPending] = useState<{ parsed: ValidBarcode; reasons: string[] } | null>(null);
   const [showLogs, setShowLogs] = useState(false);
-  const [keyboardOn, setKeyboardOn] = useState(false);
   const [flash, setFlash] = useState<ToastType | null>(null);
+  const { result, overDialog, show, clear } = useScanResult();
   const [sortBy, setSortBy] = useState<'sku' | 'type'>('sku');
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -71,14 +80,14 @@ export default function RecordTab({ asn, reloadKey, skuMap, typeMap, notify, onA
   const applyLogs = (v: InboundLog[]) => { logsRef.current = v; setLogs(v); };
   const std = useCallback((lot: string) => skuMap.get(lot) || 200, [skuMap]);
 
-  // Suara + getar + flash + toast, sama seperti scanner order
-  const fb = useCallback((msg: string, type: ToastType) => {
+  // Suara + getar + kilat bingkai + panel hasil, sama seperti scanner order. Tab sudah ditutup: toast halaman.
+  const fb = useCallback((msg: string, type: ToastType, scanMark?: ScanMark) => {
     playAudio(type); triggerHaptic(type);
-    setFlash(type);
+    setFlash(cur => (cur === 'error' ? cur : type)); // kilat merah tidak ditimpa scan berikutnya yang berhasil
     if (flashTimer.current) clearTimeout(flashTimer.current);
     flashTimer.current = setTimeout(() => setFlash(null), type === 'error' ? 800 : 400);
-    notify(msg, type);
-  }, [notify]);
+    if (mountedRef.current) show(msg, type, scanMark); else notify(msg, type);
+  }, [notify, show]);
 
   const load = useCallback(async () => {
     const seq = ++loadSeq.current;
@@ -126,7 +135,7 @@ export default function RecordTab({ asn, reloadKey, skuMap, typeMap, notify, onA
   // --- scan yang belum tersimpan ---
   const failScan = useCallback((raw: string, sn: string, reason: string) => {
     addFailed({ raw, label: sn, reason, ctx: { asnId, label: docLabel(asn) } });
-    fb(`❌ Box ${sn} BELUM tersimpan: ${reason}`, 'error');
+    fb(`❌ Box ${sn} BELUM tersimpan: ${reason}`, 'error', mark('BELUM TERSIMPAN', raw));
   }, [addFailed, asn, asnId, fb]);
   const listed = useCallback((sn: string) => failedRef.current.filter(f => f.ctx.asnId === asnId && f.label === sn), [asnId]);
 
@@ -151,28 +160,28 @@ export default function RecordTab({ asn, reloadKey, skuMap, typeMap, notify, onA
       if (!/DUPLICATE/.test(err.message)) return failScan(raw, sn, err.message);
       // Box sudah ada di database tapi belum di daftar ini (jawaban percobaan sebelumnya hilang, atau di-scan di HP lain)
       old.forEach(f => removeFailed(f.id));
-      if (err.retried || old.length) fb(`✅ [${parsed.lotCode}] SN sudah tersimpan`, 'success');
-      else fb(`❌ ${err.message}`, 'error');
+      if (err.retried || old.length) fb(`✅ [${parsed.lotCode}] SN sudah tersimpan`, 'success', mark('TERSIMPAN', raw));
+      else fb(`❌ ${err.message}`, 'error', mark('SUDAH ADA', raw));
       return load();
     }
     old.forEach(f => removeFailed(f.id));
     if (!logsRef.current.some(l => l.id === log.id)) applyLogs([...logsRef.current, log]);
     const exp = itemsRef.current.find(i => i.sku === parsed.lotCode);
     const nowCt = r2(logsRef.current.filter(l => l.lot_code === parsed.lotCode).reduce((s, l) => s + Number(l.net_weight_kg) / std(l.lot_code), 0));
-    fb(`${reasons.length ? '⚠️' : '✅'} [${parsed.lotCode}] SN OK${exp ? ` (${nowCt}/${exp.expected_qty})` : ' (di luar SJ)'}`, reasons.length ? 'warning' : 'success');
+    fb(`${reasons.length ? '⚠️' : '✅'} [${parsed.lotCode}] SN OK${exp ? ` (${nowCt}/${exp.expected_qty})` : ' (di luar SJ)'}`, reasons.length ? 'warning' : 'success', mark('TERSIMPAN', raw));
   }, [asnId, failScan, fb, listed, load, removeFailed, std]);
 
   // --- validasi scan ---
   const processScan = useCallback(async (raw: string) => {
     const parsed = parseHMSBarcode(raw);
-    if (!parsed.isValid) return fb(`❌ ${parsed.message}`, 'error');
+    if (!parsed.isValid) return fb(`❌ ${parsed.message}`, 'error', mark('DITOLAK', raw));
     const sn = parsed.serialNumber;
 
     if (logsRef.current.some(l => l.serial_number === sn)) {
       const old = listed(sn);
-      if (!old.length) return fb('❌ DUPLICATE SN! Barcode SUDAH tercatat di dokumen ini.', 'error');
+      if (!old.length) return fb('❌ DUPLICATE SN! Barcode SUDAH tercatat di dokumen ini.', 'error', mark('SUDAH ADA', raw));
       old.forEach(f => removeFailed(f.id));
-      return fb(`✅ [${parsed.lotCode}] SN sudah tersimpan`, 'success');
+      return fb(`✅ [${parsed.lotCode}] SN sudah tersimpan`, 'success', mark('TERSIMPAN', raw));
     }
 
     const reasons: string[] = [];
@@ -196,18 +205,18 @@ export default function RecordTab({ asn, reloadKey, skuMap, typeMap, notify, onA
       const answer = await new Promise<'save' | 'cancel' | 'left'>(resolve => {
         answerRef.current = resolve;
         setPending({ parsed, reasons });
-        fb('⚠️ Ada ketidaksesuaian dengan surat jalan', 'warning');
+        fb('⚠️ Ada ketidaksesuaian dengan surat jalan', 'warning', mark('PERLU PERSETUJUAN', raw));
       });
       answerRef.current = null;
       setPending(null);
       if (answer === 'left') return failScan(raw, sn, needConfirm);
       if (answer === 'cancel') { // ditolak operator: jangan tersisa di daftar gagal
         listed(sn).forEach(f => removeFailed(f.id));
-        return notify(`Box ${sn} dibatalkan, tidak disimpan.`, 'warning');
+        return (mountedRef.current ? show : notify)(`Box ${sn} dibatalkan, tidak disimpan.`, 'warning', mark('TIDAK DISIMPAN', raw));
       }
     }
     await save(raw, parsed, reasons);
-  }, [asnId, failScan, fb, listed, notify, removeFailed, save, std]);
+  }, [asnId, failScan, fb, listed, notify, removeFailed, save, show, std]);
 
   const scanIgnored = useCallback(() => fb('❌ Scan TIDAK diproses. Selesaikan konfirmasi dulu, lalu scan ulang box ini.', 'error'), [fb]);
 
@@ -265,86 +274,95 @@ export default function RecordTab({ asn, reloadKey, skuMap, typeMap, notify, onA
     inputRef.current?.focus();
   };
 
+  const left = r2(totalExpected - fulfilled);
+  const idle: ScanIdle = ready
+    ? items.length > 0
+      ? { left, unit: 'BOX lagi', note: `${fulfilled} dari ${r2(totalExpected)} BOX surat jalan`, pct }
+      : { note: 'Dokumen ini belum punya SKU' }
+    : { note: loading ? 'Memuat dokumen...' : 'Dokumen gagal dimuat. Tekan Muat ulang di bawah.' };
+
   return (
-    <div onClick={handleRootClick}>
-      {flash && <div className={`fixed inset-0 z-[9999] pointer-events-none opacity-80 ${flash === 'success' ? 'bg-green-700' : flash === 'warning' ? 'bg-amber-500' : 'bg-red-600'}`} />}
+    // Selebar layar seperti tab scanner. Kolom scan menempel di bawah bar navigasi (di layar lebar bar itu ikut menempel).
+    <div onClick={handleRootClick} className="-mx-3 text-body sm:-mx-4">
+      {flash && <div className={`pointer-events-none fixed inset-0 z-[9999] border-[14px] motion-reduce:hidden ${flash === 'success' ? 'border-ok' : flash === 'warning' ? 'border-warn' : 'border-bad'}`} />}
 
-      <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-3 mb-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-            <span><strong>SJ:</strong> {r2(totalExpected)} BOX</span>
-            <span><strong>Ter-scan:</strong> {totalScanned} CT</span>
-            <span><strong>SN:</strong> {logs.length}</span>
-            {exceptions > 0 && <span className="text-orange-700 font-bold">⚠ {exceptions} exception</span>}
-            <span className="text-gray-600">WMS: {received}/{logs.length}</span>
-          </div>
-          <div className="flex gap-1.5">
-            <button onClick={load} disabled={loading} aria-label="Muat ulang" className="px-3 min-h-9 rounded-md border border-gray-300 bg-white text-xs font-bold disabled:opacity-50">{loading ? '⏳' : '🔄'}</button>
-            <button onClick={() => setShowLogs(true)} className="px-3 min-h-9 rounded-md border border-gray-300 bg-white text-xs font-bold">📋 Log</button>
-            <button onClick={exportExcel} className="px-3 min-h-9 rounded-md border border-gray-300 bg-white text-xs font-bold">📥 Excel</button>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 mt-2">
-          <ProgressBar pct={pct} className="h-3 flex-1" />
-          <span className={`text-sm font-extrabold tabular-nums ${pct >= 100 ? 'text-green-700' : ''}`}>{pct}%</span>
-        </div>
-        {noStd.length > 0 && <div className="mt-1 text-[11px] text-gray-500">LOT belum di SKU Master (dihitung 200 kg/box): {noStd.join(', ')}</div>}
-        {outside.length > 0 && (
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 p-2 rounded-md bg-red-50 border border-red-200 text-xs">
-            <span className="text-red-800 font-semibold">{outside.length} LOT ter-scan tapi tidak ada di SJ: {outside.join(', ')}</span>
-            <button onClick={() => onAddSkus(outside)} className="px-3 min-h-9 rounded-md bg-white border border-red-300 text-red-800 font-bold">＋ Tambah ke SJ</button>
-          </div>
-        )}
-      </div>
-
-      {closed && (
-        <div className="mb-3 p-3 rounded-lg bg-gray-100 border border-gray-300 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-sm font-bold text-gray-700">🔒 Dokumen ditutup. Buka lagi untuk scan.</span>
-          <button onClick={onReopen} className="px-3 min-h-9 rounded-md bg-white border border-gray-300 text-xs font-bold">🔓 Buka lagi</button>
+      {/* Saat dialog terbuka panel hasil tertutup: pesan scan tampil di atas dialog */}
+      {overDialog && (
+        <div data-scan-toast data-seq={overDialog.seq} role={overDialog.type === 'error' ? 'alert' : 'status'}
+          className={`pointer-events-none fixed inset-x-3 top-3 z-[1100] mx-auto hidden max-w-3xl items-center gap-3 border-2 border-page px-4 py-3 text-body font-bold shadow-2xl [body:has([data-dialog])_&]:flex ${STATUS_BLOCK[overDialog.type]}`}>
+          <StatusIcon tone={overDialog.type} size={32} />
+          <span data-msg data-tone={overDialog.type} className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">{plainText(overDialog.msg)}</span>
         </div>
       )}
 
-      <div className={`${closed ? 'hidden' : ''} sticky top-[var(--app-header-h)] z-30 bg-neutral-900 border-2 border-neutral-700 focus-within:border-amber-500 rounded-lg p-3 mb-3 shadow-lg`}>
-        <div className="flex justify-between items-center mb-1.5">
-          <label className="text-xs font-bold text-amber-200">Scan SN aktual (31 karakter)</label>
-          <button type="button" onClick={() => { setKeyboardOn(v => !v); setTimeout(() => { inputRef.current?.blur(); inputRef.current?.focus(); }, 0); }}
-            className={`min-h-8 px-2.5 text-xs font-semibold rounded-md border ${keyboardOn ? 'bg-amber-500 border-amber-500 text-gray-900' : 'border-neutral-500 text-neutral-200'}`}>⌨ Keyboard</button>
+      <ScanStage result={result} onClear={clear} idle={idle} showPanel showField={!closed} inputRef={inputRef} onKeyDown={handleScan} autoFocus
+        placeholder={ready ? 'Siap scan...' : loading ? 'Memuat dokumen...' : 'Gagal memuat'} label="Scan SN aktual (31 karakter)" backlog={backlog} />
+
+      {closed && (
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-soft px-3 py-4 sm:px-4">
+          <span className="flex items-center gap-2 text-lead font-extrabold"><Lock size={22} aria-hidden />Dokumen ditutup. Buka lagi untuk scan.</span>
+          <button type="button" onClick={onReopen} className={BTN_GHOST}>Buka lagi</button>
         </div>
-        <input ref={inputRef} type="text" onKeyDown={handleScan} inputMode={keyboardOn ? 'text' : 'none'} autoFocus autoComplete="off" autoCapitalize="off" spellCheck={false}
-          placeholder={ready ? 'Siap scan...' : loading ? 'Memuat dokumen...' : 'Gagal memuat, ketuk 🔄'} className="w-full min-h-14 bg-white border-2 border-amber-500 rounded-lg text-center font-mono font-bold text-xl tracking-wider text-gray-900 focus:outline-none focus:ring-4 focus:ring-amber-300" />
+      )}
+
+      <div className="px-3 pt-3 sm:px-4">
+        {!ready && !loading && <button type="button" onClick={load} className={`${ACT_PRIMARY} mb-3`}>Muat ulang dokumen</button>}
+
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums">
+          <span>SJ: <strong>{r2(totalExpected)}</strong> BOX</span>
+          <span>Ter-scan: <strong>{totalScanned}</strong> CT</span>
+          <span>SN: <strong>{logs.length}</strong></span>
+          <span>WMS: <strong>{received}</strong>/{logs.length}</span>
+          {exceptions > 0 && <ExceptionNote>{exceptions} exception</ExceptionNote>}
+        </div>
+        {noStd.length > 0 && <p className="mt-1 text-note text-mute">LOT belum di SKU Master (dihitung 200 kg/box): {noStd.join(', ')}</p>}
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button type="button" onClick={() => setShowLogs(true)} className={`${BTN_GHOST} px-5`}>Log</button>
+          <button type="button" onClick={exportExcel} className={BTN_GHOST}><Download size={18} aria-hidden />Excel</button>
+          <button type="button" onClick={load} disabled={loading} aria-label="Muat ulang" className={`${BTN_GHOST} min-w-tap`}><RefreshCw size={18} aria-hidden className={loading ? 'motion-safe:animate-spin' : ''} /></button>
+        </div>
+
+        {outside.length > 0 && (
+          <Note tone="warning" className="mt-3">
+            {outside.length} LOT ter-scan tapi tidak ada di SJ: {outside.join(', ')}
+            <div><button type="button" onClick={() => onAddSkus(outside)} className={`${BTN_GHOST} mt-2`}><Plus size={18} aria-hidden />Tambah ke SJ</button></div>
+          </Note>
+        )}
+
+        <div className="mt-6 flex flex-wrap items-end justify-between gap-2 pb-2">
+          <h2 className="text-lead font-extrabold">Surat jalan vs aktual</h2>
+          <Choice label="Urutkan" items={[['sku', 'SKU'], ['type', 'Type']]} value={sortBy} onChange={setSortBy} />
+        </div>
       </div>
 
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-        <div className="bg-gray-100 p-2 flex flex-wrap items-center justify-between gap-2">
-          <span className="font-bold text-xs text-gray-700">Rekonsiliasi per SKU / LOT (surat jalan vs aktual)</span>
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-gray-600">Urut:
-            <span className="inline-flex rounded-md overflow-hidden border border-gray-300">
-              <button type="button" onClick={() => setSortBy('sku')} className={`px-2 min-h-8 font-bold ${sortBy === 'sku' ? 'bg-gray-900 text-white' : 'bg-white'}`}>SKU</button>
-              <button type="button" onClick={() => setSortBy('type')} className={`px-2 min-h-8 font-bold ${sortBy === 'type' ? 'bg-gray-900 text-white' : 'bg-white'}`}>Type</button>
-            </span>
-          </span>
-        </div>
-        <div className="max-h-[50vh] overflow-auto">
-          <table className="w-full text-xs text-left">
-            <thead className="bg-gray-900 text-white sticky top-0"><tr><th className="p-2">LOT</th><th className="p-2">SJ</th><th className="p-2">SCAN</th><th className="p-2">SISA</th><th className="p-2">STATUS</th></tr></thead>
-            <tbody>
-              {lotRows.length === 0 && <tr><td colSpan={5} className="p-3 text-center text-gray-400">{loading ? 'Memuat...' : 'Belum ada SKU / scan'}</td></tr>}
-              {lotRows.map(r => {
-                const sisa = r2(r.expected - r.scannedCt);
-                return (
-                  <tr key={r.sku} className="border-b">
-                    <td className="p-2"><div className="font-bold">{r.sku}</div>{typeMap.get(r.sku) && <div className="text-[10px] font-semibold text-gray-500 uppercase">{typeMap.get(r.sku)}</div>}<div className="text-[10px] text-gray-400">{r.description.replace(`${r.sku}-`, '')}</div></td>
-                    <td className="p-2">{r.inAsn ? `${r.expected} BOX` : '-'}</td>
-                    <td className="p-2 text-blue-600 font-bold">{r.scannedCt} CT <span className="text-gray-400 font-normal">({r.boxes} SN)</span>{r.exceptions > 0 && <span className="ml-1 text-orange-700">⚠{r.exceptions}</span>}</td>
-                    <td className={`p-2 font-semibold ${r.inAsn && sisa < -0.05 ? 'text-red-600' : ''}`}>{r.inAsn ? sisa : '-'}</td>
-                    <td className="p-2"><span className={`inline-block px-2 py-1 rounded-md text-[11px] font-extrabold ${LOT_BADGE[r.status]}`}>{r.status}</span></td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <table className="w-full text-left tabular-nums">
+        <thead className="border-b-[3px] border-ink text-note text-mute">
+          <tr><th className="py-1.5 pl-3 pr-2 font-semibold sm:pl-4">LOT</th><th className="px-1.5 text-right font-semibold">SJ</th><th className="px-1.5 text-right font-semibold">Scan</th><th className="px-1.5 text-right font-semibold">Sisa</th><th className="pl-2 pr-3 font-semibold sm:pr-4">Status</th></tr>
+        </thead>
+        <tbody>
+          {lotRows.length === 0 && <tr><td colSpan={5} className="p-4 text-center text-mute">{loading ? 'Memuat...' : 'Belum ada SKU / scan'}</td></tr>}
+          {lotRows.map(r => {
+            const sisa = r2(r.expected - r.scannedCt);
+            const st = LOT_STATUS[r.status];
+            return (
+              <tr key={r.sku} className="border-b border-line align-top">
+                <td className="py-2 pl-3 pr-2 sm:pl-4">
+                  <strong className="block">{r.sku}</strong>
+                  <span className="block text-note text-mute [overflow-wrap:anywhere]">{[typeMap.get(r.sku), r.description.replace(`${r.sku}-`, '')].filter(Boolean).join(' · ')}</span>
+                </td>
+                <td className="px-1.5 py-2 text-right">{r.inAsn ? r.expected : '-'}</td>
+                <td className="px-1.5 py-2 text-right"><strong>{r.scannedCt}</strong><span className="block whitespace-nowrap text-note text-mute">{r.boxes} SN</span></td>
+                <td className={`px-1.5 py-2 text-right font-bold ${r.inAsn && sisa < -0.05 ? 'text-bad-ink' : ''}`}>{r.inAsn ? sisa : '-'}</td>
+                <td className="py-2 pl-2 pr-3 sm:pr-4">
+                  <LotStatus tone={st.tone}>{st.text}</LotStatus>
+                  {r.exceptions > 0 && <span className="block text-note text-warn-ink">{r.exceptions} exception</span>}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="px-3 pt-1.5 text-note text-mute sm:px-4">SJ dalam BOX, scan dan sisa dalam CT.</p>
 
       {pending && (
         <BypassModal title="⚠️ TIDAK SESUAI SURAT JALAN" confirmLabel="SIMPAN" onConfirm={() => answerPending('save')} onCancel={() => answerPending('cancel')}

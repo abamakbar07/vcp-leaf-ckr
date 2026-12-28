@@ -9,7 +9,7 @@ export default function UsersClient() {
   return (
     <PageContainer>
       {toast}
-      <PageHeader title="User Management" description="Add, edit, reset PIN, unlock and delete user accounts. Administrators only." />
+      <PageHeader title="Kelola Pengguna" description="Tambah, ubah, reset PIN, buka kunci, dan hapus akun. Khusus Administrator." />
       <UserManagementSection notify={notify} />
     </PageContainer>
   );

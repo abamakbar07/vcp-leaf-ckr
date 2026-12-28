@@ -1,15 +1,16 @@
 'use client';
 // Modul Moving: daftar plan & sesi manual, lalu per sesi: Scan (operator), Report, Ubah plan (Admin).
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Download, Plus, RefreshCw, Upload } from 'lucide-react';
+import { ChevronRight, Download, Plus, RefreshCw, Upload } from 'lucide-react';
 import { PageContainer, PageHeader } from '@/components/ui/Page';
 import { SegmentedTabs } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/Toast';
-import { BTN_PRIMARY, BTN_SECONDARY, FIELD } from '@/components/ui/styles';
+import { BTN_PRIMARY, BTN_SECONDARY, FIELD_LG } from '@/components/ui/styles';
 import { api } from '@/lib/apiClient';
 import { canAccessModule, type AuthenticatedUser } from '@/lib/auth/rbac';
 import { remainingQty, type MovingDetail, type MovingJob } from '@/lib/moving';
-import { ConfirmDialog, DccCard, dropScan, fmtDate, fmtDateTime, fmtNum } from '@/components/dcc/ui';
+import { BackBar, ConfirmDialog, DccCard, StatusWord, dropScan, fmtDate, fmtDateTime, fmtNum } from '@/components/dcc/ui';
+import { LotStatus, ProgressBar } from '@/components/scanner/ScanStage';
 import ScanBacklog, { useFailedScans, type FailedScan } from '@/components/scan/ScanBacklog';
 import { MOVING_FAILED_KEY, describeMovingScan, postMovingScan, type MovingScanCtx } from '@/components/moving/postScan';
 import { PlanEditor, downloadTemplate } from '@/components/moving/PlanEditor';
@@ -29,6 +30,7 @@ export default function MovingClient() {
   const [manualOpen, setManualOpen] = useState(false);
   const [statusAsk, setStatusAsk] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [listFailed, setListFailed] = useState(false);
   const [waiting, setWaiting] = useState(0);
   const { failed, add: addFailed, remove: removeFailed } = useFailedScans<MovingScanCtx>(MOVING_FAILED_KEY);
 
@@ -36,8 +38,8 @@ export default function MovingClient() {
   const canPlan = !!user && canAccessModule(user.role, 'movingPlan');
 
   const loadJobs = useCallback(async () => {
-    try { setJobs((await api<{ jobs: MovingJob[] }>('/api/moving/jobs')).jobs); }
-    catch (e) { notify((e as Error).message, 'error'); }
+    try { setJobs((await api<{ jobs: MovingJob[] }>('/api/moving/jobs')).jobs); setListFailed(false); }
+    catch (e) { setListFailed(true); notify((e as Error).message, 'error'); }
   }, [notify]);
 
   useEffect(() => {
@@ -122,53 +124,72 @@ export default function MovingClient() {
   const canChangeStatus = !!job && (isOpen ? (job.mode === 'PLAN' ? canPlan : canScan) : canPlan);
   const rest = job ? remainingQty(detail.lines) : 0;
 
+  const backlog = <ScanBacklog waiting={0} failed={failed.filter(f => f.ctx.jobId !== scanJobId)} onRetry={f => void retryFailed(f)} onRemove={removeFailed} describe={describeMovingScan} />;
+  const reloadBtn = <button type="button" onClick={() => void reload()} disabled={busy} className={BTN_SECONDARY}><RefreshCw size={18} aria-hidden className={busy ? 'motion-safe:animate-spin' : ''} /> Muat ulang</button>;
+  const jobActions = (
+    <>
+      {reloadBtn}
+      {canChangeStatus && <button type="button" onClick={askStatus} disabled={busy} className={BTN_SECONDARY}>{isOpen ? (job.mode === 'PLAN' ? 'Tutup plan' : 'Selesai') : 'Buka kembali'}</button>}
+    </>
+  );
+  const jobInfo = job && (
+    <p className="text-note text-mute">
+      {job.mode === 'PLAN' ? `Plan ${job.plan_level === 'SN' ? 'per SN ' : ''}versi ${job.version}` : 'Manual, tanpa plan'} · {isOpen ? 'berjalan' : `ditutup ${fmtDateTime(job.closed_at)}`} · dibuat {job.created_by ?? '-'}, {fmtDateTime(job.created_at)}
+    </p>
+  );
+
   return (
-    <PageContainer width="wide">
+    <PageContainer width="wide" className={job || creating ? '!px-0 !pt-0' : ''}>
       {toast}
-      <PageHeader
-        title={job ? job.name : creating ? 'Plan moving baru' : 'Moving'}
-        description={job
-          ? `${job.mode === 'PLAN' ? `Plan ${job.plan_level === 'SN' ? 'per SN ' : ''}versi ${job.version}` : 'Manual, tanpa plan'} · ${isOpen ? 'berjalan' : `ditutup ${fmtDateTime(job.closed_at)}`} · dibuat ${job.created_by ?? '-'}, ${fmtDateTime(job.created_at)}`
-          : 'Pindah box antar lokasi dengan scan per serial number'}
-        actions={
-          <>
-            {(job || creating) && <button type="button" onClick={back} className={BTN_SECONDARY}><ArrowLeft size={14} aria-hidden /> Daftar moving</button>}
-            {!creating && <button type="button" onClick={() => void reload()} disabled={busy} className={BTN_SECONDARY}><RefreshCw size={14} aria-hidden className={busy ? 'animate-spin' : ''} /> Muat ulang</button>}
-            {canChangeStatus && <button type="button" onClick={askStatus} disabled={busy} className={BTN_SECONDARY}>{isOpen ? (job.mode === 'PLAN' ? 'Tutup plan' : 'Selesai') : 'Buka kembali'}</button>}
-          </>
-        }
-      />
+      {(job || creating) && (
+        <>
+          <BackBar label="Daftar moving" onBack={back}>
+            <h1 className={`min-w-0 flex-1 text-lead font-extrabold ${current === 'scan' ? 'truncate' : 'py-2 [overflow-wrap:anywhere]'}`}>{job ? job.name : 'Plan moving baru'}</h1>
+          </BackBar>
+          {!creating && tabs.length > 1 && <SegmentedTabs ariaLabel="Menu moving" items={tabs} value={current} onChange={t => { setTab(t); if (t !== 'scan') void reload(); }} />}
+        </>
+      )}
+      {(job || creating) ? <div className="px-3 [&:not(:empty)]:pt-3 sm:px-4">{backlog}</div> : (
+        <>
+          <PageHeader title="Moving" description="Pindah box antar lokasi dengan scan per serial number" />
+          {backlog}
+        </>
+      )}
 
-      <ScanBacklog waiting={0} failed={failed.filter(f => f.ctx.jobId !== scanJobId)} onRetry={f => void retryFailed(f)} onRemove={removeFailed} describe={describeMovingScan} />
-
-      {creating && <PlanEditor notify={notify} onSaved={id => { setCreating(false); void open(id, 'report'); }} />}
+      {creating && <div className="px-3 pt-3 sm:px-4"><PlanEditor notify={notify} onSaved={id => { setCreating(false); void open(id, 'report'); }} /></div>}
 
       {!creating && !job && (
-        <div className="space-y-3">
+        <div className="space-y-4">
           {canScan && (
-            <DccCard title="Mulai moving" actions={canPlan && <button type="button" onClick={() => void downloadTemplate()} className={BTN_SECONDARY}><Download size={14} aria-hidden /> Template Excel</button>}>
-              <div className="flex flex-wrap gap-2">
-                {canPlan && <button type="button" onClick={() => setCreating(true)} className={BTN_PRIMARY}><Upload size={14} aria-hidden /> Upload plan</button>}
-                <button type="button" onClick={() => setManualOpen(true)} className={canPlan ? BTN_SECONDARY : BTN_PRIMARY}><Plus size={14} aria-hidden /> Moving manual</button>
-              </div>
-            </DccCard>
+            <div className="flex flex-wrap gap-2">
+              {canPlan && <button type="button" onClick={() => setCreating(true)} className={`${BTN_PRIMARY} min-h-12 flex-auto sm:flex-none`}><Upload size={18} aria-hidden /> Upload plan</button>}
+              <button type="button" onClick={() => setManualOpen(true)} className={`${canPlan ? BTN_SECONDARY : BTN_PRIMARY} min-h-12 flex-auto sm:flex-none`}><Plus size={18} aria-hidden /> Moving manual</button>
+              {canPlan && <button type="button" onClick={() => void downloadTemplate()} className={`${BTN_SECONDARY} min-h-12 flex-auto sm:flex-none`}><Download size={18} aria-hidden /> Template Excel</button>}
+            </div>
           )}
-          <DccCard title="Plan & sesi moving">
-            {!jobs ? <p className="text-sm text-gray-400">Memuat...</p> : jobs.length === 0 ? <p className="text-sm text-gray-600">Belum ada moving.</p> : (
-              <ul className="divide-y divide-gray-100">
+          <DccCard title="Plan & sesi moving" actions={reloadBtn}>
+            {!jobs ? <p className="py-6 text-center text-body text-mute">{listFailed ? 'Daftar belum bisa dimuat. Tekan Muat ulang.' : 'Memuat...'}</p> : jobs.length === 0 ? <p className="py-6 text-center text-body text-mute">Belum ada moving.</p> : (
+              <ul>
                 {jobs.map(j => (
-                  <li key={j.id}>
+                  <li key={j.id} className="border-b border-line">
                     <button type="button" disabled={busy} onClick={() => void open(j.id, canScan && j.status === 'OPEN' ? 'scan' : 'report')}
-                      className="flex min-h-14 w-full items-center gap-3 px-1 py-2 text-left hover:bg-gray-50 disabled:opacity-50">
+                      className="flex min-h-16 w-full items-center gap-3 py-2.5 text-left -outline-offset-4 hover:bg-soft disabled:opacity-50">
                       <span className="min-w-0 flex-1">
-                        <span className="block font-bold text-gray-900">{j.name}</span>
-                        <span className="block text-[11px] text-gray-500">
-                          {j.mode === 'PLAN' ? `${j.plan_level === 'SN' ? 'Plan per SN' : 'Plan'} · ${fmtNum(j.scanned)} dari ${fmtNum(j.plan_qty)} box · IB ${fmtDate(j.ib_as_of_date)}` : `Manual · ${fmtNum(j.scanned)} box`} · {j.created_by ?? '-'}, {fmtDateTime(j.created_at)}
+                        <span className="block text-lead font-extrabold">{j.name}</span>
+                        <span className="mt-0.5 block text-body tabular-nums">
+                          {j.mode === 'PLAN' ? <><b>{fmtNum(j.scanned)}</b> / {fmtNum(j.plan_qty)} box</> : <><b>{fmtNum(j.scanned)}</b> box · manual</>}
+                        </span>
+                        {j.mode === 'PLAN' && <ProgressBar pct={j.plan_qty ? (j.scanned / j.plan_qty) * 100 : 0} className="mt-1 !h-1.5 max-w-xs" />}
+                        <span className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
+                          <LotStatus tone={j.status === 'OPEN' ? 'part' : 'open'}>{j.status === 'OPEN' ? 'Berjalan' : 'Ditutup'}</LotStatus>
+                          {j.off_plan > 0 && <StatusWord tone="error">{fmtNum(j.off_plan)} tidak sesuai</StatusWord>}
+                          {j.to_check > 0 && <StatusWord tone="warning">{fmtNum(j.to_check)} perlu cek</StatusWord>}
+                        </span>
+                        <span className="mt-1 block text-note text-mute">
+                          {j.mode === 'PLAN' ? `${j.plan_level === 'SN' ? 'Plan per SN' : 'Plan'} · IB ${fmtDate(j.ib_as_of_date)} · ` : ''}{j.created_by ?? '-'}, {fmtDateTime(j.created_at)}
                         </span>
                       </span>
-                      {j.off_plan > 0 && <span className="shrink-0 rounded bg-red-600 px-1.5 py-0.5 text-[11px] font-bold text-white">{fmtNum(j.off_plan)} tidak sesuai</span>}
-                      {j.to_check > 0 && <span className="shrink-0 rounded bg-amber-300 px-1.5 py-0.5 text-[11px] font-bold text-gray-900">{fmtNum(j.to_check)} perlu cek</span>}
-                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${j.status === 'OPEN' ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-700'}`}>{j.status === 'OPEN' ? 'Berjalan' : 'Ditutup'}</span>
+                      <ChevronRight size={24} aria-hidden className="shrink-0" />
                     </button>
                   </li>
                 ))}
@@ -178,21 +199,23 @@ export default function MovingClient() {
         </div>
       )}
 
-      {detail && job && !creating && (
+      {detail && job && !creating && (current === 'scan' ? (
         <>
-          {tabs.length > 1 && <SegmentedTabs className="mb-3" fullWidth={false} ariaLabel="Menu moving" items={tabs} value={current} onChange={t => { setTab(t); if (t !== 'scan') void reload(); }} />}
-          {current === 'scan' && (
-            <ScanTab key={job.id} detail={detail} onDetail={setDetail} onReload={reload} notify={notify} paused={statusAsk} onWaiting={setWaiting}
-              failed={failed.filter(f => f.ctx.jobId === job.id)} onFail={addFailed} onRemoveFailed={removeFailed} />
-          )}
+          <ScanTab key={job.id} detail={detail} onDetail={setDetail} onReload={reload} notify={notify} paused={statusAsk} onWaiting={setWaiting}
+            failed={failed.filter(f => f.ctx.jobId === job.id)} onFail={addFailed} onRemoveFailed={removeFailed} actions={jobActions} />
+          <div className="px-3 pt-4 sm:px-4">{jobInfo}</div>
+        </>
+      ) : (
+        <div className="px-3 pt-3 sm:px-4">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">{jobInfo}<div className="flex flex-wrap gap-2">{jobActions}</div></div>
           {current === 'report' && <ReportTab detail={detail} notify={notify} />}
           {current === 'plan' && <PlanEditor key={`${job.id}-${job.version}`} detail={detail} notify={notify} onSaved={id => void open(id, 'report')} />}
-        </>
-      )}
+        </div>
+      ))}
 
-      <ConfirmDialog open={manualOpen} title="Moving manual" confirmLabel="Mulai scan" busy={busy || !reason.trim()}
+      <ConfirmDialog open={manualOpen} title="Moving manual" confirmLabel="Mulai scan" busy={busy} blocked={!reason.trim()}
         body="Tanpa plan dari admin. Isi alasan supaya jelas di report." onConfirm={() => void startManual()} onClose={() => setManualOpen(false)} onScanInField={scan => setReason(dropScan(scan))}>
-        <input autoFocus value={reason} onChange={e => setReason(e.target.value)} maxLength={120} placeholder="mis. Kosongkan stok lama B003" aria-label="Alasan moving" className={`${FIELD} mt-3 text-base`} />
+        <input autoFocus value={reason} onChange={e => setReason(e.target.value)} maxLength={120} placeholder="mis. Kosongkan stok lama B003" aria-label="Alasan moving" className={`${FIELD_LG} mt-3 text-body`} />
       </ConfirmDialog>
       <ConfirmDialog open={statusAsk} busy={busy} onConfirm={() => void changeStatus()} onClose={() => setStatusAsk(false)}
         title={isOpen ? (job?.mode === 'PLAN' ? 'Tutup plan ini?' : 'Selesaikan moving ini?') : 'Buka kembali sesi ini?'}

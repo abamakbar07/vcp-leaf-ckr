@@ -9,6 +9,9 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { resolveToken } from '@/lib/reports/shareLinks';
 import { loadSfpWeighingPublic } from '@/lib/reports/sfpWeighingReport';
 import { fmtKg } from '@/lib/sfpWeighing';
+import { ChevronLeft } from 'lucide-react';
+import { StatusChip } from '@/components/ui/status';
+import { ReportFacts, ReportFooter, ReportFrame, ReportSection, WeighingCounts } from '@/components/reports/ReportParts';
 import PhotoGallery from '@/components/reports/PhotoGallery';
 import AutoRefresh from '@/components/reports/AutoRefresh';
 
@@ -37,13 +40,11 @@ export async function generateMetadata({ params }: PageProps<'/r/[token]/timbang
 
 export default function WeighingReportPage({ params }: PageProps<'/r/[token]/timbang'>) {
   return (
-    <main className="min-h-screen bg-gray-50 text-gray-900">
-      <div className="max-w-2xl mx-auto p-3 sm:p-5">
-        <Suspense fallback={<div className="h-64 bg-white rounded-xl border border-gray-200 animate-pulse" />}>
-          {params.then(({ token }) => <Content token={token} />)}
-        </Suspense>
-      </div>
-    </main>
+    <ReportFrame>
+      <Suspense fallback={<p role="status" className="text-note text-mute">Memuat laporan...</p>}>
+        {params.then(({ token }) => <Content token={token} />)}
+      </Suspense>
+    </ReportFrame>
   );
 }
 
@@ -57,73 +58,59 @@ async function Content({ token }: { token: string }) {
 
   return (
     <>
-      <header className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-3">
-        <a href={`${REPORT_PATH_PREFIX}${token}`} className="text-xs font-bold text-indigo-700">← Laporan bukti pengiriman</a>
-        <div className="text-[11px] font-bold uppercase tracking-wide text-gray-500 mt-2">Evidence Penimbangan Box</div>
-        <h1 className="text-lg font-extrabold leading-tight">PO {o.po_number}<span className="ml-2 align-middle px-1.5 py-0.5 rounded bg-gray-900 text-white text-xs font-extrabold">{o.wh_id}</span></h1>
-        <dl className="grid grid-cols-3 gap-x-3 gap-y-2 text-sm mt-3">
-          <div><dt className="text-[11px] text-gray-500">Tanggal</dt><dd className="font-bold">{fmtDate(o.arrival_date)}</dd></div>
-          <div><dt className="text-[11px] text-gray-500">ETA</dt><dd className="font-bold">{fmtEta(o.arrival_time)}</dd></div>
-          <div><dt className="text-[11px] text-gray-500">Blend / Tujuan</dt><dd className="font-bold break-words">{o.blend_code || '-'}</dd></div>
-        </dl>
-        <div className="flex justify-end mt-3 pt-3 border-t border-gray-100"><AutoRefresh seconds={PUBLIC_REFRESH_SECONDS} /></div>
+      <a href={`${REPORT_PATH_PREFIX}${token}`} className="report-no-print -ml-1 mb-2 inline-flex min-h-tap items-center gap-1 text-note font-bold underline underline-offset-4">
+        <ChevronLeft size={18} aria-hidden /> Laporan bukti pengiriman
+      </a>
+      <header className="mb-8">
+        <p className="text-note font-semibold text-mute">Evidence penimbangan box</p>
+        <h1 className="mb-4 break-words text-head font-extrabold tracking-tight">PO {o.po_number}<span className="ml-2 text-title text-mute">{o.wh_id}</span></h1>
+        <ReportFacts className="grid-cols-3" rows={[['Tanggal', fmtDate(o.arrival_date)], ['ETA', fmtEta(o.arrival_time)], ['Blend / Tujuan', o.blend_code || '-']]} />
+        <div className="mt-4"><AutoRefresh seconds={PUBLIC_REFRESH_SECONDS} /></div>
       </header>
 
-      <section className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-3">
-        <h2 className="font-bold text-sm mb-3">Ringkasan</h2>
-        <div className="grid grid-cols-3 gap-2 text-center">
-          <div className="rounded-lg bg-gray-50 border border-gray-200 p-2"><div className="text-[10px] font-bold text-gray-500 uppercase">Box ditimbang</div><div className="text-xl font-extrabold tabular-nums">{s.boxes}</div></div>
-          <div className="rounded-lg bg-green-50 border border-green-200 p-2"><div className="text-[10px] font-bold text-green-800 uppercase">OK</div><div className="text-xl font-extrabold tabular-nums text-green-800">{s.ok}</div></div>
-          <div className={`rounded-lg p-2 border ${s.notOk ? 'bg-red-50 border-red-300' : 'bg-gray-50 border-gray-200'}`}><div className={`text-[10px] font-bold uppercase ${s.notOk ? 'text-red-700' : 'text-gray-500'}`}>NOT OK</div><div className={`text-xl font-extrabold tabular-nums ${s.notOk ? 'text-red-700' : ''}`}>{s.notOk}</div></div>
-        </div>
-        <p className="text-[11px] text-gray-500 mt-2">
+      <ReportSection title="Ringkasan">
+        <WeighingCounts boxes={s.boxes} ok={s.ok} notOk={s.notOk} />
+        <p className="text-note text-mute">
           Berbasis berat NET: Actual Net = berat timbang − berat karton (gross − net). OK kalau Actual Net dalam toleransi
           {w.tolerancePct !== null ? ` ±${fmtKg(w.tolerancePct)}%` : ''} dari Net Weight.
         </p>
-      </section>
+      </ReportSection>
 
-      <section className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-3">
-        <h2 className="font-bold text-sm mb-3">Hasil per box ({s.boxes})</h2>
-        {w.boxes.length === 0 ? <p className="text-xs text-gray-500">Belum ada box ditimbang.</p> : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-[11px] whitespace-nowrap">
-              <thead className="bg-gray-900 text-white">
+      <ReportSection title={`Hasil per box (${s.boxes})`}>
+        {w.boxes.length === 0 ? <p className="text-body text-mute">Belum ada box ditimbang.</p> : (
+          <div className="overflow-x-auto print:overflow-visible">
+            <table className="w-full whitespace-nowrap text-note print:text-[11px]">
+              <thead className="border-b-2 border-ink">
                 <tr>
-                  <th className="p-1.5 text-left">#</th><th className="p-1.5 text-left">Item</th><th className="p-1.5 text-right">Net</th>
+                  <th className="p-1.5 text-left">#</th><th className="p-1.5 text-left">Item</th><th className="p-1.5 text-left">Status</th><th className="p-1.5 text-right">Net</th>
                   <th className="p-1.5 text-right">Timbang</th><th className="p-1.5 text-right">Act. Net</th><th className="p-1.5 text-right">GAP</th>
-                  <th className="p-1.5 text-right">GAP %</th><th className="p-1.5 text-left">Status</th><th className="p-1.5 text-left">Waktu</th>
+                  <th className="p-1.5 text-right">GAP %</th><th className="p-1.5 text-left">Waktu</th>
                 </tr>
               </thead>
               <tbody>
-                {w.boxes.map((b, i) => {
-                  const bad = b.status !== 'OK';
-                  return (
-                    <tr key={i} className={`border-b ${bad ? 'bg-red-50 text-red-800' : ''}`}>
-                      <td className="p-1.5 tabular-nums">{i + 1}</td><td className="p-1.5 font-semibold">{b.item}</td>
-                      <td className="p-1.5 text-right tabular-nums">{fmtKg(b.net)}</td><td className="p-1.5 text-right tabular-nums">{fmtKg(b.actual)}</td>
-                      <td className="p-1.5 text-right tabular-nums">{fmtKg(b.actualNet)}</td><td className="p-1.5 text-right tabular-nums">{fmtKg(b.gap)}</td>
-                      <td className="p-1.5 text-right tabular-nums">{b.gapPct === null ? '—' : `${fmtKg(b.gapPct)}%`}</td>
-                      <td className="p-1.5"><span className={`inline-block px-1.5 py-0.5 rounded font-extrabold ${bad ? 'bg-red-600 text-white' : 'bg-green-100 text-green-900'}`}>{b.status}</span></td>
-                      <td className="p-1.5 tabular-nums">{fmtDateTime(b.weighedAt)}</td>
-                    </tr>
-                  );
-                })}
+                {w.boxes.map((b, i) => (
+                  <tr key={i} className="report-keep border-b border-line tabular-nums">
+                    <td className="p-1.5">{i + 1}</td><td className="p-1.5 font-semibold">{b.item}</td>
+                    <td className="p-1.5"><StatusChip tone={b.status !== 'OK' ? 'error' : 'success'}>{b.status}</StatusChip></td>
+                    <td className="p-1.5 text-right">{fmtKg(b.net)}</td><td className="p-1.5 text-right">{fmtKg(b.actual)}</td>
+                    <td className="p-1.5 text-right">{fmtKg(b.actualNet)}</td><td className="p-1.5 text-right">{fmtKg(b.gap)}</td>
+                    <td className="p-1.5 text-right">{b.gapPct === null ? '-' : `${fmtKg(b.gapPct)}%`}</td>
+                    <td className="p-1.5">{fmtDateTime(b.weighedAt)}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
         )}
-      </section>
+      </ReportSection>
 
-      <section className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-3">
-        <h2 className="font-bold text-sm mb-3">Foto Penimbangan ({s.photosWeight + s.photosBottom})</h2>
+      <ReportSection title={`Foto penimbangan (${s.photosWeight + s.photosBottom})`}>
         <PhotoGallery groups={[
-          { title: `Foto angka timbangan (${s.photosWeight})`, photos: photo('WEIGHT', 'Timbangan') },
-          { title: `Foto kondisi bottom box (${s.photosBottom})`, photos: photo('BOTTOM', 'Bottom') },
+          { title: 'Foto angka timbangan', photos: photo('WEIGHT', 'Timbangan') },
+          { title: 'Foto kondisi bottom box', photos: photo('BOTTOM', 'Bottom') },
         ]} />
-      </section>
-      <footer className="text-center text-[11px] text-gray-400 py-4">
-        Data diambil langsung dari sistem ASSA VCP. Halaman memuat ulang otomatis tiap {PUBLIC_REFRESH_SECONDS} detik.
-      </footer>
+      </ReportSection>
+      <ReportFooter />
     </>
   );
 }

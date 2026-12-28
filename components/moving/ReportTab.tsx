@@ -5,7 +5,9 @@ import { Download } from 'lucide-react';
 import { api } from '@/lib/apiClient';
 import { writeWorkbook } from '@/lib/excel';
 import { BTN_PRIMARY } from '@/components/ui/styles';
-import { DccCard, Kpi, fmtDateTime, fmtNum, type Notify } from '@/components/dcc/ui';
+import { StatusIcon } from '@/components/ui/status';
+import { LotStatus, ProgressBar } from '@/components/scanner/ScanStage';
+import { CELL_HEAD, DccCard, Kpi, StatusWord, fmtDateTime, fmtNum, type Notify } from '@/components/dcc/ui';
 import { FLAG_LABEL, lineKey, lineStatus, remainingQty, scanMark, verdict, type MovingDetail, type MovingExport } from '@/lib/moving';
 import { MarkBadge } from './MarkBadge';
 
@@ -32,16 +34,16 @@ export function ReportTab({ detail, notify }: { detail: MovingDetail; notify: No
     } catch (e) { notify((e as Error).message, 'error'); } finally { setBusy(false); }
   };
 
-  const tone = !v.ok ? 'border-red-200 bg-red-50 text-red-800' : job.scanned === 0 ? 'border-gray-200 bg-white text-gray-700' : 'border-green-200 bg-green-50 text-green-800';
+  const tone = !v.ok ? 'error' : job.scanned === 0 ? undefined : 'success';
 
   return (
-    <div className="space-y-3">
-      <div className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 sm:p-4 ${tone}`}>
-        <div className="text-lg font-extrabold">{v.text}</div>
-        <button type="button" disabled={busy || (!isPlan && job.scanned === 0)} onClick={() => void run()} className={BTN_PRIMARY}><Download size={14} aria-hidden /> {busy ? 'Menyiapkan...' : 'Download Excel'}</button>
+    <div className="space-y-4">
+      <div className={`flex flex-wrap items-center justify-between gap-3 border-l-8 bg-soft p-3 ${tone === 'error' ? 'border-bad' : tone ? 'border-ok' : 'border-mute'}`}>
+        <p className={`flex min-w-0 items-center gap-3 text-title font-extrabold ${tone === 'error' ? 'text-bad-ink' : tone ? 'text-ok-ink' : ''}`}>{tone && <StatusIcon tone={tone} size={32} />}{v.text}</p>
+        <button type="button" disabled={busy || (!isPlan && job.scanned === 0)} onClick={() => void run()} className={`${BTN_PRIMARY} min-h-12 max-sm:w-full`}><Download size={18} aria-hidden /> {busy ? 'Menyiapkan...' : 'Download Excel'}</button>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
         <Kpi label="Box di-scan" value={fmtNum(job.scanned)} sub={isPlan ? `dari ${fmtNum(job.plan_qty)} box plan` : undefined} />
         {isPlan && <Kpi label="Belum dipindah" value={fmtNum(remainingQty(lines))} sub="sisa qty plan" />}
         {isPlan && <Kpi label="Tidak sesuai plan" value={fmtNum(job.off_plan)} sub="box" />}
@@ -50,57 +52,53 @@ export function ReportTab({ detail, notify }: { detail: MovingDetail; notify: No
 
       {waves.length > 0 && (
         <DccCard title="Progres per wave">
-          <div className="space-y-2">
-            {waves.map(([w, p]) => (
-              <div key={w} className="flex items-center gap-3 text-xs">
-                <span className="w-16 shrink-0 font-bold">Wave {w}</span>
-                <div className="h-2 min-w-0 flex-1 overflow-hidden rounded bg-gray-200"><div className="h-full bg-blue-600" style={{ width: `${p.qty ? (p.done / p.qty) * 100 : 0}%` }} /></div>
-                <span className="w-24 shrink-0 text-right tabular-nums">{fmtNum(p.done)} / {fmtNum(p.qty)}</span>
-              </div>
-            ))}
-          </div>
+          {waves.map(([w, p]) => (
+            <div key={w} className="flex items-center gap-3 py-1.5 text-body">
+              <span className="w-18 shrink-0 font-bold">Wave {w}</span>
+              <ProgressBar pct={p.qty ? (p.done / p.qty) * 100 : 0} className="min-w-0 flex-1" />
+              <span className="w-24 shrink-0 text-right tabular-nums">{fmtNum(p.done)} / {fmtNum(p.qty)}</span>
+            </div>
+          ))}
         </DccCard>
       )}
 
       <DccCard title={`Box yang bertanda (${fmtNum(job.off_plan + job.to_check)})`}>
-        {flagged.length === 0 ? <p className="text-xs text-gray-500">Tidak ada box yang bertanda.</p> : (
-          <div className="max-h-96 overflow-auto">
-            <table className="w-full min-w-[720px] text-xs">
-              <thead className="sticky top-0 bg-white"><tr className="text-left text-gray-500"><th className="py-1 pr-2">SN</th><th className="pr-2">SKU</th><th className="pr-2">Tujuan plan</th><th className="pr-2">Tujuan aktual</th><th className="pr-2">Tanda</th><th>Operator</th></tr></thead>
-              <tbody>
-                {flagged.map(s => (
-                  <tr key={s.id} className="border-t border-gray-100 align-top">
-                    <td className="break-all py-1.5 pr-2 font-mono">{s.serial_no}</td>
-                    <td className="pr-2">{s.sku ?? '-'}</td>
-                    <td className="pr-2 font-mono">{s.plan_dest_location ?? '-'}</td>
-                    <td className="pr-2 font-mono">{s.dest_location}</td>
-                    <td className="py-1 pr-2"><MarkBadge mode={job.mode} flags={s.flags} /><div className="mt-0.5 text-[11px] text-gray-500">{s.flags.map(f => FLAG_LABEL[f]).join(', ')}{s.note ? ` · ${s.note}` : ''}</div></td>
-                    <td className="py-1.5 text-gray-500">{s.scanned_by ?? '-'}<br />{fmtDateTime(s.scanned_at)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        {flagged.length === 0 ? <p className="text-note text-mute">Tidak ada box yang bertanda.</p> : (
+          <ul className="max-h-[32rem] overflow-y-auto">
+            {flagged.map(s => (
+              <li key={s.id} className="grid gap-x-6 border-b border-line py-2 text-note sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                <div className="min-w-0">
+                  <p className="font-mono font-bold [overflow-wrap:anywhere]">{s.serial_no}</p>
+                  <p>{s.sku ?? '-'} · ke <b>{s.dest_location}</b>{s.plan_dest_location && s.plan_dest_location !== s.dest_location ? `, plan ${s.plan_dest_location}` : ''}</p>
+                </div>
+                <div className="min-w-0">
+                  <MarkBadge mode={job.mode} flags={s.flags} />
+                  <p>{s.flags.map(f => FLAG_LABEL[f]).join(', ')}{s.note ? ` · ${s.note}` : ''}</p>
+                  <p className="text-mute">{s.scanned_by ?? '-'}, {fmtDateTime(s.scanned_at)}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
-        {job.off_plan + job.to_check > flagged.length && <p className="mt-1 text-[11px] text-gray-500">Menampilkan {fmtNum(flagged.length)} terbaru. Semua box ada di Excel.</p>}
+        {job.off_plan + job.to_check > flagged.length && <p className="mt-2 text-note text-mute">Menampilkan {fmtNum(flagged.length)} terbaru. Semua box ada di Excel.</p>}
       </DccCard>
 
       {isPlan && (
         <DccCard title="Rekap plan">
-          <div className="max-h-[60vh] overflow-auto">
-            <table className="w-full min-w-[720px] text-xs">
-              <thead className="sticky top-0 bg-white"><tr className="text-left text-gray-500"><th className="py-1 pr-2">Wave</th><th className="pr-2">Asal</th><th className="pr-2">Tujuan</th><th className="pr-2">SKU</th><th className="pr-2 text-right">Plan</th><th className="pr-2 text-right">Aktual</th><th className="pr-2 text-right">Selisih</th><th>Status</th></tr></thead>
+          <div className="max-h-[60vh] overflow-auto" tabIndex={0} role="region" aria-label="Rekap plan">
+            <table className="w-full min-w-[44rem] text-note tabular-nums">
+              <thead className="sticky top-0 bg-page"><tr className={CELL_HEAD}><th className="py-1.5 pr-3">Tujuan</th><th className="pr-3">SKU</th><th className="pr-3 text-right">Aktual</th><th className="pr-3 text-right">Plan</th><th className="pr-3 text-right">Selisih</th><th className="pr-3">Status</th><th className="pr-3">Asal</th><th>Wave</th></tr></thead>
               <tbody>
                 {lines.map(l => (
-                  <tr key={lineKey(l)} className="border-t border-gray-100">
-                    <td className="py-1.5 pr-2">{l.wave}</td>
-                    <td className="pr-2 font-mono">{l.source_location ?? 'mana saja'}</td>
-                    <td className="pr-2 font-mono">{l.dest_location}</td>
-                    <td className="pr-2 font-bold">{l.sku}</td>
-                    <td className="pr-2 text-right tabular-nums">{l.qty}</td>
-                    <td className="pr-2 text-right tabular-nums">{l.done}</td>
-                    <td className="pr-2 text-right tabular-nums">{l.done - l.qty}</td>
-                    <td className={l.done === l.qty ? 'font-bold text-green-700' : l.done > l.qty ? 'font-bold text-red-700' : 'text-gray-600'}>{lineStatus(l)}</td>
+                  <tr key={lineKey(l)} className="border-b border-line">
+                    <td className="py-2 pr-3 font-bold">{l.dest_location}</td>
+                    <td className="pr-3">{l.sku}</td>
+                    <td className="pr-3 text-right font-bold">{l.done}</td>
+                    <td className="pr-3 text-right">{l.qty}</td>
+                    <td className="pr-3 text-right">{l.done - l.qty}</td>
+                    <td className="pr-3">{l.done > l.qty ? <StatusWord tone="error">{lineStatus(l)}</StatusWord> : <LotStatus tone={l.done === l.qty ? 'done' : l.done > 0 ? 'part' : 'open'}>{lineStatus(l)}</LotStatus>}</td>
+                    <td className="pr-3">{l.source_location ?? 'mana saja'}</td>
+                    <td>{l.wave}</td>
                   </tr>
                 ))}
               </tbody>

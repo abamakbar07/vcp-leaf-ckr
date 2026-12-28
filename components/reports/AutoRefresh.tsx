@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import { RefreshCw } from 'lucide-react';
+import { BTN_SECONDARY } from '@/components/ui/styles';
 
 // Muat ulang data report tiap N detik selama tab terlihat (foto baru ikut tampil tanpa generate ulang link)
 export default function AutoRefresh({ seconds }: { seconds: number }) {
@@ -23,10 +25,10 @@ export default function AutoRefresh({ seconds }: { seconds: number }) {
     <button
       type="button"
       onClick={() => { startTransition(() => router.refresh()); setAt(new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })); }}
-      className="inline-flex items-center gap-1 px-3 min-h-9 rounded-md border border-gray-300 bg-white text-xs font-bold text-gray-700"
+      className={`${BTN_SECONDARY} report-no-print`}
     >
-      {pending ? '⏳ Memuat...' : '🔄 Muat ulang'}
-      {at && !pending && <span className="font-normal text-gray-500">· {at}</span>}
+      <RefreshCw size={16} aria-hidden className={pending ? 'animate-spin' : ''} />{pending ? 'Memuat...' : 'Muat ulang'}
+      {at && !pending && <span className="font-normal text-mute">· {at}</span>}
     </button>
   );
 }

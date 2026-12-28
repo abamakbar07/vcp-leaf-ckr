@@ -20,7 +20,7 @@ export interface NavItem {
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  { href: '/', label: 'Home', icon: House, group: 'main', module: null, drawerOnly: true },
+  { href: '/', label: 'Beranda', icon: House, group: 'main', module: null, drawerOnly: true },
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'main', module: 'dashboard' },
   { href: '/scanner', label: 'Scanner', icon: ScanBarcode, group: 'operations', module: 'operational' },
   { href: '/inbound', label: 'Inbound', icon: PackageOpen, group: 'operations', module: 'operational' },
@@ -38,9 +38,9 @@ export const NAV_ITEMS: NavItem[] = [
 
 export const NAV_GROUP_LABEL: Record<NavGroup, string> = {
   main: 'Menu',
-  operations: 'Operations',
-  admin: 'Administration',
-  tools: 'Tools',
+  operations: 'Operasional',
+  admin: 'Administrasi',
+  tools: 'Alat bantu',
 };
 
 export const NAV_GROUP_ORDER: NavGroup[] = ['main', 'operations', 'admin', 'tools'];
