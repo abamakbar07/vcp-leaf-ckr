@@ -29,7 +29,7 @@ function Cell({ loc, id, mode, horizontal, valueFirst, selected, today, onPick }
   const planned = loc.planned_date === today && loc.status !== 'SELESAI';
   const title = `${id}, ${DCC_STATUS_LABEL[loc.status ?? 'BELUM']}${!loc.active ? ' (tidak aktif)' : !loc.included ? ' (tidak ikut DCC)' : ''}${planned ? ', rencana hari ini' : ''}`;
   const value = (
-    <span className={`flex items-center font-bold tabular-nums text-on-gold ${horizontal ? 'h-7 w-7 justify-center text-xs' : 'h-7 w-9 justify-end px-1 text-xs'} ${planned ? 'shadow-[inset_0_0_0_3px_var(--on-gold)]' : ''}`}
+    <span className={`flex items-center font-bold tabular-nums text-on-gold ${horizontal ? 'h-7 w-7 justify-center text-xs' : 'h-7 w-9 justify-end px-1 text-xs'} ${planned ? 'shadow-[inset_0_0_0_1px_#fff,inset_0_0_0_4px_var(--on-gold)]' : ''}`}
       style={{ background: !loc.active ? `repeating-linear-gradient(45deg,transparent 0 3px,rgba(0,0,0,.25) 3px 5px), ${bg}` : bg }}>
       {text || '\u00a0'}
     </span>
