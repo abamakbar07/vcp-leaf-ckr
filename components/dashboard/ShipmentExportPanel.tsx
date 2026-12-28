@@ -1,5 +1,8 @@
 'use client';
 import { useState } from 'react';
+import { Download } from 'lucide-react';
+import { Section } from '@/components/dashboard/StatCard';
+import { BTN_SECONDARY, FIELD, FIELD_LABEL } from '@/components/ui/styles';
 import type { ToastType } from '@/components/ui/Toast';
 import { STAGE_LABEL, STAGE_ORDER } from '@/lib/stage';
 import { EXPORT_MAX_RANGE_DAYS } from '@/config/reportShare';
@@ -48,34 +51,27 @@ export default function ShipmentExportPanel({ defaultDate, whs, defaultWh, notif
     } finally { setBusy(false); }
   };
 
-  const cls = 'w-full border border-gray-300 rounded-md p-2 bg-white font-semibold text-sm';
-  const lbl = 'block text-xs font-bold text-gray-500 mb-1';
-
   return (
-    <section className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 mb-4">
-      <h2 className="font-bold text-gray-900 mb-0.5">📥 Export Rekap Pengiriman (Excel)</h2>
-      <p className="text-xs text-gray-500 mb-3">
-        Sheet <b>Outbound Report</b> (format HMS, 1 baris per box dengan lokasi & aging fumigasi) dan <b>Validation Order</b> (order vs scan per LOT),
-        plus rekap 1 baris per PO + RIT: status, waktu tiap tahapan, jumlah foto evidence, dan link report evidence publik (bisa diklik).
-        Rentang maksimal {EXPORT_MAX_RANGE_DAYS} hari.
-      </p>
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
-        <div><label className={lbl}>Dari tanggal</label><input type="date" value={f} onChange={e => setFrom(e.target.value)} className={cls} /></div>
-        <div><label className={lbl}>Sampai tanggal</label><input type="date" value={t} min={f} onChange={e => setTo(e.target.value)} className={cls} /></div>
-        <div><label className={lbl}>Warehouse</label>
-          <select value={w} onChange={e => setWh(e.target.value)} className={cls}>
-            <option value="ALL">-- SEMUA --</option>{whs.map(x => <option key={x} value={x}>{x}</option>)}
+    <Section title="Export rekap pengiriman (Excel)"
+      hint={<>Sheet <b>Outbound Report</b> (format HMS, 1 baris per box dengan lokasi dan aging fumigasi), <b>Validation Order</b> (order vs scan per LOT),
+        dan rekap 1 baris per PO + RIT: status, waktu tiap tahapan, jumlah foto, dan tautan laporan publik. Maksimal {EXPORT_MAX_RANGE_DAYS} hari.</>}>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+        <div className="min-w-0"><label htmlFor="ship-from" className={FIELD_LABEL}>Dari tanggal</label><input id="ship-from" type="date" value={f} onChange={e => setFrom(e.target.value)} className={FIELD} /></div>
+        <div className="min-w-0"><label htmlFor="ship-to" className={FIELD_LABEL}>Sampai tanggal</label><input id="ship-to" type="date" value={t} min={f} onChange={e => setTo(e.target.value)} className={FIELD} /></div>
+        <div className="min-w-0"><label htmlFor="ship-wh" className={FIELD_LABEL}>Gudang</label>
+          <select id="ship-wh" value={w} onChange={e => setWh(e.target.value)} className={FIELD}>
+            <option value="ALL">Semua gudang</option>{whs.map(x => <option key={x} value={x}>{x}</option>)}
           </select></div>
-        <div><label className={lbl}>Status</label>
-          <select value={status} onChange={e => setStatus(e.target.value)} className={cls}>
-            <option value="ALL">-- SEMUA --</option>{STAGE_ORDER.map(s => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
+        <div className="min-w-0"><label htmlFor="ship-status" className={FIELD_LABEL}>Status</label>
+          <select id="ship-status" value={status} onChange={e => setStatus(e.target.value)} className={FIELD}>
+            <option value="ALL">Semua status</option>{STAGE_ORDER.map(s => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
           </select></div>
-        <div className="flex items-end">
-          <button onClick={download} disabled={busy} className="w-full min-h-10 rounded-md bg-green-700 text-white font-bold text-xs disabled:opacity-60">
-            {busy ? '⏳ Menyiapkan...' : '📥 Download Excel'}
+        <div className="flex items-end max-md:col-span-2">
+          <button type="button" onClick={download} disabled={busy} className={`${BTN_SECONDARY} w-full`}>
+            <Download size={16} aria-hidden />{busy ? 'Menyiapkan...' : 'Unduh Excel'}
           </button>
         </div>
       </div>
-    </section>
+    </Section>
   );
 }

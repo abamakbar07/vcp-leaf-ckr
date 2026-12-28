@@ -2,8 +2,9 @@
 'use client';
 // Dashboard multi-proses: ringkasan tanggal referensi, lalu sub-dashboard Inbound, Outbound (Order Preparation), Loading Dock.
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ChevronDown, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { PageContainer, PageHeader } from '@/components/ui/Page';
-import { FIELD, FIELD_LABEL } from '@/components/ui/styles';
+import { BTN_SECONDARY, CHECK_ROW, FIELD } from '@/components/ui/styles';
 import { useToast } from '@/components/ui/Toast';
 import { SegmentedTabs } from '@/components/ui/Tabs';
 import OverviewSection, { type ProcessTab } from '@/components/dashboard/OverviewSection';
@@ -15,7 +16,9 @@ import { whOf } from '@/lib/db';
 import { fetchDashboard, fetchOrderFilters, loadSkuMap, type DashboardData } from '@/lib/dashboardData';
 import type { OpsOverview } from '@/lib/opsOverview';
 
-type Tab = 'overview' | ProcessTab | 'other';
+type Tab = 'overview' | ProcessTab;
+
+const ICON_BTN = 'inline-flex min-h-tap min-w-tap shrink-0 items-center justify-center';
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -47,6 +50,7 @@ export default function DashboardPage() {
   const [ops, setOps] = useState<OpsOverview | null>(null);
   const [loading, setLoading] = useState(false);
   const [auto, setAuto] = useState(true);
+  const [more, setMore] = useState(false);
   const [fetchedAt, setFetchedAt] = useState<Date | null>(null);
 
   // Tanggal referensi default = hari ini (WIB). Diisi di effect supaya tidak ikut prerender.
@@ -95,64 +99,61 @@ export default function DashboardPage() {
     return { ...ops, inbound: { ...ops.inbound, docs: ops.inbound.docs.filter(d => d.wh === wh) } };
   }, [ops, date, wh]);
 
+  // Belum pernah selesai memuat, atau sedang memuat: bedakan dari "gagal"
+  const pending = loading || !fetchedAt;
+
   const shift = (n: number) => date && setDate(addDays(date, n));
 
   return (
     <PageContainer width="wide">
       {toast}
-      <PageHeader title="Dashboard Operasional" description="Ringkasan harian per tanggal referensi, lalu detail tiap proses: Inbound, Outbound (Order Preparation) dan Loading Dock." />
+      <PageHeader className="!mb-2" title="Dashboard" />
 
-      {/* FILTER GLOBAL */}
-      <div className="bg-sky-50 border border-sky-200 rounded-lg p-3 mb-4">
-        <div className="grid grid-cols-2 md:grid-cols-6 gap-2 [&>*]:min-w-0">
-          <div className="col-span-2"><label className={FIELD_LABEL}>Tanggal Referensi</label>
-            <div className="flex gap-1">
-              <button type="button" onClick={() => shift(-1)} className="min-h-10 px-3 rounded-md border border-gray-300 bg-white font-bold" aria-label="Hari sebelumnya">‹</button>
-              <input type="date" value={date} onChange={e => e.target.value && setDate(e.target.value)} className={FIELD} />
-              <button type="button" onClick={() => shift(1)} className="min-h-10 px-3 rounded-md border border-gray-300 bg-white font-bold" aria-label="Hari berikutnya">›</button>
-            </div></div>
-          <div><label className={FIELD_LABEL}>Lompat ke tanggal order</label>
-            <select value={orderDates.includes(date) ? date : ''} onChange={e => e.target.value && setDate(e.target.value)} className={FIELD}>
-              <option value="">-- pilih --</option>{orderDates.map(d => <option key={d} value={d}>{d}</option>)}
-            </select></div>
-          <div><label className={FIELD_LABEL}>Warehouse</label>
-            <select value={wh} onChange={e => setWh(e.target.value)} className={FIELD}><option value="ALL">-- SEMUA --</option>{whs.map(w => <option key={w} value={w}>{w}</option>)}</select></div>
-          <div className="flex items-end gap-2">
-            <button type="button" onClick={() => today && setDate(today)} disabled={date === today} className="flex-1 min-h-10 rounded-md border border-slate-900 bg-white text-slate-900 font-bold text-xs disabled:opacity-50">Hari ini</button>
+      {/* FILTER: di HP hanya tanggal, gudang, muat ulang; sisanya di balik tombol "Lainnya" */}
+      <div className="mb-3 border-b border-line pb-2">
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="flex min-w-0 gap-1 max-sm:w-full">
+            <button type="button" onClick={() => shift(-1)} className={`${ICON_BTN} border border-mute`} aria-label="Hari sebelumnya"><ChevronLeft size={22} aria-hidden /></button>
+            <input type="date" aria-label="Tanggal referensi" value={date} onChange={e => e.target.value && setDate(e.target.value)} className={`${FIELD} min-w-0 max-sm:flex-1 sm:w-40`} />
+            <button type="button" onClick={() => shift(1)} className={`${ICON_BTN} border border-mute`} aria-label="Hari berikutnya"><ChevronRight size={22} aria-hidden /></button>
+            <button type="button" onClick={() => load()} disabled={loading} className={`${ICON_BTN} bg-ink text-page disabled:opacity-60`} aria-label="Muat ulang" title="Muat ulang">
+              <RefreshCw size={20} aria-hidden className={loading ? 'animate-spin' : ''} />
+            </button>
           </div>
-          <div className="flex items-end gap-2">
-            <button type="button" onClick={() => load()} disabled={loading} className="flex-1 min-h-10 rounded-md bg-slate-900 text-white font-bold text-xs hover:bg-slate-800 disabled:opacity-60">{loading ? '⏳' : '🔄 Refresh'}</button>
+          <div className="flex min-w-0 gap-2 max-sm:w-full">
+            <select aria-label="Gudang" value={wh} onChange={e => setWh(e.target.value)} className={`${FIELD} min-w-0 max-sm:flex-1 sm:w-44`}><option value="ALL">Semua WH</option>{whs.map(w => <option key={w} value={w}>{w}</option>)}</select>
+            <button type="button" onClick={() => today && setDate(today)} disabled={date === today} className={`${BTN_SECONDARY} shrink-0`}>Hari ini</button>
+            <button type="button" onClick={() => setMore(v => !v)} aria-expanded={more} aria-controls="dash-more" className={`${BTN_SECONDARY} shrink-0 lg:hidden`}>
+              Lainnya <ChevronDown size={16} aria-hidden className={more ? 'rotate-180' : ''} />
+            </button>
           </div>
-        </div>
-        <div className="flex flex-wrap justify-between items-center gap-2 mt-2 text-xs text-gray-600">
-          <span className="font-bold text-gray-900">📅 {fmtDate(date)}{date && date === today && <span className="ml-1 rounded bg-green-100 px-1.5 text-green-800">hari ini</span>}</span>
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 cursor-pointer font-semibold">
-              <input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} className="w-4 h-4 accent-gray-900" /> Auto-refresh 30 detik
+          <div id="dash-more" className={`${more ? 'flex' : 'hidden'} flex-wrap items-center gap-x-4 gap-y-2 max-sm:w-full lg:flex`}>
+            <select aria-label="Lompat ke tanggal order" value={orderDates.includes(date) ? date : ''} onChange={e => e.target.value && setDate(e.target.value)} className={`${FIELD} max-sm:w-full sm:w-56`}>
+              <option value="">Lompat ke tanggal order</option>{orderDates.map(d => <option key={d} value={d}>{d}</option>)}
+            </select>
+            <label className={CHECK_ROW}>
+              <input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} className="h-5 w-5 accent-ink" /> Muat otomatis tiap 30 detik
             </label>
-            <span>{fetchedAt ? `Terakhir diperbarui ${fetchedAt.toLocaleTimeString('id-ID')}` : 'Memuat...'}</span>
           </div>
         </div>
-        {wh !== 'ALL' && <p className="mt-1 text-[11px] text-gray-500">Filter warehouse berlaku untuk Inbound &amp; Outbound. Loading Dock selalu menampilkan semua kendaraan.</p>}
+        <p className="mt-2 text-note text-mute">
+          <span className="font-bold text-ink">{fmtDate(date)}{date && date === today && ' (hari ini)'}</span>
+          {' · '}{fetchedAt ? `Terakhir diperbarui ${fetchedAt.toLocaleTimeString('id-ID')}` : 'Memuat...'}
+        </p>
+        {wh !== 'ALL' && <p className="text-note text-mute">Filter gudang berlaku untuk Inbound dan Outbound. Loading Dock selalu menampilkan semua kendaraan.</p>}
       </div>
 
-      <SegmentedTabs<Tab> className="mb-4" ariaLabel="Proses" value={tab} onChange={setTab} size="lg" items={[
-        { key: 'overview', label: '📊 Ringkasan' },
-        { key: 'inbound', label: '📦 Inbound' },
-        { key: 'outbound', label: '🧺 Outbound (Order Prep)' },
-        { key: 'dock', label: '🚚 Loading Dock' },
-        { key: 'other', label: '🧩 Lainnya' },
+      <SegmentedTabs<Tab> className="mb-5" ariaLabel="Proses" value={tab} onChange={setTab} size="lg" items={[
+        { key: 'overview', label: 'Ringkasan' },
+        { key: 'inbound', label: 'Inbound' },
+        { key: 'outbound', label: 'Outbound' },
+        { key: 'dock', label: 'Loading Dock' },
       ]} />
 
-      {tab === 'overview' && <OverviewSection outbound={outbound} ops={opsNow} onOpen={setTab} />}
-      {tab === 'inbound' && <InboundSection docs={opsNow?.inbound.docs ?? []} error={opsNow?.inbound.error ?? null} />}
-      {tab === 'outbound' && <OutboundSection data={outbound} date={date} wh={wh} whs={whs} skuMap={skuMap} notify={notify} />}
-      {tab === 'dock' && <DockSection vehicles={opsNow?.dock.vehicles ?? []} plans={opsNow?.dock.plans ?? []} error={opsNow?.dock.error ?? null} />}
-      {tab === 'other' && (
-        <div className="rounded-lg border border-dashed border-gray-300 bg-white p-6 text-center text-sm text-gray-500">
-          🧩 Sub-dashboard proses lain akan ditambahkan di sini (future).
-        </div>
-      )}
+      {tab === 'overview' && <OverviewSection outbound={outbound} ops={opsNow} loading={pending} onOpen={setTab} />}
+      {tab === 'inbound' && <InboundSection docs={opsNow?.inbound.docs ?? []} error={opsNow?.inbound.error ?? null} ready={!!opsNow} loading={pending} />}
+      {tab === 'outbound' && <OutboundSection data={outbound} date={date} wh={wh} whs={whs} skuMap={skuMap} loading={pending} notify={notify} />}
+      {tab === 'dock' && <DockSection vehicles={opsNow?.dock.vehicles ?? []} plans={opsNow?.dock.plans ?? []} error={opsNow?.dock.error ?? null} ready={!!opsNow} loading={pending} />}
     </PageContainer>
   );
 }

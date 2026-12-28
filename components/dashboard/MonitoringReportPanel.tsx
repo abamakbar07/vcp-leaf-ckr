@@ -1,6 +1,9 @@
 'use client';
 // Report Monitoring Terpadu (format template SERRICO) + ZIP foto evidence, mengikuti filter tanggal / WH / RIT dashboard.
 import { useState } from 'react';
+import { FileArchive, FileSpreadsheet } from 'lucide-react';
+import { Section } from '@/components/dashboard/StatCard';
+import { BTN_SECONDARY, CHECK_ROW } from '@/components/ui/styles';
 import type { ToastType } from '@/components/ui/Toast';
 import { fmtDate, fmtEta } from '@/config/reportShare';
 import {
@@ -47,30 +50,23 @@ export default function MonitoringReportPanel({ date, wh, rit, notify }: Props) 
     } finally { setBusy(null); setProgress(''); }
   };
 
-  const btn = 'min-h-10 px-3 rounded-md text-white font-bold text-xs disabled:opacity-60';
-
   return (
-    <section className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 mb-4">
-      <h2 className="font-bold text-gray-900 mb-0.5">🧾 Report Monitoring Terpadu &amp; Foto Evidence</h2>
-      <p className="text-xs text-gray-500 mb-3">
-        Format <b>EVIDENCE MONITORING MATERIAL</b>: 1 baris per PO + RIT berisi data monitoring (SKU, kain mori, serrico trap, beetle),
-        foto preparation, foto sebelum loading, foto armada sebelum/setelah muat, dan catatan foto yang belum ada.
-        ZIP berisi semua foto asli per PO (nama file sesuai kolom) plus file Excel report-nya.
-        Mengikuti filter dashboard: <b>{filterText}</b>.
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-2 text-xs font-semibold text-gray-700 mr-2">
-          <input type="checkbox" checked={withPhotos} onChange={e => setWithPhotos(e.target.checked)} disabled={!!busy} />
+    <Section title="Report monitoring dan foto evidence"
+      hint={<>Format <b>EVIDENCE MONITORING MATERIAL</b>: 1 baris per PO + RIT dengan data monitoring (SKU, kain mori, serrico trap, beetle), foto tiap tahap, dan catatan foto yang belum ada.
+        ZIP berisi semua foto asli per PO plus file Excel-nya. Mengikuti filter dashboard: <b>{filterText}</b>.</>}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <label className={`${CHECK_ROW} max-sm:w-full`}>
+          <input type="checkbox" checked={withPhotos} onChange={e => setWithPhotos(e.target.checked)} disabled={!!busy} className="h-5 w-5 accent-ink" />
           Tampilkan foto di Excel
         </label>
-        <button onClick={() => run('excel')} disabled={!!busy} className={`${btn} bg-green-700`}>
-          {busy === 'excel' ? '⏳ Menyiapkan...' : '📊 Download Report Excel'}
+        <button type="button" onClick={() => run('excel')} disabled={!!busy} className={`${BTN_SECONDARY} max-sm:w-full`}>
+          <FileSpreadsheet size={16} aria-hidden />{busy === 'excel' ? 'Menyiapkan...' : 'Unduh report Excel'}
         </button>
-        <button onClick={() => run('zip')} disabled={!!busy} className={`${btn} bg-blue-700`}>
-          {busy === 'zip' ? '⏳ Menyiapkan...' : '🗂️ Download ZIP Foto + Report'}
+        <button type="button" onClick={() => run('zip')} disabled={!!busy} className={`${BTN_SECONDARY} max-sm:w-full`}>
+          <FileArchive size={16} aria-hidden />{busy === 'zip' ? 'Menyiapkan...' : 'Unduh ZIP foto + report'}
         </button>
-        {progress && <span className="text-xs text-gray-600 font-semibold">{progress}</span>}
+        {progress && <span role="status" className="text-note font-semibold text-mute">{progress}</span>}
       </div>
-    </section>
+    </Section>
   );
 }
