@@ -12,7 +12,7 @@ export default function OrderEmailPage() {
       <PageContainer>
         <PageHeader
           title="Order Email"
-          description="Rekap order Leaf (HMS & PMID) dari email customer: versi terbaru, revisi, status DN. Unduh Excel format Import Order untuk diupload di Admin Panel."
+          description="Order Leaf (HMS & PMID) dari email customer: versi terbaru, revisi, status DN. Excel-nya siap untuk Import Order di Admin Panel."
         />
         <OrderEmailTool />
       </PageContainer>

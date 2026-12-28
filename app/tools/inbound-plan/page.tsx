@@ -12,7 +12,7 @@ export default function InboundPlanPage() {
       <PageContainer>
         <PageHeader
           title="Planning Inbound"
-          description="Rekap planning kedatangan dari email customer (Order Material & Order Clove). Simpan langsung ke Plan Loading Dock dan dokumen Inbound, atau unduh Excel template."
+          description="Rencana kedatangan dari email customer. Simpan ke Plan Loading Dock dan dokumen Inbound, atau unduh Excel."
         />
         <InboundPlanTool />
       </PageContainer>

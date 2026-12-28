@@ -2,8 +2,11 @@
 // Tracing material (SKU / Serial Number): di dokumen inbound (ASN) mana diterima, picking kapan, scan order (PO/RIT) mana,
 // sudah masuk truk atau belum, serta lokasi WH & status fumigasi menurut Inventory Balance terbaru.
 import { Fragment, useMemo, useState } from 'react';
+import { ChevronRight, Download, Search } from 'lucide-react';
 import type { ToastType } from '@/components/ui/Toast';
+import { SegmentedTabs } from '@/components/ui/Tabs';
 import { BTN_PRIMARY, BTN_SECONDARY, FIELD, FIELD_LABEL } from '@/components/ui/styles';
+import { Flag, Notice, ROW, Section, TABLE, TABLE_BOX, THEAD, type Tone } from './ui';
 import { writeWorkbook } from '@/lib/excel';
 import {
   FUM_LABEL, STAGE_LABEL, TRACE_MAX_SERIALS, TRACE_MAX_SKUS, parseTraceQuery,
@@ -15,24 +18,8 @@ const fmtTs = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleS
 const fmtRit = (t: string | null | undefined) => (t ? t.slice(0, 5) : '-');
 const nf = (v: number) => (+v.toFixed(2)).toLocaleString('id-ID');
 
-const FUM_CLS: Record<TraceFumStatus, string> = {
-  OK: 'bg-green-100 text-green-800',
-  EXPIRED: 'bg-red-100 text-red-800',
-  UNKNOWN: 'bg-amber-100 text-amber-800',
-  NOT_IN_IB: 'bg-gray-100 text-gray-600',
-};
-const STAGE_CLS: Record<TraceStage, string> = {
-  LOADED: 'bg-green-100 text-green-800',
-  OUTBOUND: 'bg-blue-100 text-blue-800',
-  PICKING: 'bg-indigo-100 text-indigo-800',
-  INBOUND: 'bg-amber-100 text-amber-800',
-  IB_ONLY: 'bg-gray-100 text-gray-700',
-};
+const FUM_TONE: Record<TraceFumStatus, Tone> = { OK: 'success', EXPIRED: 'error', UNKNOWN: 'warning', NOT_IN_IB: 'neutral' };
 const STAGES: TraceStage[] = ['LOADED', 'OUTBOUND', 'PICKING', 'INBOUND', 'IB_ONLY'];
-
-const Badge = ({ cls, children }: { cls: string; children: React.ReactNode }) => (
-  <span className={`inline-block rounded px-2 py-0.5 text-[11px] font-bold ${cls}`}>{children}</span>
-);
 
 const locOf = (it: TraceItem) => {
   const locs = Array.from(new Set(it.ib.map(r => [r.warehouse, r.location || r.zone].filter(Boolean).join(' · ')).filter(Boolean)));
@@ -103,21 +90,9 @@ export default function MaterialTraceSection({ notify }: { notify: (msg: string,
   };
 
   return (
-    <section className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 mb-4">
-      <h2 className="font-bold text-base text-gray-900 mb-1">Tracing Material</h2>
-      <p className="text-xs text-gray-500 mb-3">
-        Cari berdasarkan Serial Number atau SKU (LOT) untuk melihat riwayat scan inbound (dokumen/ASN), picking, scan order (PO/RIT) dan muat truk,
-        serta lokasi WH &amp; status fumigasi dari Inventory Balance terbaru.
-      </p>
-
-      <div className="flex flex-wrap gap-2 mb-2" role="radiogroup" aria-label="Mode pencarian">
-        {(['serial', 'sku'] as const).map(m => (
-          <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => setMode(m)}
-            className={`min-h-9 rounded-full border px-3 text-xs font-bold ${mode === m ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-300 bg-white text-gray-700'}`}>
-            {m === 'serial' ? 'Serial Number' : 'SKU'}
-          </button>
-        ))}
-      </div>
+    <Section title="Tracing Material" note="Riwayat inbound, picking, scan order dan muat truk per box, plus lokasi dan status fumigasi dari Inventory Balance terbaru.">
+      <SegmentedTabs className="mb-3" size="lg" ariaLabel="Mode pencarian" value={mode} onChange={setMode}
+        items={[{ key: 'serial', label: 'Serial Number' }, { key: 'sku', label: 'SKU' }]} />
       <label className={FIELD_LABEL} htmlFor="trace-q">
         {mode === 'serial' ? `Serial Number (boleh beberapa, pisahkan spasi/koma/baris baru, maks ${TRACE_MAX_SERIALS})` : `SKU / LOT (boleh beberapa, maks ${TRACE_MAX_SKUS})`}
       </label>
@@ -126,49 +101,46 @@ export default function MaterialTraceSection({ notify }: { notify: (msg: string,
         placeholder={mode === 'serial' ? 'Scan / tempel serial number...' : 'LQ92 LB8333 ...'}
         className={`${FIELD} font-mono`} />
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <span className="text-[11px] text-gray-500">{tokens.length} {mode === 'serial' ? 'serial' : 'SKU'} · Enter untuk cari, Shift+Enter baris baru</span>
-        <div className="flex-1" />
+        <button type="button" onClick={search} disabled={loading} className={`${BTN_PRIMARY} max-sm:w-full`}><Search size={16} aria-hidden /> {loading ? 'Mencari...' : 'Trace'}</button>
+        {res && <button type="button" onClick={exportExcel} disabled={items.length === 0 && res.skus.length === 0} className={BTN_SECONDARY}><Download size={16} aria-hidden /> Unduh Excel</button>}
         {res && <button type="button" onClick={() => { setRes(null); setInput(''); }} className={BTN_SECONDARY}>Reset</button>}
-        {res && <button type="button" onClick={exportExcel} disabled={items.length === 0 && res.skus.length === 0} className={BTN_SECONDARY}>📥 Excel</button>}
-        <button type="button" onClick={search} disabled={loading} className={BTN_PRIMARY}>{loading ? '⏳ Mencari...' : '🔍 Trace'}</button>
+        <span className="text-note text-mute">{tokens.length} {mode === 'serial' ? 'serial' : 'SKU'}<span className="max-lg:hidden"> · Enter untuk cari, Shift+Enter baris baru</span></span>
       </div>
 
       {res && (
         <div className="mt-4">
-          <div className="text-[11px] text-gray-600 mb-2">
-            IB per <strong>{fmtDate(res.ib.asOf)}</strong>{res.ib.sourceFile ? ` (${res.ib.sourceFile})` : ''} · umur fumigasi dihitung s/d hari ini <strong>{fmtDate(res.today)}</strong>, batas <strong>{res.fumLimit} hari</strong>.
-            {!res.ib.asOf && <span className="text-red-700 font-bold"> IB belum di-upload: lokasi & status fumigasi tidak tersedia.</span>}
+          <div className="mb-2 text-note text-mute">
+            IB per <strong className="text-ink">{fmtDate(res.ib.asOf)}</strong>{res.ib.sourceFile ? ` (${res.ib.sourceFile})` : ''} · umur fumigasi dihitung s/d hari ini <strong>{fmtDate(res.today)}</strong>, batas <strong>{res.fumLimit} hari</strong>.
+            {!res.ib.asOf && <span className="font-bold text-bad-ink"> IB belum di-upload: lokasi & status fumigasi tidak tersedia.</span>}
           </div>
           {res.notFound.length > 0 && (
-            <div className="mb-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
-              Tidak ditemukan di scan maupun IB: <span className="font-mono">{res.notFound.join(', ')}</span>
-            </div>
+            <Notice tone="warning" className="mb-3">Tidak ditemukan di scan maupun IB: <strong className="font-mono break-all">{res.notFound.join(', ')}</strong></Notice>
           )}
-          {res.truncated && <div className="mb-2 rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-800">Hasil dibatasi karena data terlalu banyak; angka ringkasan bisa kurang dari sebenarnya.</div>}
+          {res.truncated && <Notice tone="error" className="mb-3">Hasil dibatasi karena data terlalu banyak; angka ringkasan bisa kurang dari sebenarnya.</Notice>}
 
           {res.skus.length > 0 && (
-            <div className="mb-3 overflow-x-auto rounded-md border border-gray-200">
-              <table className="w-full text-xs whitespace-nowrap">
-                <thead className="bg-gray-100 text-gray-700"><tr>
-                  <th className="p-2 text-left">SKU</th><th className="p-2 text-right">IB tersedia</th><th className="p-2 text-right">Fum OK</th>
-                  <th className="p-2 text-right">Lewat batas</th><th className="p-2 text-right">Tanpa tgl</th><th className="p-2 text-left">Lokasi IB</th>
-                  <th className="p-2 text-right">Inbound</th><th className="p-2 text-right">Picking scan</th><th className="p-2 text-right">Picking manual</th>
-                  <th className="p-2 text-right">Scan order</th><th className="p-2 text-right">Masuk truk</th>
+            <div className={`${TABLE_BOX} mb-4`}>
+              <table className={TABLE}>
+                <thead className={THEAD}><tr>
+                  <th>SKU</th><th className="!text-right">IB tersedia</th><th className="!text-right">Fum OK</th>
+                  <th className="!text-right">Lewat batas</th><th className="!text-right">Tanpa tgl</th><th>Lokasi IB</th>
+                  <th className="!text-right">Inbound</th><th className="!text-right">Picking scan</th><th className="!text-right">Picking manual</th>
+                  <th className="!text-right">Scan order</th><th className="!text-right">Masuk truk</th>
                 </tr></thead>
                 <tbody>
                   {res.skus.map(k => (
-                    <tr key={k.sku} className="border-t">
-                      <td className="p-2 font-bold">{k.sku}{k.desc && <span className="block font-normal text-gray-500">{k.desc}</span>}</td>
-                      <td className="p-2 text-right tabular-nums font-bold">{nf(k.availed)}</td>
-                      <td className="p-2 text-right tabular-nums text-green-700">{nf(k.eligible)}</td>
-                      <td className="p-2 text-right tabular-nums text-red-700">{nf(k.expired)}</td>
-                      <td className="p-2 text-right tabular-nums text-amber-700">{nf(k.noDate)}</td>
-                      <td className="p-2 max-w-[16rem] truncate" title={k.locations.join(', ')}>{k.locations.length ? `${k.locations.slice(0, 4).join(', ')}${k.locations.length > 4 ? ` +${k.locations.length - 4}` : ''}` : '-'}</td>
-                      <td className="p-2 text-right tabular-nums">{k.inboundBoxes} box</td>
-                      <td className="p-2 text-right tabular-nums">{k.pickingBoxes} box</td>
-                      <td className="p-2 text-right tabular-nums">{k.manualCt ? `${nf(k.manualCt)} CT` : '-'}</td>
-                      <td className="p-2 text-right tabular-nums">{k.outboundBoxes} box</td>
-                      <td className="p-2 text-right tabular-nums">{k.loadedBoxes} box</td>
+                    <tr key={k.sku} className={ROW}>
+                      <td className="font-bold">{k.sku}{k.desc && <span className="block font-normal text-mute">{k.desc}</span>}</td>
+                      <td className="text-right tabular-nums font-bold">{nf(k.availed)}</td>
+                      <td className="text-right tabular-nums font-bold text-ok-ink">{nf(k.eligible)}</td>
+                      <td className="text-right tabular-nums font-bold text-bad-ink">{nf(k.expired)}</td>
+                      <td className="text-right tabular-nums font-bold text-warn-ink">{nf(k.noDate)}</td>
+                      <td className="max-w-[16rem] truncate" title={k.locations.join(', ')}>{k.locations.length ? `${k.locations.slice(0, 4).join(', ')}${k.locations.length > 4 ? ` +${k.locations.length - 4}` : ''}` : '-'}</td>
+                      <td className="text-right tabular-nums">{k.inboundBoxes} box</td>
+                      <td className="text-right tabular-nums">{k.pickingBoxes} box</td>
+                      <td className="text-right tabular-nums">{k.manualCt ? `${nf(k.manualCt)} CT` : '-'}</td>
+                      <td className="text-right tabular-nums">{k.outboundBoxes} box</td>
+                      <td className="text-right tabular-nums">{k.loadedBoxes} box</td>
                     </tr>
                   ))}
                 </tbody>
@@ -177,32 +149,32 @@ export default function MaterialTraceSection({ notify }: { notify: (msg: string,
           )}
 
           {res.items.length > 0 && (
-            <div className="mb-2 flex flex-wrap items-end gap-2">
-              <div>
+            <div className="mb-2 grid grid-cols-2 items-end gap-2 sm:flex sm:flex-wrap">
+              <div className="min-w-0">
                 <label className={FIELD_LABEL} htmlFor="trace-stage">Posisi</label>
                 <select id="trace-stage" value={stage} onChange={e => setStage(e.target.value as TraceStage | '')} className={FIELD}>
                   <option value="">Semua ({res.items.length})</option>
                   {STAGES.filter(s => stageCount.get(s)).map(s => <option key={s} value={s}>{STAGE_LABEL[s]} ({stageCount.get(s)})</option>)}
                 </select>
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className={FIELD_LABEL} htmlFor="trace-fum">Status fumigasi</label>
                 <select id="trace-fum" value={fum} onChange={e => setFum(e.target.value as TraceFumStatus | '')} className={FIELD}>
                   <option value="">Semua</option>
                   {(Object.keys(FUM_LABEL) as TraceFumStatus[]).map(f => <option key={f} value={f}>{FUM_LABEL[f]}</option>)}
                 </select>
               </div>
-              <span className="pb-2 text-xs text-gray-500">{items.length} serial ditampilkan · klik baris untuk detail</span>
+              <span className="col-span-2 pb-1 text-note text-mute sm:pb-3">{items.length} serial ditampilkan · klik baris untuk detail</span>
             </div>
           )}
 
           {res.items.length > 0 && (
-            <div className="max-h-[65vh] overflow-auto rounded-md border border-gray-200">
-              <table className="w-full text-xs whitespace-nowrap">
-                <thead className="sticky top-0 z-10 bg-gray-900 text-white"><tr>
-                  <th className="p-2 text-left">SKU</th><th className="p-2 text-left">Serial Number</th><th className="p-2 text-left">Posisi</th>
-                  <th className="p-2 text-left">Inbound (dokumen)</th><th className="p-2 text-left">Picking</th><th className="p-2 text-left">Order (PO · RIT)</th>
-                  <th className="p-2 text-left">Lokasi IB</th><th className="p-2 text-left">Tgl fumigasi</th><th className="p-2 text-right">Umur</th><th className="p-2 text-left">Fumigasi</th>
+            <div className={`${TABLE_BOX} max-h-[65vh]`}>
+              <table className={TABLE}>
+                <thead className={THEAD}><tr>
+                  <th>SKU</th><th>Serial Number</th><th>Posisi</th>
+                  <th>Inbound (dokumen)</th><th>Picking</th><th>Order (PO · RIT)</th>
+                  <th>Lokasi IB</th><th>Tgl fumigasi</th><th className="!text-right">Umur</th><th>Fumigasi</th>
                 </tr></thead>
                 <tbody>
                   {items.map(it => {
@@ -210,44 +182,48 @@ export default function MaterialTraceSection({ notify }: { notify: (msg: string,
                     const isOpen = open === it.serial;
                     return (
                       <Fragment key={it.serial}>
-                        <tr className={`cursor-pointer border-t hover:bg-gray-50 ${isOpen ? 'bg-blue-50' : ''}`} onClick={() => setOpen(isOpen ? null : it.serial)}>
-                          <td className="p-2 font-bold">{it.sku || '-'}</td>
-                          <td className="p-2 font-mono">{it.serial}</td>
-                          <td className="p-2"><Badge cls={STAGE_CLS[it.stage]}>{STAGE_LABEL[it.stage]}</Badge></td>
-                          <td className="p-2">{inb ? <>{inb.doc}<span className="text-gray-400"> · {fmtDate(inb.docDate)}</span></> : '-'}{it.inbound.length > 1 && <span className="ml-1 text-orange-700">×{it.inbound.length}</span>}</td>
-                          <td className="p-2">{pk ? <>{pk.wh} · {fmtDate(pk.orderDate)}</> : '-'}{it.picking.length > 1 && <span className="ml-1 text-orange-700">×{it.picking.length}</span>}</td>
-                          <td className="p-2">{ob ? <>{ob.po} · {fmtRit(ob.rit)}{ob.arrivalDate && <span className="text-gray-400"> · {fmtDate(ob.arrivalDate)}</span>}</> : '-'}{it.outbound.length > 1 && <span className="ml-1 font-bold text-red-700">×{it.outbound.length}</span>}</td>
-                          <td className="p-2">{locOf(it)}</td>
-                          <td className="p-2">{fmtDate(it.fum.date)}</td>
-                          <td className="p-2 text-right tabular-nums">{it.fum.ageDays === null ? '-' : `${it.fum.ageDays} hr`}</td>
-                          <td className="p-2"><Badge cls={FUM_CLS[it.fum.status]}>{FUM_LABEL[it.fum.status]}</Badge></td>
+                        <tr className={`cursor-pointer ${ROW} hover:bg-soft ${isOpen ? 'bg-soft' : ''}`} onClick={() => setOpen(isOpen ? null : it.serial)}>
+                          <td className="font-bold">{it.sku || '-'}</td>
+                          <td>
+                            <button type="button" aria-expanded={isOpen} className="inline-flex min-h-tap items-center gap-1 font-mono lg:min-h-7">
+                              <ChevronRight size={16} strokeWidth={3} aria-hidden className={`shrink-0 ${isOpen ? 'rotate-90' : ''}`} />{it.serial}
+                            </button>
+                          </td>
+                          <td>{it.stage === 'LOADED' ? <Flag tone="success">{STAGE_LABEL[it.stage]}</Flag> : <span className="font-bold">{STAGE_LABEL[it.stage]}</span>}</td>
+                          <td>{inb ? <>{inb.doc}<span className="text-mute"> · {fmtDate(inb.docDate)}</span></> : '-'}{it.inbound.length > 1 && <span className="ml-1 text-warn-ink">×{it.inbound.length}</span>}</td>
+                          <td>{pk ? <>{pk.wh} · {fmtDate(pk.orderDate)}</> : '-'}{it.picking.length > 1 && <span className="ml-1 text-warn-ink">×{it.picking.length}</span>}</td>
+                          <td>{ob ? <>{ob.po} · {fmtRit(ob.rit)}{ob.arrivalDate && <span className="text-mute"> · {fmtDate(ob.arrivalDate)}</span>}</> : '-'}{it.outbound.length > 1 && <span className="ml-1 font-bold text-bad-ink">×{it.outbound.length}</span>}</td>
+                          <td>{locOf(it)}</td>
+                          <td>{fmtDate(it.fum.date)}</td>
+                          <td className="text-right tabular-nums">{it.fum.ageDays === null ? '-' : `${it.fum.ageDays} hr`}</td>
+                          <td><Flag tone={FUM_TONE[it.fum.status]}>{FUM_LABEL[it.fum.status]}</Flag></td>
                         </tr>
-                        {isOpen && <tr className="bg-blue-50/50"><td colSpan={10} className="p-3 whitespace-normal"><TraceDetail it={it} /></td></tr>}
+                        {isOpen && <tr className="bg-soft"><td colSpan={10} className="whitespace-normal !p-0"><TraceDetail it={it} /></td></tr>}
                       </Fragment>
                     );
                   })}
-                  {items.length === 0 && <tr><td colSpan={10} className="p-4 text-center text-gray-500">Tidak ada serial untuk filter ini.</td></tr>}
+                  {items.length === 0 && <tr><td colSpan={10} className="py-4 text-center text-mute">Tidak ada serial untuk filter ini.</td></tr>}
                 </tbody>
               </table>
             </div>
           )}
 
           {res.manual.length > 0 && (
-            <div className="mt-3">
-              <h3 className="mb-1 text-xs font-bold text-gray-700">Picking manual (tanpa serial number)</h3>
-              <p className="mb-1 text-[11px] text-gray-500">Input manual tidak bisa ditrace per box; status fumigasi hanya dari perbandingan qty dengan stok IB yang valid saat input.</p>
-              <div className="overflow-x-auto rounded-md border border-gray-200">
-                <table className="w-full text-xs whitespace-nowrap">
-                  <thead className="bg-gray-100 text-gray-700"><tr>
-                    <th className="p-2 text-left">SKU</th><th className="p-2 text-left">WH</th><th className="p-2 text-left">Tgl order</th>
-                    <th className="p-2 text-right">Qty (CT)</th><th className="p-2 text-right">CT valid IB</th><th className="p-2 text-left">Flag fumigasi</th><th className="p-2 text-left">Oleh</th>
+            <div className="mt-6">
+              <h3 className="mb-1 text-note font-extrabold text-ink">Picking manual (tanpa serial number)</h3>
+              <p className="mb-1 text-note text-mute">Input manual tidak bisa ditrace per box; status fumigasi hanya dari perbandingan qty dengan stok IB yang valid saat input.</p>
+              <div className={TABLE_BOX}>
+                <table className={TABLE}>
+                  <thead className={THEAD}><tr>
+                    <th>SKU</th><th>WH</th><th>Tgl order</th>
+                    <th className="!text-right">Qty (CT)</th><th className="!text-right">CT valid IB</th><th>Flag fumigasi</th><th>Oleh</th>
                   </tr></thead>
                   <tbody>
                     {res.manual.map((m, i) => (
-                      <tr key={`${m.sku}-${m.wh}-${m.orderDate}-${i}`} className="border-t">
-                        <td className="p-2 font-bold">{m.sku}</td><td className="p-2">{m.wh || '-'}</td><td className="p-2">{fmtDate(m.orderDate)}</td>
-                        <td className="p-2 text-right tabular-nums">{nf(m.qtyCt)}</td><td className="p-2 text-right tabular-nums">{m.eligibleCt === null ? '-' : nf(m.eligibleCt)}</td>
-                        <td className="p-2">{m.fumFlag || '-'}</td><td className="p-2">{m.updatedBy || '-'}</td>
+                      <tr key={`${m.sku}-${m.wh}-${m.orderDate}-${i}`} className={ROW}>
+                        <td className="font-bold">{m.sku}</td><td>{m.wh || '-'}</td><td>{fmtDate(m.orderDate)}</td>
+                        <td className="text-right tabular-nums">{nf(m.qtyCt)}</td><td className="text-right tabular-nums">{m.eligibleCt === null ? '-' : nf(m.eligibleCt)}</td>
+                        <td>{m.fumFlag || '-'}</td><td>{m.updatedBy || '-'}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -257,22 +233,22 @@ export default function MaterialTraceSection({ notify }: { notify: (msg: string,
           )}
         </div>
       )}
-    </section>
+    </Section>
   );
 }
 
 function TraceDetail({ it }: { it: TraceItem }) {
-  const h = 'mb-1 text-[11px] font-bold uppercase tracking-wide text-gray-500';
-  const empty = <p className="text-xs text-gray-400">Belum ada.</p>;
+  const h = 'mb-1 font-extrabold text-ink';
+  const empty = <p className="text-mute">Belum ada.</p>;
   return (
-    <div className="grid gap-3 text-xs md:grid-cols-2">
+    <div className="sticky left-0 grid w-[calc(100vw-1.5rem)] max-w-[70rem] gap-4 px-2 pt-2 pb-4 text-note sm:w-[calc(100vw-2rem)] md:grid-cols-2">
       <div>
         <div className={h}>Inbound</div>
         {it.inbound.length === 0 ? empty : it.inbound.map((r, i) => (
           <div key={i} className="mb-1">
             <strong>{r.doc}</strong> ({r.wh || '-'}, tgl {fmtDate(r.docDate)}{r.status ? `, ${r.status}` : ''})<br />
             Scan {fmtTs(r.scannedAt)} oleh {r.scannedBy || '-'} · Receive WMS: {r.receivedAt ? fmtTs(r.receivedAt) : 'belum'}
-            {r.exception && <span className="block text-orange-700">⚠️ {r.exception}</span>}
+            {r.exception && <span className="block"><Flag tone="warning">{r.exception}</Flag></span>}
           </div>
         ))}
       </div>
@@ -281,7 +257,7 @@ function TraceDetail({ it }: { it: TraceItem }) {
         {it.picking.length === 0 ? empty : it.picking.map((r, i) => (
           <div key={i} className="mb-1">
             <strong>{r.wh || '-'}</strong> · tgl order {fmtDate(r.orderDate)} · scan {fmtTs(r.scannedAt)} oleh {r.scannedBy || '-'}
-            {r.fumStatus && <span className="block text-gray-600">Fumigasi saat scan: {r.fumStatus}{r.fumDate ? ` (${fmtDate(r.fumDate)}, ${r.agingDays ?? '-'} hr)` : ''}</span>}
+            {r.fumStatus && <span className="block text-mute">Fumigasi saat scan: {r.fumStatus}{r.fumDate ? ` (${fmtDate(r.fumDate)}, ${r.agingDays ?? '-'} hr)` : ''}</span>}
           </div>
         ))}
       </div>
@@ -290,13 +266,13 @@ function TraceDetail({ it }: { it: TraceItem }) {
         {it.outbound.length === 0 ? empty : it.outbound.map((r, i) => (
           <div key={i} className="mb-1">
             <strong>PO {r.po}</strong> · RIT {fmtRit(r.rit)} · {r.wh || '-'} · kirim {fmtDate(r.arrivalDate)}<br />
-            Scan {fmtTs(r.scannedAt)} oleh {r.scannedBy || '-'}{r.bypassed && <span className="text-orange-700"> · bypass</span>}
-            {' · '}{r.loaded ? <span className="text-green-700">masuk truk {fmtTs(r.loadedAt)}</span> : <span className="text-gray-500">belum masuk truk</span>}
-            {r.fumStatus && <span className="block text-gray-600">Fumigasi saat scan: {r.fumStatus}{r.fumDate ? ` (${fmtDate(r.fumDate)}, ${r.agingDays ?? '-'} hr)` : ''}</span>}
+            Scan {fmtTs(r.scannedAt)} oleh {r.scannedBy || '-'}{r.bypassed && <span className="text-warn-ink"> · bypass</span>}
+            {' · '}{r.loaded ? <span className="text-ok-ink">masuk truk {fmtTs(r.loadedAt)}</span> : <span className="text-mute">belum masuk truk</span>}
+            {r.fumStatus && <span className="block text-mute">Fumigasi saat scan: {r.fumStatus}{r.fumDate ? ` (${fmtDate(r.fumDate)}, ${r.agingDays ?? '-'} hr)` : ''}</span>}
             {r.actualKg != null && (
-              <span className="block text-gray-600">
+              <span className="block text-mute">
                 Timbang SFP: {r.actualKg} kg (net aktual {r.actualNetKg ?? '-'} kg) ·{' '}
-                <span className={r.weighStatus === 'OK' ? 'text-green-700 font-bold' : 'text-red-700 font-bold'}>{r.weighStatus}</span>
+                <span className={r.weighStatus === 'OK' ? 'text-ok-ink font-bold' : 'text-bad-ink font-bold'}>{r.weighStatus}</span>
               </span>
             )}
           </div>
@@ -304,10 +280,10 @@ function TraceDetail({ it }: { it: TraceItem }) {
       </div>
       <div>
         <div className={h}>Inventory Balance terbaru</div>
-        {it.ib.length === 0 ? <p className="text-xs text-gray-400">Tidak ada di IB (sudah keluar atau IB belum update).</p> : it.ib.map((r, i) => (
+        {it.ib.length === 0 ? <p className="text-mute">Tidak ada di IB (sudah keluar atau IB belum update).</p> : it.ib.map((r, i) => (
           <div key={i} className="mb-1">
             <strong>{r.location || '-'}</strong>{r.zone ? ` · zona ${r.zone}` : ''}{r.zoneGroup ? ` (${r.zoneGroup})` : ''}{r.warehouse ? ` · ${r.warehouse}` : ''}
-            {r.inventoryType === 'OFFLINE' && <span className="text-orange-700"> · OFFLINE</span>}<br />
+            {r.inventoryType === 'OFFLINE' && <span className="text-warn-ink"> · OFFLINE</span>}<br />
             Fumigasi {fmtDate(r.fumDate)}{r.fromRegistry ? ' (arsip)' : ''} · Qty FM {nf(r.qtyFm)} · tersedia {nf(r.qtyAvailed)}
             {r.customer ? ` · ${r.customer}` : ''}{r.quality ? ` · ${r.quality}` : ''}
           </div>

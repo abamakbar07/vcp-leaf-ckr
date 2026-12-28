@@ -3,8 +3,11 @@
 // Simpan langsung ke Plan Loading Dock & dokumen Inbound, atau unduh Excel sesuai template import yang sudah ada.
 // Semua email dibaca di browser; yang dikirim ke server hanya hasil olahannya saat tombol simpan ditekan.
 
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { BTN_PRIMARY, BTN_SECONDARY, FIELD } from '@/components/ui/styles';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Download } from 'lucide-react';
+import { CheckCell, CheckLabel, DropZone, Flag, LINK_BTN, ROW, Section, TABLE, TABLE_BOX, THEAD } from '@/components/admin/ui';
+import Modal from '@/components/scanner/Modal';
+import { ACT_PRIMARY, ACT_SECONDARY, BTN_PRIMARY, BTN_SECONDARY, FIELD } from '@/components/ui/styles';
 import { useToast } from '@/components/ui/Toast';
 import { api } from '@/lib/apiClient';
 import { writeWorkbook } from '@/lib/excel';
@@ -34,11 +37,6 @@ const fmtSent = (iso: string) => {
   const d = new Date(iso);
   return `${d.getDate()} ${MON[d.getMonth()]} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
 };
-const badge = (tone: 'amber' | 'green' | 'blue' | 'red' | 'gray') => ({
-  amber: 'bg-amber-100 text-amber-800', green: 'bg-green-100 text-green-800', blue: 'bg-blue-100 text-blue-800',
-  red: 'bg-red-100 text-red-800', gray: 'bg-gray-100 text-gray-600',
-}[tone]) + ' inline-block rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap';
-
 /** Saran awal mapping: kode tujuan yang sama dengan nama chamber */
 function suggestDest(dest: string): { chamber: string; wh: string } {
   const d = dest.toUpperCase();
@@ -62,9 +60,7 @@ export default function InboundPlanTool() {
   const [busy, setBusy] = useState('');
   const [hidePast, setHidePast] = useState(true);
   const [today, setToday] = useState('');
-  const [dragging, setDragging] = useState(false);
   const [inboundPreview, setInboundPreview] = useState<{ docs: ReturnType<typeof toInboundDoc>[]; rows: InboundPreview[] } | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
 
   // Nilai yang hanya ada di browser (localStorage / tanggal hari ini) dibaca setelah mount
   useEffect(() => {
@@ -210,154 +206,139 @@ export default function InboundPlanTool() {
   });
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {toast}
 
-      {/* Upload */}
-      <div
-        onDragOver={e => { e.preventDefault(); setDragging(true); }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={e => { e.preventDefault(); setDragging(false); readFiles(e.dataTransfer.files); }}
-        className={`rounded-xl border-2 border-dashed p-5 text-center ${dragging ? 'border-blue-500 bg-blue-50' : 'border-gray-300 bg-white'}`}
-      >
-        <p className="text-sm font-bold text-gray-800">Tarik file email planning (.msg) ke sini, boleh banyak sekaligus</p>
-        <p className="mt-1 text-xs text-gray-500">
-          Dikenali: Order Material (blok kontainer HMS) dan Order Clove/Gagang. Hanya isi email terbaru yang dibaca (riwayat reply diabaikan).
-          Email revisi untuk kiriman yang sama menggantikan versi sebelumnya.
-        </p>
-        <div className="mt-3 flex flex-wrap justify-center gap-2">
-          <button type="button" className={BTN_PRIMARY} disabled={!!reading} onClick={() => fileRef.current?.click()}>📂 Pilih email</button>
-          {emails.length > 0 && (
-            <button type="button" className={BTN_SECONDARY} disabled={!!reading || !!busy}
-              onClick={() => { setEmails([]); setExcluded({}); setInboundPreview(null); }}>Kosongkan</button>
-          )}
-        </div>
-        <input ref={fileRef} type="file" accept=".msg" multiple className="hidden"
-          onChange={e => { readFiles(e.target.files); e.target.value = ''; }} />
-        {reading && <p className="mt-2 text-xs font-bold text-blue-700">Membaca email {reading.done}/{reading.total}…</p>}
+      <div>
+        <DropZone accept=".msg" multiple onFiles={readFiles} disabled={!!reading}
+          label={reading ? `Membaca email ${reading.done}/${reading.total}...` : 'Pilih email planning (.msg)'}
+          hint="Order Material (blok kontainer HMS) dan Order Clove/Gagang. Boleh banyak sekaligus, atau seret filenya ke sini." />
+        <p className="mt-2 text-note text-mute">Hanya isi email terbaru yang dibaca (riwayat reply diabaikan). Email revisi menggantikan versi sebelumnya untuk kiriman yang sama.</p>
       </div>
 
       {emails.length > 0 && (
-        <details className="rounded-xl border border-gray-200 bg-white p-3" open={emails.some(e => e.error)}>
-          <summary className="cursor-pointer text-sm font-bold text-gray-800">
-            {emails.length} email · {emails.filter(e => e.error).length > 0 && <span className="text-red-600">{emails.filter(e => e.error).length} gagal · </span>}
-            {shipments.length} kiriman
-          </summary>
-          <div className="mt-2 overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead><tr className="text-left text-gray-500"><th className="p-1">File</th><th className="p-1">Format</th><th className="p-1">Dikirim</th><th className="p-1">Kiriman</th><th className="p-1">Status</th></tr></thead>
-              <tbody>
-                {[...emails].sort((a, b) => b.sent.localeCompare(a.sent)).map(e => (
-                  <tr key={e.id} className="border-t border-gray-100">
-                    <td className="p-1 font-semibold">{e.name}</td>
-                    <td className="p-1">{e.source ? SOURCE_LABEL[e.source] : '-'}</td>
-                    <td className="p-1 whitespace-nowrap">{fmtSent(e.sent)}</td>
-                    <td className="p-1">{e.shipments.length}</td>
-                    <td className="p-1">{e.error ? <span className={badge('red')}>{e.error}</span> : <span className={badge('green')}>OK</span>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </details>
-      )}
-
-      {dests.length > 0 && (
-        <div className="rounded-xl border border-gray-200 bg-white p-3">
-          <p className="text-sm font-bold text-gray-800">Mapping gudang tujuan → chamber</p>
-          <p className="mb-2 text-xs text-gray-500">Kode Gd tujuan dari email (mis. KR04) dipetakan ke chamber Loading Dock dan WHID dokumen Inbound. Tersimpan di browser ini.</p>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {dests.map(d => (
-              <div key={d} className="flex items-center gap-2 rounded-lg bg-gray-50 p-2">
-                <span className="w-20 shrink-0 text-xs font-black text-gray-800">{d}</span>
-                <select className={FIELD} value={effMap[d]?.chamber || ''} onChange={e => setDest(d, { chamber: e.target.value, ...(effMap[d]?.wh ? {} : { wh: e.target.value.replace(/^PMID.*/, 'PMID') }) })}>
-                  <option value="">Chamber…</option>
-                  {CHAMBERS.map(c => <option key={c} value={c}>{c}</option>)}
-                </select>
-                <input className={FIELD} placeholder="WHID" value={effMap[d]?.wh || ''} onChange={e => setDest(d, { wh: e.target.value.toUpperCase().replace(/\s+/g, '') })} />
-              </div>
-            ))}
-          </div>
+        <div className="flex flex-wrap items-start gap-x-4 border-t border-line">
+          <details className="min-w-0 flex-1 basis-72" open={emails.some(e => e.error)}>
+            <summary className="min-h-tap cursor-pointer content-center text-note font-bold text-ink">
+              {emails.length} email · {emails.filter(e => e.error).length > 0 && <span className="text-bad-ink">{emails.filter(e => e.error).length} gagal · </span>}
+              {shipments.length} kiriman
+            </summary>
+            <div className={`${TABLE_BOX} max-h-72`}>
+              <table className={TABLE}>
+                <thead className={THEAD}><tr><th>File</th><th>Status</th><th>Format</th><th>Dikirim</th><th>Kiriman</th></tr></thead>
+                <tbody>
+                  {[...emails].sort((a, b) => b.sent.localeCompare(a.sent)).map(e => (
+                    <tr key={e.id} className={ROW}>
+                      <td className="font-semibold">{e.name}</td>
+                      <td>{e.error ? <Flag tone="error">{e.error}</Flag> : <Flag tone="success">Terbaca</Flag>}</td>
+                      <td>{e.source ? SOURCE_LABEL[e.source] : '-'}</td>
+                      <td>{fmtSent(e.sent)}</td>
+                      <td className="tabular-nums">{e.shipments.length}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+          <button type="button" className={LINK_BTN} disabled={!!reading || !!busy}
+            onClick={() => { setEmails([]); setExcluded({}); setInboundPreview(null); }}>Kosongkan</button>
         </div>
       )}
 
+      {dests.length > 0 && (
+        <Section title="Gudang tujuan ke chamber" className="!pb-2" note="Kode tujuan dari email (mis. KR04) ke chamber Loading Dock dan WHID dokumen Inbound. Tersimpan di browser ini.">
+          <div className="grid gap-x-6 gap-y-2 lg:grid-cols-2">
+            {dests.map(d => (
+              <div key={d} className="flex items-center gap-2">
+                <span className="w-16 shrink-0 break-words text-note font-extrabold text-ink sm:w-24">{d}</span>
+                <select aria-label={`Chamber untuk ${d}`} className={`${FIELD} min-w-0 flex-1`} value={effMap[d]?.chamber || ''} onChange={e => setDest(d, { chamber: e.target.value, ...(effMap[d]?.wh ? {} : { wh: e.target.value.replace(/^PMID.*/, 'PMID') }) })}>
+                  <option value="">Chamber…</option>
+                  {CHAMBERS.map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
+                <input aria-label={`WHID untuk ${d}`} className={`${FIELD} !w-24 sm:!w-32`} placeholder="WHID" value={effMap[d]?.wh || ''} onChange={e => setDest(d, { wh: e.target.value.toUpperCase().replace(/\s+/g, '') })} />
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+
       {shipments.length > 0 && (
-        <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-gray-200 bg-white/95 p-3 backdrop-blur">
-          <span className="text-sm font-bold text-gray-800">{selected.length} kiriman dipilih · {nf(totalCase)} case</span>
-          <label className="flex items-center gap-1 text-xs font-semibold text-gray-600">
-            <input type="checkbox" checked={hidePast} onChange={e => setHidePast(e.target.checked)} /> Sembunyikan plan yang sudah lewat
-          </label>
-          <div className="ml-auto flex flex-wrap gap-2">
-            <button type="button" className={BTN_PRIMARY} disabled={!!busy || selected.length === 0} onClick={saveDock}>
-              {busy === 'dock' ? 'Menyimpan…' : '🚛 Simpan ke Plan Dock'}
+        <div className="z-20 border-t-[3px] border-b border-t-ink border-b-line bg-page py-3 lg:sticky lg:top-[var(--app-header-h)]">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <p className="text-lead font-extrabold text-ink">{selected.length} kiriman dipilih · {nf(totalCase)} case</p>
+            <CheckLabel checked={hidePast} onChange={setHidePast}>Sembunyikan plan yang sudah lewat</CheckLabel>
+          </div>
+          <div className="mt-1 flex flex-wrap gap-2">
+            <button type="button" className={`${BTN_PRIMARY} max-sm:w-full`} disabled={!!busy || selected.length === 0} onClick={saveDock}>
+              {busy === 'dock' ? 'Menyimpan...' : 'Simpan ke Plan Dock'}
             </button>
-            <button type="button" className={BTN_PRIMARY} disabled={!!busy || selected.length === 0} onClick={checkInbound}>
-              {busy === 'inbound' ? 'Memeriksa…' : '📥 Simpan ke Inbound'}
+            <button type="button" className={`${BTN_SECONDARY} max-sm:w-full`} disabled={!!busy || selected.length === 0} onClick={checkInbound}>
+              {busy === 'inbound' ? 'Memeriksa...' : 'Simpan ke Inbound'}
             </button>
-            <button type="button" className={BTN_SECONDARY} disabled={selected.length === 0} onClick={() => download('dock')}>⬇️ Excel Plan Dock</button>
-            <button type="button" className={BTN_SECONDARY} disabled={selected.length === 0} onClick={() => download('inbound')}>⬇️ Excel Inbound</button>
-            <button type="button" className={BTN_SECONDARY} disabled={selected.length === 0} onClick={() => download('recap')}>⬇️ Rekap</button>
+            <span className="flex flex-wrap gap-2 lg:ml-auto">
+              <button type="button" className={BTN_SECONDARY} disabled={selected.length === 0} onClick={() => download('dock')}><Download size={16} aria-hidden /> Excel Plan Dock</button>
+              <button type="button" className={BTN_SECONDARY} disabled={selected.length === 0} onClick={() => download('inbound')}><Download size={16} aria-hidden /> Excel Inbound</button>
+              <button type="button" className={BTN_SECONDARY} disabled={selected.length === 0} onClick={() => download('recap')}><Download size={16} aria-hidden /> Rekap</button>
+            </span>
           </div>
         </div>
       )}
 
       {shipments.length > 0 && visible.length === 0 && (
-        <p className="rounded-xl bg-gray-50 p-4 text-center text-sm text-gray-500">Semua plan sudah lewat. Hilangkan centang &quot;Sembunyikan plan yang sudah lewat&quot; untuk melihat.</p>
+        <p className="py-4 text-center text-note text-mute">Semua plan sudah lewat. Hilangkan centang &quot;Sembunyikan plan yang sudah lewat&quot; untuk melihat.</p>
       )}
 
       {byDate.map(([date, list]) => {
         const allOn = list.every(s => !excluded[s.key]);
         return (
-          <div key={date} className="overflow-hidden rounded-xl border border-gray-200 bg-white">
-            <div className="flex flex-wrap items-center gap-2 border-b border-gray-200 bg-gray-50 px-3 py-2">
-              <input type="checkbox" checked={allOn} onChange={e => toggleDate(list, e.target.checked)} />
-              <span className="text-sm font-black text-gray-900">Plan tiba {dayLabel(date)}</span>
-              {date === today && <span className={badge('blue')}>HARI INI</span>}
-              <span className="text-xs text-gray-500">{list.length} kiriman · {nf(list.reduce((t, s) => t + shipmentTotal(s), 0))} case</span>
+          <section key={date}>
+            <div className="flex flex-wrap items-center gap-x-4">
+              <CheckLabel checked={allOn} onChange={on => toggleDate(list, on)}>
+                <span className="text-lead font-extrabold text-ink">Tiba {dayLabel(date)}{date === today && ' (hari ini)'}</span>
+              </CheckLabel>
+              <span className="text-note text-mute">{list.length} kiriman · {nf(list.reduce((t, s) => t + shipmentTotal(s), 0))} case</span>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="text-left text-gray-500">
-                    <th className="p-2" /><th className="p-2">Sumber</th><th className="p-2">#</th><th className="p-2">Kontainer / Nopol</th><th className="p-2">DN</th>
-                    <th className="p-2">Tujuan</th><th className="p-2 text-right">LOT</th><th className="p-2 text-right">Case</th><th className="p-2">Muat</th><th className="p-2">Catatan</th>
+            <div className={TABLE_BOX}>
+              <table className={TABLE}>
+                <thead className={THEAD}>
+                  <tr>
+                    <th className="w-11"><span className="sr-only">Pilih</span></th><th>Kontainer / Nopol</th><th>Sumber</th><th>DN</th><th className="!text-right">Case</th>
+                    <th>LOT</th><th>Tujuan</th><th>Muat</th><th>Catatan</th>
                   </tr>
                 </thead>
                 <tbody>
                   {list.map(s => (
                     <Fragment key={s.key}>
-                      <tr className={`border-t border-gray-100 ${excluded[s.key] ? 'opacity-40' : ''}`}>
-                        <td className="p-2"><input type="checkbox" checked={!excluded[s.key]} onChange={e => setExcluded(p => ({ ...p, [s.key]: !e.target.checked }))} /></td>
-                        <td className="p-2 whitespace-nowrap">
-                          <span className="font-bold">{s.source === 'CLOVE' ? s.grade : s.grade || 'HMS'}</span>
-                          {s.versions > 1 && <span className={`${badge('gray')} ml-1`} title={`Terakhir dari ${s.emailName}`}>{s.versions} versi</span>}
+                      <tr className={`${ROW} ${excluded[s.key] ? '[&>td:not(:first-child)]:line-through' : ''}`}>
+                        <td className="!p-0"><CheckCell label={`Pilih ${s.container || s.nopol || s.dn || s.key}`} checked={!excluded[s.key]} onChange={on => setExcluded(p => ({ ...p, [s.key]: !on }))} /></td>
+                        <td className="font-mono font-bold text-ink">{s.container || s.nopol || '-'}</td>
+                        <td>
+                          <span className="font-bold">{s.source === 'CLOVE' ? s.grade : s.grade || 'HMS'}</span> #{s.seq ?? '-'}
+                          {s.versions > 1 && <span className="text-mute" title={`Terakhir dari ${s.emailName}`}> · {s.versions} versi</span>}
                         </td>
-                        <td className="p-2 font-bold">{s.seq ?? '-'}</td>
-                        <td className="p-2 font-mono font-bold">{s.container || s.nopol || '-'}</td>
-                        <td className="p-2 font-mono">{s.dn || <span className={badge('amber')}>belum ada</span>}</td>
-                        <td className="p-2 whitespace-nowrap">{s.dest}{effMap[s.dest]?.chamber ? ` → ${effMap[s.dest].chamber}` : ''}</td>
-                        <td className="p-2 text-right">
-                          <button type="button" className="font-bold text-blue-700 underline" onClick={() => setOpen(o => ({ ...o, [s.key]: !o[s.key] }))}>{s.lots.length}</button>
+                        <td className="font-mono">{s.dn || <span className="font-sans"><Flag tone="warning">belum ada</Flag></span>}</td>
+                        <td className="text-right font-bold tabular-nums">{nf(shipmentTotal(s))}</td>
+                        <td className="!py-0">
+                          <button type="button" aria-expanded={!!open[s.key]} className={`${LINK_BTN} lg:min-h-9`} onClick={() => setOpen(o => ({ ...o, [s.key]: !o[s.key] }))}>{s.lots.length} LOT</button>
                         </td>
-                        <td className="p-2 text-right font-bold">{nf(shipmentTotal(s))}</td>
-                        <td className="p-2 whitespace-nowrap">{s.loadDate ? s.loadDate.slice(5).split('-').reverse().join('/') : '-'}{s.jamMuat ? ` ${s.jamMuat}` : ''}{s.shift ? ` · ${s.shift}` : ''}</td>
-                        <td className="p-2">
-                          <div className="flex flex-wrap gap-1">
-                            {s.warnings.filter(w => w !== 'DN belum ada').map(w => <span key={w} className={badge('amber')}>{w}</span>)}
-                            {s.vendor && <span className={badge('gray')}>{s.vendor}</span>}
-                            {s.notes && <span className="text-gray-500">{s.notes}</span>}
+                        <td>{s.dest}{effMap[s.dest]?.chamber ? ` → ${effMap[s.dest].chamber}` : ''}</td>
+                        <td>{s.loadDate ? s.loadDate.slice(5).split('-').reverse().join('/') : '-'}{s.jamMuat ? ` ${s.jamMuat}` : ''}{s.shift ? ` · ${s.shift}` : ''}</td>
+                        <td>
+                          <div className="flex flex-wrap gap-x-3 text-mute">
+                            {s.warnings.filter(w => w !== 'DN belum ada').map(w => <Flag key={w} tone="warning">{w}</Flag>)}
+                            {s.vendor && <span>{s.vendor}</span>}
+                            {s.notes && <span>{s.notes}</span>}
                           </div>
                         </td>
                       </tr>
                       {open[s.key] && (
-                        <tr className="bg-gray-50">
-                          <td />
-                          <td colSpan={9} className="p-2">
-                            <table className="text-xs">
-                              <thead><tr className="text-left text-gray-500"><th className="pr-4">LOT</th><th className="pr-4 text-right">Qty</th><th className="pr-4">Gd asal</th><th className="pr-4">Tuj</th><th className="pr-4">Batch</th><th>Fumigasi</th></tr></thead>
+                        <tr className="bg-soft">
+                          <td colSpan={9} className="!p-0">
+                            <table className="sticky left-0 w-auto sm:ml-11">
+                              <thead><tr className="text-mute"><th className="!py-1">LOT</th><th className="!py-1 !text-right">Qty</th><th className="!py-1">Gd asal</th><th className="!py-1">Tuj</th><th className="!py-1">Batch</th><th className="!py-1">Fumigasi</th></tr></thead>
                               <tbody>
                                 {s.lots.map((l, i) => (
-                                  <tr key={i}><td className="pr-4 font-mono font-bold">{l.lot}</td><td className="pr-4 text-right">{nf(l.qty)}</td><td className="pr-4">{l.gd}</td><td className="pr-4">{l.tuj}</td><td className="pr-4">{l.batch}</td><td>{l.fumigasi}</td></tr>
+                                  <tr key={i}><td className="!py-1 font-mono font-bold">{l.lot}</td><td className="!py-1 text-right tabular-nums">{nf(l.qty)}</td><td className="!py-1">{l.gd}</td><td className="!py-1">{l.tuj}</td><td className="!py-1">{l.batch}</td><td className="!py-1">{l.fumigasi}</td></tr>
                                 ))}
                               </tbody>
                             </table>
@@ -369,40 +350,39 @@ export default function InboundPlanTool() {
                 </tbody>
               </table>
             </div>
-          </div>
+          </section>
         );
       })}
 
       {inboundPreview && (
-        <div className="fixed inset-0 z-[800] flex items-center justify-center bg-black/40 p-3" onClick={() => !busy && setInboundPreview(null)}>
-          <div className="max-h-[85vh] w-full max-w-3xl overflow-auto rounded-xl bg-white p-4 shadow-2xl" onClick={e => e.stopPropagation()}>
-            <p className="text-base font-black text-gray-900">Simpan {inboundPreview.rows.length} dokumen Inbound?</p>
-            <p className="mb-3 text-xs text-gray-500">
-              {inboundPreview.rows.filter(r => r.status === 'BARU').length} baru, {inboundPreview.rows.filter(r => r.status === 'REVISI').length} revisi
-              (dokumen yang sudah ada diperbarui daftar SKU-nya; hasil scan tetap).
-            </p>
-            <table className="w-full text-xs">
-              <thead><tr className="text-left text-gray-500"><th className="p-1">Tanggal</th><th className="p-1">WH</th><th className="p-1">Container</th><th className="p-1">DN</th><th className="p-1">Rit</th><th className="p-1 text-right">SKU</th><th className="p-1 text-right">Box</th><th className="p-1">Status</th></tr></thead>
+        <Modal wide title={`Simpan ${inboundPreview.rows.length} dokumen Inbound?`} onClose={busy ? undefined : () => setInboundPreview(null)}>
+          <p className="mb-3 text-note text-ink">
+            <strong>{inboundPreview.rows.filter(r => r.status === 'BARU').length} baru, {inboundPreview.rows.filter(r => r.status === 'REVISI').length} revisi.</strong>{' '}
+            <span className="text-mute">Dokumen yang sudah ada diperbarui daftar SKU-nya; hasil scan tetap.</span>
+          </p>
+          <div className={`${TABLE_BOX} max-h-[50vh]`}>
+            <table className={TABLE}>
+              <thead className={THEAD}><tr><th>Status</th><th>Container</th><th>DN</th><th>Rit</th><th>WH</th><th>Tanggal</th><th className="!text-right">SKU</th><th className="!text-right">Box</th></tr></thead>
               <tbody>
                 {inboundPreview.rows.map((r, i) => (
-                  <tr key={i} className="border-t border-gray-100">
-                    <td className="p-1">{r.doc_date}</td><td className="p-1">{r.wh_id}</td><td className="p-1 font-mono">{r.container_no}</td><td className="p-1 font-mono">{r.dn_no}</td>
-                    <td className="p-1">{r.trip_no}</td><td className="p-1 text-right">{r.skus}</td><td className="p-1 text-right">{nf(r.boxes)}</td>
-                    <td className="p-1">
-                      <span className={badge(r.status === 'BARU' ? 'green' : 'blue')}>{r.status}</span>
-                      {r.closed && <span className={`${badge('red')} ml-1`}>CLOSED</span>}
-                      {r.scanned_boxes > 0 && <span className="ml-1 text-gray-500">{nf(r.scanned_boxes)} sudah discan</span>}
+                  <tr key={i} className={`${ROW} align-top`}>
+                    <td>
+                      <span className="font-bold">{r.status === 'BARU' ? 'Baru' : 'Revisi'}</span>
+                      {r.closed && <span className="block"><Flag tone="error">CLOSED</Flag></span>}
+                      {r.scanned_boxes > 0 && <span className="block text-mute">{nf(r.scanned_boxes)} sudah discan</span>}
                     </td>
+                    <td className="font-mono">{r.container_no}</td><td className="font-mono">{r.dn_no}</td>
+                    <td>{r.trip_no}</td><td>{r.wh_id}</td><td>{r.doc_date}</td><td className="text-right tabular-nums">{r.skus}</td><td className="text-right tabular-nums">{nf(r.boxes)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <div className="mt-4 flex justify-end gap-2">
-              <button type="button" className={BTN_SECONDARY} disabled={!!busy} onClick={() => setInboundPreview(null)}>Batal</button>
-              <button type="button" className={BTN_PRIMARY} disabled={!!busy} onClick={saveInbound}>{busy ? 'Menyimpan…' : 'Simpan'}</button>
-            </div>
           </div>
-        </div>
+          <div className="mt-4 grid grid-cols-[1fr_2fr] gap-2.5">
+            <button type="button" className={ACT_SECONDARY} disabled={!!busy} onClick={() => setInboundPreview(null)}>Batal</button>
+            <button type="button" className={ACT_PRIMARY} disabled={!!busy} onClick={saveInbound}>{busy ? 'Menyimpan...' : 'Simpan'}</button>
+          </div>
+        </Modal>
       )}
     </div>
   );

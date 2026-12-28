@@ -3,7 +3,12 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronRight, Download, FolderOpen, Plus, Trash2 } from 'lucide-react';
+import {
+  Bar, CheckLabel, Figures, Flag, LINK_BTN, Notice, ROW, ROW_BTN, Section, TABLE, TABLE_BOX, THEAD, type Tone,
+} from '@/components/admin/ui';
 import { BTN_PRIMARY, BTN_SECONDARY, FIELD, FIELD_LABEL } from '@/components/ui/styles';
+import { SegmentedTabs } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/Toast';
 import { writeWorkbook } from '@/lib/excel';
 import {
@@ -31,11 +36,6 @@ function fmtSent(iso: string) {
   const d = new Date(iso);
   return `${d.getDate()} ${MON[d.getMonth()]} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
 }
-
-const badge = (tone: 'amber' | 'green' | 'blue' | 'red' | 'gray') => ({
-  amber: 'bg-amber-100 text-amber-800', green: 'bg-green-100 text-green-800', blue: 'bg-blue-100 text-blue-800',
-  red: 'bg-red-100 text-red-800', gray: 'bg-gray-100 text-gray-600',
-}[tone]) + ' inline-block rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap';
 
 /** Progress scan email + upload PDF DN + sinkron DN (ditampilkan di panel progress) */
 interface IngestProgress {
@@ -234,74 +234,68 @@ export default function OrderEmailTool() {
       {toast}
 
       {/* ---- bar aksi ---- */}
-      <section className={`bg-white rounded-lg shadow-sm border p-4 mb-4 ${dragging ? 'border-blue-500 ring-2 ring-blue-300' : 'border-gray-200'}`}>
+      <section className={`mb-5 ${dragging ? 'outline-3 outline-offset-4 outline-focus' : ''}`}>
         <div className="flex flex-wrap items-end gap-2">
-          <button onClick={scanFolder} disabled={!!busy} className={BTN_PRIMARY}>📂 Scan folder inbox</button>
-          <button onClick={() => fileRef.current?.click()} disabled={!!busy} className={BTN_SECONDARY}>+ Pilih file .msg</button>
+          <button type="button" onClick={scanFolder} disabled={!!busy} className={`${emailCount ? BTN_SECONDARY : BTN_PRIMARY} max-sm:w-full`}><FolderOpen size={16} aria-hidden /> Scan folder inbox</button>
+          <button type="button" onClick={() => fileRef.current?.click()} disabled={!!busy} className={`${BTN_SECONDARY} max-sm:w-full`}><Plus size={16} aria-hidden /> Pilih file .msg</button>
           <input ref={fileRef} type="file" accept=".msg" multiple className="hidden"
             onChange={e => { ingest(Array.from(e.target.files || [])); e.target.value = ''; }} />
-          <div className="ml-auto flex flex-wrap items-end gap-2">
-            <div>
-              <label className={FIELD_LABEL} htmlFor="oe-wh">WH ID untuk Import</label>
-              <input id="oe-wh" value={whId} className={`${FIELD} w-28 uppercase`}
+          <div className="flex w-full items-end gap-2 sm:ml-auto sm:w-auto">
+            <div className="shrink-0">
+              <label className={FIELD_LABEL} htmlFor="oe-wh">WH ID</label>
+              <input id="oe-wh" value={whId} title="WH ID yang ditulis di Excel Import Order" className={`${FIELD} !w-24 uppercase`}
                 onChange={e => { setWhId(e.target.value); try { localStorage.setItem(WH_KEY, e.target.value); } catch { /* abaikan */ } }} />
             </div>
-            <button disabled={!groups.length} onClick={() => download(groups, dlName(groups))} className={BTN_PRIMARY} style={{ background: '#15803d' }}>
-              ⬇ Download Excel ({groups.length} order)
+            <button type="button" disabled={!groups.length} onClick={() => download(groups, dlName(groups))} className={`${BTN_PRIMARY} max-sm:flex-1`}>
+              <Download size={16} aria-hidden /> Unduh Excel ({groups.length} order)
             </button>
           </div>
         </div>
-        <p className="mt-2 text-xs text-gray-500">
+        <p className="mt-2 text-note text-ink" role="status">
           {busy || (emailCount
             ? `${emailCount} email dimuat · email terakhir ${lastSent ? fmtSent(lastSent) : '-'}`
-            : 'Simpan email order (.msg) ke satu folder lalu klik Scan folder inbox, atau drag & drop file .msg ke halaman ini.')}
-          {' '}Rekap order disimpan di browser ini. PDF DN dan nomor DN per PO + ETA dikirim ke server supaya bisa dicetak bareng Surat Jalan.
+            : 'Simpan email order (.msg) ke satu folder lalu klik Scan folder inbox, atau seret file .msg ke halaman ini.')}
         </p>
-        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-          <label className="flex items-center gap-1.5 font-semibold text-gray-700">
-            <input type="checkbox" checked={hidePast} onChange={e => setHidePast(e.target.checked)} /> Sembunyikan tanggal kirim yang sudah lewat
-          </label>
-          <button onClick={syncAllDn} disabled={!emailCount || !!busy} className="font-bold text-blue-700 underline disabled:opacity-40">☁ Sinkron ulang DN ke server</button>
-          <button onClick={ackAll} disabled={!emailCount} className="font-bold text-blue-700 underline disabled:opacity-40">Tandai semua sudah dicek</button>
-          <button onClick={clearAll} disabled={!emailCount} className="font-bold text-red-700 underline disabled:opacity-40">Hapus data</button>
+        <p className="text-note text-mute">Rekap order disimpan di browser ini. PDF DN dan nomor DN per PO + ETA dikirim ke server supaya bisa dicetak bareng Surat Jalan.</p>
+        <div className="mt-1 flex flex-wrap items-center gap-x-5">
+          <CheckLabel checked={hidePast} onChange={setHidePast}>Sembunyikan tanggal kirim yang sudah lewat</CheckLabel>
+          <button type="button" onClick={syncAllDn} disabled={!emailCount || !!busy} className={LINK_BTN}>Sinkron ulang DN ke server</button>
+          <button type="button" onClick={ackAll} disabled={!emailCount} className={LINK_BTN}>Tandai semua sudah dicek</button>
+          <button type="button" onClick={clearAll} disabled={!emailCount} className={`${LINK_BTN} !text-bad-ink`}><Trash2 size={16} aria-hidden /> Hapus data</button>
         </div>
       </section>
 
       {prog && <IngestPanel p={prog} onClose={() => setProg(null)} />}
 
       {/* ---- perlu dicek ---- */}
-      {emailCount > 0 && (
-        <section className={`bg-white rounded-lg shadow-sm border border-gray-200 border-l-4 p-4 mb-4 ${pending.length ? 'border-l-amber-500' : 'border-l-green-600'}`}>
-          <h2 className="font-bold text-sm text-gray-900 mb-2">{pending.length ? `Perlu dicek (${pending.length})` : '✓ Semua versi sudah dicek'}</h2>
-          <ul className="space-y-1.5">
+      {emailCount > 0 && (pending.length === 0 ? <p className="mb-5 text-note"><Flag tone="success">Semua versi sudah dicek</Flag></p> : (
+        <Section title={`Perlu dicek (${pending.length})`} className="!pb-5">
+          <ul className="border-b border-line">
             {pending.map(g => {
               const v = g.pending[g.pending.length - 1];
               return (
                 <li key={g.key}>
-                  <a href={`#oe-${g.key.replace(/\W/g, '_')}`} className="flex flex-wrap items-center gap-2 rounded px-1.5 py-1 hover:bg-gray-50">
-                    <b>{dayLabel(g.sendDate)}</b> · {g.category}
-                    <span className={badge(g.pendingRevision ? 'amber' : 'blue')}>{describeDiff(v.diff).join(' · ')}</span>
-                    <span className="text-xs text-gray-500">email {fmtSent(v.sent)}</span>
+                  <a href={`#oe-${g.key.replace(/\W/g, '_')}`} className="flex min-h-tap flex-wrap items-center gap-x-3 border-t border-line py-1.5 text-note text-ink hover:bg-soft">
+                    <b className="underline underline-offset-4">{dayLabel(g.sendDate)} · {g.category}</b>
+                    {g.pendingRevision ? <Flag tone="warning">{describeDiff(v.diff).join(' · ')}</Flag> : <span>{describeDiff(v.diff).join(' · ')}</span>}
+                    <span className="text-mute">email {fmtSent(v.sent)}</span>
                   </a>
                 </li>
               );
             })}
           </ul>
-        </section>
-      )}
+        </Section>
+      ))}
 
       {/* ---- per tanggal kirim ---- */}
-      {!ready && <div className="p-6 text-center text-gray-400">Memuat...</div>}
+      {!ready && <p className="py-6 text-center text-note text-mute">Memuat...</p>}
       {ready && emailCount > 0 && byDate.length === 0 && (
-        <div className="p-6 text-center text-gray-500">Tidak ada order untuk tanggal kirim ke depan. Matikan &quot;Sembunyikan tanggal kirim yang sudah lewat&quot; untuk melihat semua.</div>
+        <p className="py-6 text-center text-note text-mute">Tidak ada order untuk tanggal kirim ke depan. Matikan &quot;Sembunyikan tanggal kirim yang sudah lewat&quot; untuk melihat semua.</p>
       )}
       {byDate.map(([date, gs]) => (
-        <section key={date} className="bg-white rounded-lg shadow-sm border border-gray-200 mb-4 overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 px-4 py-2.5">
-            <h3 className="font-bold text-gray-900">{dayLabel(date)}{date === today && <span className="ml-2 text-xs font-normal text-gray-500">hari ini</span>}</h3>
-            {gs.length > 1 && <button onClick={() => download(gs, dlName(gs))} className={`${BTN_SECONDARY} min-h-8`}>⬇ Excel tanggal ini</button>}
-          </div>
-          <div className="grid md:grid-cols-2 md:divide-x md:divide-gray-200">
+        <Section key={date} title={<>Kirim {dayLabel(date)}{date === today && <span className="font-semibold text-mute"> (hari ini)</span>}</>}
+          actions={gs.length > 1 && <button type="button" onClick={() => download(gs, dlName(gs))} className={BTN_SECONDARY}><Download size={16} aria-hidden /> Excel tanggal ini</button>}>
+          <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2">
             {gs.map(g => (
               <CategoryCard key={g.key} g={g}
                 tab={tab[g.key] || 'isi'} onTab={t => setTab(s => ({ ...s, [g.key]: t }))}
@@ -310,7 +304,7 @@ export default function OrderEmailTool() {
                 onDownload={() => download([g], dlName([g]))} />
             ))}
           </div>
-        </section>
+        </Section>
       ))}
     </div>
   );
@@ -319,7 +313,7 @@ export default function OrderEmailTool() {
 // ---------------------------------------------------------------------------------------------
 
 const DN_STATE_LABEL: Record<DnUploadState, string> = {
-  uploading: '⏫ mengupload', uploaded: '✓ terupload', skipped: '↷ sudah ada di server', failed: '✗ gagal',
+  uploading: 'mengupload', uploaded: 'terupload', skipped: 'sudah ada di server', failed: 'gagal',
 };
 
 function IngestPanel({ p, onClose }: { p: IngestProgress; onClose: () => void }) {
@@ -331,65 +325,44 @@ function IngestPanel({ p, onClose }: { p: IngestProgress; onClose: () => void })
   const pct = p.fileTotal ? Math.round((100 * (p.running ? Math.max(p.fileIdx - 1, 0) : p.fileIdx)) / p.fileTotal) : 0;
   const dnPct = p.dnTotal ? Math.round((100 * p.dnIdx) / p.dnTotal) : 0;
   const bad = p.failed > 0 || p.readFail > 0 || !!p.linkErr;
-  const tone = p.running ? 'border-l-blue-500' : bad ? 'border-l-amber-500' : 'border-l-green-600';
+  const counts: { label: string; value: number; tone?: Tone }[] = [
+    { label: 'Email baru', value: p.emailsNew }, { label: 'Email sudah ada', value: p.emailsDup },
+    { label: 'PDF DN terupload', value: p.uploaded }, { label: 'PDF sudah ada', value: p.skipped },
+    ...(p.failed > 0 ? [{ label: 'PDF gagal', value: p.failed, tone: 'error' as const }] : []),
+    ...(p.readFail > 0 ? [{ label: 'Email gagal dibaca', value: p.readFail, tone: 'error' as const }] : []),
+    ...(p.links !== null ? [{ label: 'DN order tersinkron', value: p.links }] : []),
+  ];
 
   return (
-    <section className={`bg-white rounded-lg shadow-sm border border-gray-200 border-l-4 ${tone} p-4 mb-4`} aria-live="polite">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <h2 className="font-bold text-sm text-gray-900 flex items-center gap-2">
-          {p.running && <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />}
-          {p.running ? 'Memproses email order...' : bad ? '⚠ Selesai dengan catatan' : '✓ Selesai'}
-        </h2>
-        {!p.running && <button onClick={onClose} className="text-xs font-bold text-gray-500 underline">Tutup</button>}
-      </div>
+    <div aria-live="polite">
+      <Section title={p.running ? 'Memproses email order...' : <Flag tone={bad ? 'warning' : 'success'}>{bad ? 'Selesai dengan catatan' : 'Selesai'}</Flag>} className="!pb-6"
+        actions={!p.running && <button type="button" onClick={onClose} className={LINK_BTN}>Tutup</button>}>
+        <ol className="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-note">
+          {steps.map((st, i) => {
+            const now = p.running && at === i;
+            return (
+              <li key={st.key} aria-current={now ? 'step' : undefined} className={now ? 'font-extrabold text-ink' : 'text-mute'}>
+                {(at > i || !p.running) && !now ? <Flag tone="success">{st.label}</Flag> : `${i + 1}. ${st.label}`}
+              </li>
+            );
+          })}
+        </ol>
 
-      <ol className="mb-3 flex flex-wrap gap-1.5 text-[11px] font-bold">
-        {steps.map((st, i) => {
-          const done = at > i || (!p.running);
-          const now = p.running && at === i;
-          return (
-            <li key={st.key} className={`rounded-full px-2 py-0.5 ${now ? 'bg-blue-600 text-white' : done ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-500'}`}>
-              {done && !now ? '✓ ' : `${i + 1}. `}{st.label}
-            </li>
-          );
-        })}
-      </ol>
+        <Progress label={p.running && p.fileName ? `Email ${p.fileIdx}/${p.fileTotal}: ${p.fileName}` : `Email ${p.fileIdx}/${p.fileTotal}`} right={`${pct}%`} pct={pct} />
+        {p.running && p.phase === 'upload' && p.dnTotal > 0 && (
+          <Progress label={`PDF DN ${p.dnIdx}/${p.dnTotal}${p.dn ? `: ${p.dn}` : ''}${p.dnState ? ` · ${DN_STATE_LABEL[p.dnState]}` : ''}`} right={`${dnPct}%`} pct={dnPct} />
+        )}
+        {p.running && p.phase === 'sync' && <p className="mb-2 text-note text-mute">Menyimpan nomor DN per PO + ETA ke server...</p>}
 
-      <div className="mb-2">
-        <div className="flex justify-between gap-2 text-xs text-gray-500">
-          <span className="truncate">{p.running && p.fileName ? `Email ${p.fileIdx}/${p.fileTotal}: ${p.fileName}` : `Email ${p.fileIdx}/${p.fileTotal}`}</span>
-          <span>{pct}%</span>
-        </div>
-        <div className="mt-0.5 h-2 overflow-hidden rounded bg-gray-200"><i className="block h-full bg-blue-600 transition-all" style={{ width: `${pct}%` }} /></div>
-      </div>
+        <Figures className="mt-3" items={counts} />
 
-      {p.running && p.phase === 'upload' && p.dnTotal > 0 && (
-        <div className="mb-2">
-          <div className="flex justify-between gap-2 text-xs text-gray-500">
-            <span className="truncate">PDF DN {p.dnIdx}/{p.dnTotal}{p.dn ? `: ${p.dn}` : ''}{p.dnState ? ` · ${DN_STATE_LABEL[p.dnState]}` : ''}</span>
-            <span>{dnPct}%</span>
-          </div>
-          <div className="mt-0.5 h-1.5 overflow-hidden rounded bg-gray-200"><i className="block h-full bg-green-600 transition-all" style={{ width: `${dnPct}%` }} /></div>
-        </div>
-      )}
-      {p.running && p.phase === 'sync' && <p className="mb-2 text-xs text-gray-500">Menyimpan nomor DN per PO + ETA ke server...</p>}
-
-      <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
-        <span className="rounded-full bg-gray-100 px-2 py-0.5 text-gray-700">Email baru {p.emailsNew}</span>
-        <span className="rounded-full bg-gray-100 px-2 py-0.5 text-gray-700">Email sudah ada {p.emailsDup}</span>
-        <span className="rounded-full bg-green-100 px-2 py-0.5 text-green-800">PDF DN terupload {p.uploaded}</span>
-        <span className="rounded-full bg-gray-100 px-2 py-0.5 text-gray-700">PDF sudah ada {p.skipped}</span>
-        {p.failed > 0 && <span className="rounded-full bg-red-100 px-2 py-0.5 text-red-800">PDF gagal {p.failed}</span>}
-        {p.readFail > 0 && <span className="rounded-full bg-red-100 px-2 py-0.5 text-red-800">Email gagal dibaca {p.readFail}</span>}
-        {p.links !== null && <span className="rounded-full bg-blue-100 px-2 py-0.5 text-blue-800">DN order tersinkron {p.links}</span>}
-      </div>
-
-      {!p.running && p.failedDns.length > 0 && (
-        <p className="mt-2 text-xs text-red-700">Gagal upload: {p.failedDns.slice(0, 20).join(', ')}{p.failedDns.length > 20 ? ` (+${p.failedDns.length - 20})` : ''}. Scan ulang untuk mencoba lagi; yang sudah berhasil tidak diupload ulang.</p>
-      )}
-      {!p.running && p.linkErr && <p className="mt-2 text-xs text-red-700">Sinkron DN gagal: {p.linkErr}. Klik &quot;☁ Sinkron ulang DN ke server&quot;.</p>}
-      {p.running && <p className="mt-2 text-[11px] text-gray-500">Jangan tutup tab ini sampai selesai.</p>}
-    </section>
+        {!p.running && p.failedDns.length > 0 && (
+          <Notice tone="error" className="mt-3"><strong>Gagal upload:</strong> {p.failedDns.slice(0, 20).join(', ')}{p.failedDns.length > 20 ? ` (+${p.failedDns.length - 20})` : ''}. Scan ulang untuk mencoba lagi; yang sudah berhasil tidak diupload ulang.</Notice>
+        )}
+        {!p.running && p.linkErr && <Notice tone="error" className="mt-3"><strong>Sinkron DN gagal:</strong> {p.linkErr}. Klik &quot;Sinkron ulang DN ke server&quot;.</Notice>}
+        {p.running && <p className="mt-2 text-note font-bold text-ink">Jangan tutup tab ini sampai selesai.</p>}
+      </Section>
+    </div>
   );
 }
 
@@ -404,37 +377,33 @@ function CategoryCard({ g, tab, onTab, open, onToggle, onAck, onAckGroup, onDown
   const allOk = !g.pending.length && s.dnFilled === s.lots && !s.pdfMissing.length;
 
   return (
-    <div id={`oe-${g.key.replace(/\W/g, '_')}`} className="p-4 scroll-mt-24 min-w-0">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <b className="text-base text-gray-900">{g.category}</b>
-        <div className="flex flex-wrap gap-1.5">
-          {g.pendingRevision ? <span className={badge('amber')}>⚠ Ada revisi belum dicek</span>
-            : g.pendingNew ? <span className={badge('blue')}>Order baru belum dicek</span>
-              : g.pending.length ? <span className={badge('blue')}>Update DN/netto belum dicek</span> : null}
-          {!s.dnFilled ? <span className={badge('gray')}>DN belum dikirim</span>
-            : s.dnFilled < s.lots ? <span className={badge('amber')}>DN belum lengkap</span> : null}
-          {s.dnDistinct > 0 && s.pdfMissing.length > 0 && <span className={badge('red')}>PDF kurang {s.pdfMissing.length}</span>}
-          {allOk && <span className={badge('green')}>✓ Beres</span>}
+    <div id={`oe-${g.key.replace(/\W/g, '_')}`} className="min-w-0 scroll-mt-[calc(var(--app-header-h)_+_1rem)]">
+      <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h3 className="text-title font-extrabold text-ink">{g.category}</h3>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-note">
+          {g.pendingRevision ? <Flag tone="warning">Ada revisi belum dicek</Flag>
+            : g.pendingNew ? <Flag tone="warning">Order baru belum dicek</Flag>
+              : g.pending.length ? <Flag tone="warning">Update DN/netto belum dicek</Flag> : null}
+          {!s.dnFilled ? <Flag tone="neutral">DN belum dikirim</Flag>
+            : s.dnFilled < s.lots ? <Flag tone="warning">DN belum lengkap</Flag> : null}
+          {s.dnDistinct > 0 && s.pdfMissing.length > 0 && <Flag tone="error">PDF kurang {s.pdfMissing.length}</Flag>}
+          {allOk && <Flag tone="success">Beres</Flag>}
         </div>
       </div>
 
-      <div className="grid grid-cols-4 gap-1.5 my-2">
-        {([['PO', s.po], ['Baris lot', s.lots], ['Qty (CT)', nf(s.qty)], ['Netto (kg)', s.netto ? nf(s.netto) : '–']] as const).map(([l, v]) => (
-          <div key={l} className="rounded-lg bg-gray-100 px-2 py-1.5"><div className="text-[11px] text-gray-500">{l}</div><div className="font-bold">{v}</div></div>
-        ))}
-      </div>
+      <Figures className="my-2" items={[
+        { label: 'PO', value: s.po }, { label: 'Baris lot', value: s.lots }, { label: 'Qty (CT)', value: nf(s.qty) }, { label: 'Netto (kg)', value: s.netto ? nf(s.netto) : '–' },
+      ]} />
       <Progress label="NO DN terisi" right={`${s.dnFilled}/${s.lots} baris · ${s.dnDistinct} DN`} pct={dnPct} />
       <Progress label="PDF DN diterima" right={`${s.pdfHave}/${s.dnDistinct}`} pct={pdfPct} />
-      <div className="my-2 text-xs text-gray-500">Versi terakhir: {fmtSent(g.latest.sent)} · {g.versions.length} email</div>
+      <p className="my-2 text-note text-mute">Versi terakhir: {fmtSent(g.latest.sent)} · {g.versions.length} email</p>
 
-      <div className="mb-2 flex flex-wrap items-center gap-1.5">
-        <button onClick={() => onTab('isi')} className={`${BTN_SECONDARY} min-h-8 ${tab === 'isi' ? '!bg-blue-600 !text-white !border-blue-600' : ''}`}>Isi terbaru</button>
-        <button onClick={() => onTab('riwayat')} className={`${BTN_SECONDARY} min-h-8 ${tab === 'riwayat' ? '!bg-blue-600 !text-white !border-blue-600' : ''}`}>Riwayat ({g.versions.length})</button>
-        <div className="ml-auto flex gap-1.5">
-          {g.pending.length > 0 && <button onClick={onAckGroup} className={`${BTN_SECONDARY} min-h-8`}>Tandai semua dicek</button>}
-          <button onClick={onDownload} className={`${BTN_SECONDARY} min-h-8`}>⬇ Excel</button>
-        </div>
+      <div className="mb-2 flex flex-wrap gap-2">
+        <button type="button" onClick={onDownload} className={BTN_SECONDARY}><Download size={16} aria-hidden /> Excel</button>
+        {g.pending.length > 0 && <button type="button" onClick={onAckGroup} className={BTN_SECONDARY}><Check size={16} strokeWidth={3} aria-hidden /> Tandai semua dicek</button>}
       </div>
+      <SegmentedTabs className="mb-2" ariaLabel={`Tampilan ${g.category}`} value={tab} onChange={onTab}
+        items={[{ key: 'isi', label: 'Isi terbaru' }, { key: 'riwayat', label: `Riwayat (${g.versions.length})` }]} />
 
       {tab === 'isi' ? <LatestTable g={g} open={open} onToggle={onToggle} /> : <History g={g} onAck={onAck} />}
     </div>
@@ -443,9 +412,9 @@ function CategoryCard({ g, tab, onTab, open, onToggle, onAck, onAckGroup, onDown
 
 function Progress({ label, right, pct }: { label: string; right: string; pct: number }) {
   return (
-    <div className="mb-1.5">
-      <div className="flex justify-between gap-2 text-xs text-gray-500"><span>{label}</span><span>{right}</span></div>
-      <div className="mt-0.5 h-1.5 overflow-hidden rounded bg-gray-200"><i className={`block h-full ${pct < 100 ? 'bg-amber-500' : 'bg-green-600'}`} style={{ width: `${pct}%` }} /></div>
+    <div className="mb-2">
+      <div className="mb-0.5 flex justify-between gap-3 text-note text-mute"><span className="min-w-0 truncate">{label}</span><span className="shrink-0 text-ink tabular-nums">{right}</span></div>
+      <Bar pct={pct} />
     </div>
   );
 }
@@ -464,13 +433,12 @@ function LatestTable({ g, open, onToggle }: { g: OrderGroup; open: Record<string
 
   return (
     <>
-      <div className="max-h-96 overflow-auto rounded-md border border-gray-200">
-        <table className="w-full text-xs">
-          <thead className="sticky top-0 bg-gray-900 text-white">
+      <div className={`${TABLE_BOX} max-h-96`}>
+        <table className={TABLE}>
+          <thead className={THEAD}>
             <tr>
-              <th className="p-2 text-left">PO</th><th className="p-2 text-left">Blend</th>{hasMat && <th className="p-2 text-left">Material</th>}
-              <th className="p-2 text-right">Lot</th><th className="p-2 text-right">Qty</th><th className="p-2 text-right">Netto</th>
-              <th className="p-2 text-left">ETA</th><th className="p-2 text-left">DN</th>
+              <th>PO</th><th className="!text-right">Lot</th><th className="!text-right">Qty</th><th>ETA</th><th>DN</th>
+              <th>Blend</th>{hasMat && <th>Material</th>}<th className="!text-right">Netto</th>
             </tr>
           </thead>
           <tbody>
@@ -482,16 +450,22 @@ function LatestTable({ g, open, onToggle }: { g: OrderGroup; open: Record<string
               const dns = Array.from(new Set(L.map(r => r.dn).filter(Boolean)));
               return (
                 <Fragment key={po}>
-                  <tr onClick={() => onToggle(key)} className={`cursor-pointer border-b hover:bg-gray-50 ${changedPO.has(po) ? 'border-l-4 border-l-amber-500' : ''}`}>
-                    <td className="p-2 font-bold">{open[key] ? '▾' : '▸'} {po}</td><td className="p-2">{L[0].blend}</td>
-                    {hasMat && <td className="p-2">{L[0].mat}</td>}
-                    <td className="p-2 text-right">{L.length}</td><td className="p-2 text-right">{nf(qty)}</td><td className="p-2 text-right">{net ? nf(net) : '–'}</td>
-                    <td className="p-2">{etas.join(', ')}</td><td className="p-2">{dns.join(', ') || '–'}</td>
+                  <tr onClick={() => onToggle(key)} className={`cursor-pointer ${ROW} hover:bg-soft`}>
+                    <td className="!py-0.5">
+                      <button type="button" aria-expanded={!!open[key]} className="inline-flex min-h-tap items-center gap-1 font-bold text-ink lg:min-h-8">
+                        <ChevronRight size={16} strokeWidth={3} aria-hidden className={`shrink-0 ${open[key] ? 'rotate-90' : ''}`} />{po}
+                        {changedPO.has(po) && <Flag tone="warning">berubah</Flag>}
+                      </button>
+                    </td>
+                    <td className="text-right tabular-nums">{L.length}</td><td className="text-right font-bold tabular-nums">{nf(qty)}</td>
+                    <td>{etas.join(', ')}</td><td>{dns.join(', ') || '–'}</td>
+                    <td>{L[0].blend}</td>{hasMat && <td>{L[0].mat}</td>}
+                    <td className="text-right tabular-nums">{net ? nf(net) : '–'}</td>
                   </tr>
                   {open[key] && L.map(r => (
-                    <tr key={`${po}|${r.lot}`} className="border-b bg-gray-50 text-gray-600">
-                      <td className="p-2 pl-6">{r.lot}</td><td /><td className={hasMat ? '' : 'hidden'} />
-                      <td /><td className="p-2 text-right">{nf(r.qty || 0)}</td><td className="p-2 text-right">{r.netto != null ? nf(r.netto) : '–'}</td><td className="p-2">{r.eta}</td><td />
+                    <tr key={`${po}|${r.lot}`} className="bg-soft text-mute">
+                      <td className="!pl-7">{r.lot}</td><td /><td className="text-right tabular-nums">{nf(r.qty || 0)}</td><td>{r.eta}</td><td /><td />{hasMat && <td />}
+                      <td className="text-right tabular-nums">{r.netto != null ? nf(r.netto) : '–'}</td>
                     </tr>
                   ))}
                 </Fragment>
@@ -500,7 +474,7 @@ function LatestTable({ g, open, onToggle }: { g: OrderGroup; open: Record<string
           </tbody>
         </table>
       </div>
-      {changedPO.size > 0 && <p className="mt-1 text-xs text-gray-500">Garis kuning = PO yang berubah di versi terakhir.</p>}
+      {changedPO.size > 0 && <p className="mt-1 text-note text-mute">&quot;berubah&quot; = PO yang berubah di versi terakhir.</p>}
     </>
   );
 }
@@ -521,26 +495,25 @@ function changeItems(d: RowsDiff) {
 
 function History({ g, onAck }: { g: OrderGroup; onAck: (ackKey: string) => void }) {
   return (
-    <div className="space-y-2">
+    <ul className="border-b border-line text-note">
       {g.versions.slice().reverse().map((v: OrderVersion) => {
-        const needs = !v.empty && !v.acked;
         const items = changeItems(v.diff);
         return (
-          <div key={v.ackKey} className={`rounded-lg border p-2.5 ${needs ? 'border-amber-500' : 'border-gray-200'}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div><b>{fmtSent(v.sent)}</b> <span className="text-gray-500">— {describeDiff(v.diff).join(' · ')}</span></div>
-              {v.empty ? <span className={badge('gray')}>sama dengan sebelumnya</span>
-                : v.acked ? <span className={badge('green')}>✓ sudah dicek</span>
-                  : <button onClick={() => onAck(v.ackKey)} className={`${BTN_SECONDARY} min-h-7 !px-2`}>Tandai sudah dicek</button>}
+          <li key={v.ackKey} className="border-t border-line py-2">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <p className="min-w-0"><b className="text-ink">{fmtSent(v.sent)}</b> · {describeDiff(v.diff).join(' · ')}</p>
+              {v.empty ? <span className="text-mute">sama dengan sebelumnya</span>
+                : v.acked ? <Flag tone="success">sudah dicek</Flag>
+                  : <button type="button" onClick={() => onAck(v.ackKey)} className={ROW_BTN}>Tandai sudah dicek</button>}
             </div>
             {items.length > 0 && (
-              <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-xs text-gray-600">
-                {items.map(i => <li key={i.k}><b className="text-gray-900">{i.head}</b> {i.text}</li>)}
+              <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-mute">
+                {items.map(i => <li key={i.k}><b className="text-ink">{i.head}</b> {i.text}</li>)}
               </ul>
             )}
-          </div>
+          </li>
         );
       })}
-    </div>
+    </ul>
   );
 }

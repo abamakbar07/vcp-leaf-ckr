@@ -2,11 +2,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 import { useEffect, useMemo, useState } from 'react';
+import { RefreshCw, Trash2 } from 'lucide-react';
 import { createColumnHelper } from '@tanstack/react-table';
 import DataTable, { hasActiveFilter, useDataTable } from '@/components/ui/DataTable';
 import { whOf } from '@/lib/db';
 import { countOrderGroups, deleteOrderGroups, fetchItemStats } from '@/lib/orders';
+import { BTN_DANGER, BTN_SECONDARY, FIELD, FIELD_LABEL } from '@/components/ui/styles';
 import type { ToastType } from '@/components/ui/Toast';
+import { ROW_BTN, ROW_BTN_DANGER, Section } from './ui';
 import OrderEditModal from './OrderEditModal';
 
 interface Props {
@@ -50,8 +53,8 @@ export default function MasterOrdersSection({ orders, skuMap, sinceDays, onSince
       id: 'aksi', header: 'Aksi', meta: { align: 'center' }, enableHiding: false,
       cell: ({ row: { original: o } }) => (
         <div className="flex justify-center gap-1.5">
-          <button onClick={() => setEditing(o)} disabled={busy} className="px-3 min-h-9 rounded-md bg-blue-600 text-white text-xs font-bold disabled:opacity-60">✏️ Edit</button>
-          <button onClick={() => deleteOne(o)} disabled={busy} className="px-3 min-h-9 rounded-md bg-red-600 text-white text-xs font-bold disabled:opacity-60">Hapus 1 PO</button>
+          <button type="button" onClick={() => setEditing(o)} disabled={busy} className={ROW_BTN}>Edit</button>
+          <button type="button" onClick={() => deleteOne(o)} disabled={busy} className={ROW_BTN_DANGER}><Trash2 size={16} aria-hidden /> Hapus 1 PO</button>
         </div>
       ),
     }),
@@ -125,40 +128,35 @@ export default function MasterOrdersSection({ orders, skuMap, sinceDays, onSince
     finally { setBusy(false); }
   };
 
-  const selCls = 'w-full min-h-10 border border-gray-300 rounded-md p-2 bg-white font-semibold text-sm';
-  const lbl = 'block text-xs font-bold text-gray-500 mb-1';
-
   return (
-    <section className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 mb-4">
-      <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
-        <h2 className="font-bold text-base text-gray-900">4. Master Data Order Terdaftar</h2>
-        <div className="flex flex-wrap gap-2">
-          <button onClick={bulkDelete} disabled={busy} className="px-3 min-h-10 rounded-md bg-red-600 text-white text-xs font-bold disabled:opacity-60">🗑️ Hapus Massal (Sesuai Filter)</button>
-          <button onClick={resetStatsAndReload} disabled={loading} className="px-3 min-h-10 rounded-md border border-gray-300 text-xs font-bold bg-white disabled:opacity-60">🔄 Refresh</button>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-end gap-3 p-3 mb-3 bg-gray-50 rounded-md border border-gray-200">
-        <div className="w-full sm:w-56"><label className={lbl}>Rentang data dimuat:</label>
-          <select value={sinceDays === null ? 'ALL' : String(sinceDays)} onChange={e => onSinceDaysChange(e.target.value === 'ALL' ? null : Number(e.target.value))} className={selCls}>
-            {SCOPES.map(s => <option key={s.label} value={s.value === null ? 'ALL' : String(s.value)}>{s.value === null ? 'Semua riwayat' : `${s.label} terakhir`}</option>)}
-          </select></div>
-        <p className="flex-1 min-w-48 text-xs text-gray-500">
-          {orders.length} PO dimuat{sinceDays !== null && ` (${sinceDays} hari terakhir + order mendatang)`}. Filter WH / tanggal / RIT / blend lewat tombol <strong>Filter kolom</strong>;
-          <strong> Hapus Massal</strong> menghapus semua PO yang lolos filter ({filtered.length} PO).
-        </p>
+    <Section title="Master Order"
+      note={<>{orders.length} PO dimuat{sinceDays !== null && ` (${sinceDays} hari terakhir + order mendatang)`}. Saring WH / tanggal / RIT / blend lewat tombol <strong>Filter kolom</strong>.</>}
+      actions={
+        <button type="button" onClick={resetStatsAndReload} disabled={loading} className={BTN_SECONDARY}><RefreshCw size={16} aria-hidden /> {loading ? 'Memuat...' : 'Refresh'}</button>
+      }>
+      <div className="mb-3 w-full sm:w-56">
+        <label className={FIELD_LABEL} htmlFor="mo-scope">Rentang data dimuat</label>
+        <select id="mo-scope" value={sinceDays === null ? 'ALL' : String(sinceDays)} onChange={e => onSinceDaysChange(e.target.value === 'ALL' ? null : Number(e.target.value))} className={FIELD}>
+          {SCOPES.map(s => <option key={s.label} value={s.value === null ? 'ALL' : String(s.value)}>{s.value === null ? 'Semua riwayat' : `${s.label} terakhir`}</option>)}
+        </select>
       </div>
 
       <DataTable
         table={table}
         loading={loading}
-        loadingText="Loading data master..."
+        loadingText="Memuat master order..."
         maxHeightClass="max-h-[55vh]"
-        tableClassName="w-full text-xs whitespace-nowrap"
+        tableClassName="w-full text-xs sm:text-note whitespace-nowrap"
         searchPlaceholder="Cari PO / blend / tanggal... (101412213 AA60R)"
         emptyText="Tidak ada data sesuai filter."
         defaultShowFilters
       />
+
+      {/* Dipisah dari tombol lain: menghapus semua PO yang lolos filter */}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line pt-3">
+        <p className="min-w-0 flex-1 basis-60 text-note text-mute"><strong className="text-bad-ink">Hapus Massal</strong> menghapus semua PO yang lolos filter ({filtered.length} PO), beserta LOT, data scan dan monitoring.</p>
+        <button type="button" onClick={bulkDelete} disabled={busy} className={`${BTN_DANGER} max-sm:w-full`}><Trash2 size={16} aria-hidden /> Hapus Massal (Sesuai Filter)</button>
+      </div>
 
       {editing && (
         <OrderEditModal
@@ -169,6 +167,6 @@ export default function MasterOrdersSection({ orders, skuMap, sinceDays, onSince
           onSaved={() => { setEditing(null); resetStatsAndReload(); }}
         />
       )}
-    </section>
+    </Section>
   );
 }
