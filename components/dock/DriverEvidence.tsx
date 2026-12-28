@@ -9,7 +9,12 @@ import {
 import { fmtDate } from '@/config/reportShare';
 import { noteServerTime, stampEvidencePhoto } from '@/lib/photoStamp';
 import type { DriverArrivalView } from '@/lib/dock/types';
+import { Camera, Trash2 } from 'lucide-react';
+import { DccCard, EmptyIcon, ICON_BTN, StatusWord } from '@/components/dcc/ui';
+import { ACT_PRIMARY, BTN_SECONDARY } from '@/components/ui/styles';
+import { STATUS_BLOCK, StatusIcon } from '@/components/ui/status';
 import TotalKoliField from './TotalKoliField';
+import { PhotoPreview, QueueNo } from './ui';
 
 type Photo = DriverArrivalView['photos'][number];
 
@@ -83,9 +88,9 @@ export default function DriverEvidence({ token }: { token: string }) {
         setA(j.arrival);
       }
       setSkipped(s => s.filter(k => k !== cat));
-      setMsg({ text: '✅ Foto terkirim.', ok: true });
+      setMsg({ text: 'Foto terkirim.', ok: true });
     } catch (e) {
-      setMsg({ text: `❌ ${e instanceof Error ? e.message : 'Upload gagal'}. Coba lagi.`, ok: false });
+      setMsg({ text: `${e instanceof Error ? e.message : 'Foto gagal dikirim'}. Coba lagi.`, ok: false });
     } finally { setBusyCat(null); }
   };
 
@@ -98,10 +103,10 @@ export default function DriverEvidence({ token }: { token: string }) {
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || `Gagal (${res.status})`);
       setA(j.arrival);
-      setMsg({ text: '✅ Total koli tersimpan.', ok: true });
+      setMsg({ text: 'Total koli tersimpan.', ok: true });
       return true;
     } catch (e) {
-      setMsg({ text: `❌ ${e instanceof Error ? e.message : 'Gagal menyimpan'}. Coba lagi.`, ok: false });
+      setMsg({ text: `${e instanceof Error ? e.message : 'Gagal menyimpan'}. Coba lagi.`, ok: false });
       return false;
     }
   };
@@ -114,21 +119,19 @@ export default function DriverEvidence({ token }: { token: string }) {
       if (!res.ok) throw new Error(j.error || `Gagal (${res.status})`);
       setA(j.arrival);
     } catch (e) {
-      setMsg({ text: `❌ ${e instanceof Error ? e.message : 'Gagal menghapus'}`, ok: false });
+      setMsg({ text: `${e instanceof Error ? e.message : 'Gagal menghapus'}`, ok: false });
     }
   };
 
   if (error && !a) {
     return (
       <Page>
-        <div className="bg-white rounded-xl border border-red-200 p-5 text-center">
-          <div className="text-3xl mb-2">⚠️</div>
-          <p className="font-bold text-red-800">{error}</p>
-        </div>
+        <div role="alert" className="flex items-center gap-3 bg-bad p-4 text-lead font-bold text-on-status"><StatusIcon tone="error" size={36} />{error}</div>
+        <p className="mt-4 text-body">Buka lagi link dari security, atau minta link baru di pos security.</p>
       </Page>
     );
   }
-  if (!a) return <Page><div className="p-10 text-center text-gray-400">⏳ Memuat...</div></Page>;
+  if (!a) return <Page><p className="py-10 text-center text-body text-mute">Memuat...</p></Page>;
 
   const open = a.open;
   const pct = required.length ? Math.round((doneCount / required.length) * 100) : 100;
@@ -136,68 +139,46 @@ export default function DriverEvidence({ token }: { token: string }) {
   return (
     <Page>
       {/* Identitas armada */}
-      <section className="bg-white rounded-xl border border-gray-200 p-4 mb-3">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <div className="text-[11px] text-gray-500">No. antrian</div>
-            <div className="text-3xl font-black tabular-nums leading-none">{a.queue_no}</div>
-          </div>
-          <span className="px-2 py-1 rounded bg-gray-100 text-[11px] font-extrabold">{DOCK_STATUS_LABEL[a.status]}</span>
+      <section className="mb-4">
+        <div className="flex flex-wrap items-end justify-between gap-x-4">
+          <p><span className="block text-note text-mute">No. antrian</span><QueueNo value={a.queue_no} className="text-[2rem] leading-9" /></p>
+          <p className="text-title font-extrabold">{a.vehicle_no}</p>
         </div>
-        <div className="mt-2 text-lg font-extrabold">{a.vehicle_no}</div>
-        <div className="text-xs text-gray-600">{a.vendor_name} · {DIRECTION_SHORT[a.direction]} {MATERIAL_LABEL[a.material]} · {fmtDate(a.arrival_date)}</div>
-        {(a.chamber || a.dock_no) && (
-          <div className="mt-2 rounded-md bg-indigo-50 border border-indigo-200 px-3 py-2 text-sm font-extrabold text-indigo-900">
-            Tujuan: {a.chamber}{a.dock_no ? ` · Dock ${a.dock_no}` : ''}
-          </div>
-        )}
+        {(a.chamber || a.dock_no) && <p className="mt-2 border-l-8 border-ink bg-soft px-3 py-2 text-lead font-extrabold">Tujuan: {a.chamber}{a.dock_no ? ` · Dock ${a.dock_no}` : ''}</p>}
       </section>
 
       {!open && (
-        <p className="mb-3 rounded-lg bg-gray-100 border border-gray-200 p-3 text-sm font-semibold text-gray-700">
-          Kedatangan ini sudah selesai / dibatalkan. Foto hanya bisa dilihat.
-        </p>
+        <p className="mb-4 border-l-8 border-mute bg-soft p-3 text-body font-semibold">Kedatangan ini sudah selesai / dibatalkan. Foto hanya bisa dilihat.</p>
       )}
 
-      {/* Progres foto wajib */}
-      <section className="mb-3">
-        <div className="flex justify-between text-xs font-bold text-gray-700 mb-1">
-          <span>Foto wajib</span><span>{doneCount} / {required.length}</span>
-        </div>
-        <div className="h-3 rounded-full bg-gray-200 overflow-hidden">
-          <div className={`h-full ${pct === 100 ? 'bg-green-600' : 'bg-amber-500'}`} style={{ width: `${pct}%` }} />
-        </div>
-      </section>
-
-      {msg && <p className={`mb-3 rounded-md p-2 text-sm font-bold ${msg.ok ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}>{msg.text}</p>}
+      {msg && <p role={msg.ok ? 'status' : 'alert'} className={`mb-4 flex items-center gap-3 px-3 py-2.5 text-body font-bold ${STATUS_BLOCK[msg.ok ? 'success' : 'error']}`}><StatusIcon tone={msg.ok ? 'success' : 'error'} size={26} />{msg.text}</p>}
 
       {/* Langkah berikutnya: satu foto, satu tombol besar */}
       {open && next ? (
-        <section className="bg-white rounded-xl border-2 border-amber-400 p-4 mb-4 shadow-sm">
-          <div className="text-xs font-bold text-amber-700">Foto {required.indexOf(next) + 1} dari {required.length}</div>
-          <h2 className="text-2xl font-black mt-0.5">{next.label}</h2>
-          {next.hint && <p className="text-sm text-gray-600 mt-1">{next.hint}</p>}
-          <button type="button" disabled={!!busyCat} onClick={() => openCamera(next.key)}
-            className="mt-4 w-full min-h-16 rounded-xl bg-gray-900 text-white text-lg font-extrabold disabled:opacity-60">
-            {busyCat === next.key ? '⏳ Mengirim foto...' : '📷 Ambil Foto'}
+        <section className="mb-5 border-[3px] border-ink p-4">
+          <p className="text-note font-bold text-mute">Foto {required.indexOf(next) + 1} dari {required.length} · {doneCount} sudah terkirim</p>
+          <div className="mt-1.5 h-2.5 bg-track"><div className="h-full bg-ink" style={{ width: `${pct}%` }} /></div>
+          <h2 className="mt-4 text-head font-extrabold">{next.label}</h2>
+          {next.hint && <p className="mt-1 text-body">{next.hint}</p>}
+          <button type="button" disabled={!!busyCat} onClick={() => openCamera(next.key)} className={`${ACT_PRIMARY} mt-4 !min-h-16`}>
+            <Camera size={26} aria-hidden /> {busyCat === next.key ? 'Mengirim foto...' : 'Ambil Foto'}
           </button>
           {missing.length > 1 && (
             <button type="button" disabled={!!busyCat} onClick={() => setSkipped(s => [...s.filter(k => k !== next.key), next.key])}
-              className="mt-2 w-full min-h-10 text-sm font-bold text-gray-500 underline">
+              className="mt-2 min-h-tap w-full text-body font-bold underline underline-offset-4 disabled:opacity-50">
               Lewati dulu, foto nanti
             </button>
           )}
         </section>
       ) : open ? (
-        <section className="bg-green-50 rounded-xl border-2 border-green-500 p-4 mb-4 text-center">
-          <div className="text-3xl">✅</div>
-          <div className="text-lg font-extrabold text-green-900">Foto wajib sudah lengkap</div>
-          <p className="text-sm text-green-800 mt-1">Security akan memeriksa foto Anda. Tunggu arahan di pos security.</p>
+        <section className="mb-5 flex items-center gap-4 bg-ok p-4 text-on-status">
+          <StatusIcon tone="success" size={52} />
+          <div><h2 className="text-title font-extrabold">Foto wajib sudah lengkap</h2><p className="text-body">Security akan memeriksa foto Anda. Tunggu arahan di pos security.</p></div>
         </section>
       ) : null}
 
       {/* Daftar semua foto */}
-      <PhotoList title="Dokumen & kendaraan" cats={required} byCat={byCat} open={open} busyCat={busyCat}
+      <PhotoList title={`Dokumen & kendaraan (${doneCount} / ${required.length})`} cats={required} byCat={byCat} open={open} busyCat={busyCat}
         onShoot={openCamera} onRemove={remove} onPreview={setPreview} />
 
       {optionalGate.length > 0 && (
@@ -205,41 +186,34 @@ export default function DriverEvidence({ token }: { token: string }) {
           onShoot={openCamera} onRemove={remove} onPreview={setPreview} />
       )}
 
-      <details className="mb-4 bg-white rounded-xl border border-gray-200" open={PROCESS_PHOTOS.some(c => byCat.has(c.key)) || a.total_koli !== null}>
-        <summary className="cursor-pointer select-none p-3 text-sm font-extrabold">
-          Foto proses {DIRECTION_SHORT[a.direction].toLowerCase()} & total koli <span className="font-semibold text-gray-500">(kerani)</span>
+      <details className="mb-4 border-t-[3px] border-ink" open={PROCESS_PHOTOS.some(c => byCat.has(c.key)) || a.total_koli !== null}>
+        <summary className="cursor-pointer select-none py-3 text-lead font-extrabold">
+          Foto {DIRECTION_SHORT[a.direction].toLowerCase()} & total koli <span className="text-note font-semibold text-mute">(diisi kerani)</span>
         </summary>
-        <div className="px-3 pb-1">
-          <div className="pb-3 border-b border-gray-100">
-            <TotalKoliField value={a.total_koli} verb={DIRECTION_SHORT[a.direction]} size="lg" disabled={!open} onSave={saveKoli} />
-            <p className="text-[11px] text-gray-500 mt-1">Isi jumlah koli setelah {DIRECTION_SHORT[a.direction].toLowerCase()} selesai, sesuai hitungan di lapangan.</p>
-          </div>
-          <PhotoList cats={PROCESS_PHOTOS} byCat={byCat} open={open} busyCat={busyCat}
-            onShoot={openCamera} onRemove={remove} onPreview={setPreview} bare />
-        </div>
+        <TotalKoliField value={a.total_koli} verb={DIRECTION_SHORT[a.direction]} size="lg" disabled={!open} onSave={saveKoli} />
+        <p className="mb-3 mt-1 text-note text-mute">Isi jumlah koli setelah {DIRECTION_SHORT[a.direction].toLowerCase()} selesai, sesuai hitungan di lapangan.</p>
+        <PhotoList cats={PROCESS_PHOTOS} byCat={byCat} open={open} busyCat={busyCat}
+          onShoot={openCamera} onRemove={remove} onPreview={setPreview} bare />
       </details>
 
-      <p className="text-[11px] text-gray-500 text-center">Foto dikirim langsung ke security ASSA VCP. Jangan bagikan link ini ke orang lain.</p>
+      <p className="text-note text-mute">{a.vendor_name} · {DIRECTION_SHORT[a.direction]} {MATERIAL_LABEL[a.material]} · {fmtDate(a.arrival_date)} · {DOCK_STATUS_LABEL[a.status]}</p>
+      <p className="mt-2 text-note text-mute">Foto dikirim langsung ke security ASSA VCP. Jangan bagikan link ini ke orang lain.</p>
 
       <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden"
         onChange={e => { upload(e.target.files); e.target.value = ''; }} />
 
-      {preview && (
-        <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-2" onClick={() => setPreview(null)}>
-          <img src={preview} alt="Preview" className="max-w-full max-h-full object-contain" />
-        </div>
-      )}
+      {preview && <PhotoPreview url={preview} onClose={() => setPreview(null)} />}
     </Page>
   );
 }
 
 function Page({ children }: { children: React.ReactNode }) {
   return (
-    <main className="min-h-screen bg-gray-50 text-gray-900">
-      <div className="max-w-md mx-auto p-4">
-        <header className="mb-3 text-center">
-          <div className="text-[11px] font-bold uppercase tracking-wide text-gray-500">ASSA VCP · Loading Dock</div>
-          <h1 className="text-xl font-extrabold">Foto Evidence Armada</h1>
+    <main className="min-h-screen bg-page text-ink">
+      <div className="mx-auto max-w-md p-4">
+        <header className="mb-4 border-b-[3px] border-ink pb-2">
+          <p className="text-note text-mute">ASSA VCP · Loading Dock</p>
+          <h1 className="text-title font-extrabold">Kirim foto armada</h1>
         </header>
         {children}
       </div>
@@ -259,52 +233,44 @@ interface ListProps {
   onPreview: (url: string) => void;
 }
 
-// Satu baris per jenis foto: status ✓, thumbnail, tombol kamera
+// Satu baris per jenis foto: status, foto kecil, tombol kamera
 function PhotoList({ title, cats, byCat, open, busyCat, bare, onShoot, onRemove, onPreview }: ListProps) {
   const rows = (
-    <ul className="divide-y divide-gray-100">
+    <ul className="border-t border-line">
       {cats.map(c => {
         const list = byCat.get(c.key) || [];
-        const busy = busyCat === c.key;
         return (
-          <li key={c.key} className="py-2.5 flex items-center gap-3">
-            <span className={`flex-none w-7 h-7 rounded-full flex items-center justify-center text-sm font-black ${list.length ? 'bg-green-600 text-white' : 'bg-gray-200 text-gray-500'}`}>
-              {list.length ? '✓' : ''}
-            </span>
-            <div className="flex-1 min-w-0">
-              <div className="text-sm font-bold leading-tight">{c.label}</div>
-              {list.length > 0 && (
-                <div className="flex gap-1.5 mt-1 overflow-x-auto">
-                  {list.map(p => (
-                    <div key={p.id} className="relative flex-none">
-                      <img src={p.url} alt={c.label} loading="lazy" onClick={() => onPreview(p.url)}
-                        className="w-14 h-14 object-cover rounded border border-gray-200" />
-                      <span className="absolute bottom-0 inset-x-0 bg-black/60 text-white text-[9px] text-center">{timeWib(p.taken_at)}</span>
-                      {open && p.source === 'DRIVER' && (
-                        <button type="button" onClick={() => onRemove(p)} aria-label="Hapus foto"
-                          className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-red-600 text-white text-xs font-bold">×</button>
-                      )}
-                    </div>
-                  ))}
-                </div>
+          <li key={c.key} className="border-b border-line py-2">
+            <div className="flex min-h-tap items-center gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-body font-bold">{c.label}</p>
+                {list.length ? <StatusWord tone="success">Terkirim</StatusWord> : <StatusWord icon={<EmptyIcon />}>Belum ada</StatusWord>}
+              </div>
+              {open && (
+                <button type="button" disabled={!!busyCat} onClick={() => onShoot(c.key)} aria-label={`${list.length ? 'Tambah foto' : 'Ambil foto'} ${c.label}`} className={`${BTN_SECONDARY} shrink-0`}>
+                  <Camera size={18} aria-hidden /> {busyCat === c.key ? 'Mengirim...' : list.length ? 'Tambah' : 'Foto'}
+                </button>
               )}
             </div>
-            {open && (
-              <button type="button" disabled={!!busyCat} onClick={() => onShoot(c.key)}
-                className={`flex-none min-h-11 px-3 rounded-lg text-xs font-extrabold disabled:opacity-50 ${list.length ? 'border border-gray-300 bg-white' : 'bg-gray-900 text-white'}`}>
-                {busy ? '⏳' : list.length ? '+ Foto' : '📷 Foto'}
-              </button>
+            {list.length > 0 && (
+              <div className="mt-1 flex gap-3 overflow-x-auto pb-1">
+                {list.map(p => (
+                  <div key={p.id} className="shrink-0">
+                    <button type="button" onClick={() => onPreview(p.url)} aria-label={`Lihat foto ${c.label}`} className="block -outline-offset-4">
+                      <img src={p.url} alt={c.label} loading="lazy" className="h-20 w-24 border border-line object-cover" />
+                    </button>
+                    <div className="flex min-h-6 items-center justify-between text-note tabular-nums">
+                      {timeWib(p.taken_at)}
+                      {open && p.source === 'DRIVER' && <button type="button" onClick={() => onRemove(p)} aria-label="Hapus foto" className={ICON_BTN}><Trash2 size={20} aria-hidden /></button>}
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
           </li>
         );
       })}
     </ul>
   );
-  if (bare) return rows;
-  return (
-    <section className="bg-white rounded-xl border border-gray-200 px-3 pt-2 pb-1 mb-3">
-      {title && <h3 className="text-xs font-extrabold uppercase tracking-wide text-gray-600 pt-1">{title}</h3>}
-      {rows}
-    </section>
-  );
+  return bare ? rows : <DccCard title={title}>{rows}</DccCard>;
 }

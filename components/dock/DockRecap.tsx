@@ -1,6 +1,9 @@
 'use client';
 // Tab "Rekap" (Admin): rekap harian untuk WhatsApp/email, download semua foto (ZIP per kedatangan), export Excel.
 import { useState } from 'react';
+import { ChevronLeft, ChevronRight, Copy, Download, FileSpreadsheet } from 'lucide-react';
+import { DccCard, StatusWord } from '@/components/dcc/ui';
+import { BTN_PRIMARY, BTN_SECONDARY } from '@/components/ui/styles';
 import {
   DIRECTION_SHORT, DOCK_STATUS_LABEL, MATERIAL_LABEL, PHOTO_LABEL, addDays, planDiffLabel, wibDate,
 } from '@/config/dockTimeslot';
@@ -8,7 +11,7 @@ import { fmtDate, fmtDateTime, fmtEta } from '@/config/reportShare';
 import { copyFromPromise, copyText } from '@/lib/clipboard';
 import { writeWorkbook } from '@/lib/excel';
 import type { ArrivalItem, DockPhoto, PlanItem } from '@/lib/dock/types';
-import { BTN, INPUT, PlanDiffBadge, StatusBadge, api, timeWib, type Notify } from './ui';
+import { INPUT, PlanDiffBadge, StatusBadge, api, timeWib, type Notify } from './ui';
 
 interface RecapArrival extends ArrivalItem { photos: DockPhoto[]; reportUrl: string | null }
 interface Recap { date: string; message: string; arrivals: RecapArrival[]; notArrived: PlanItem[] }
@@ -134,22 +137,24 @@ export default function DockRecap({ notify }: { notify: Notify }) {
 
   const shown = recap && recap.date === date ? recap : null;
 
+  const dayBtn = `${BTN_SECONDARY} w-11 shrink-0 !px-0`;
+
   return (
-    <div className="space-y-3">
-      <section className="bg-white rounded-lg border border-gray-200 p-3">
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="flex items-center gap-1">
-            <button type="button" onClick={() => setDate(d => addDays(d, -1))} className={`${BTN} border border-gray-300 bg-white`}>◀</button>
-            <input type="date" value={date} onChange={e => e.target.value && setDate(e.target.value)} className={`${INPUT} w-40`} />
-            <button type="button" onClick={() => setDate(d => addDays(d, 1))} className={`${BTN} border border-gray-300 bg-white`}>▶</button>
+    <div className="space-y-5">
+      <section>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 max-sm:w-full">
+            <button type="button" onClick={() => setDate(d => addDays(d, -1))} aria-label="Hari sebelumnya" className={dayBtn}><ChevronLeft size={22} aria-hidden /></button>
+            <input type="date" aria-label="Tanggal" value={date} onChange={e => e.target.value && setDate(e.target.value)} className={`${INPUT} min-w-0 sm:w-44`} />
+            <button type="button" onClick={() => setDate(d => addDays(d, 1))} aria-label="Hari berikutnya" className={dayBtn}><ChevronRight size={22} aria-hidden /></button>
           </div>
-          <button type="button" disabled={busy} onClick={prepareAndCopy} className={`${BTN} bg-emerald-700 text-white`}>📋 Salin rekap harian (WA)</button>
-          <button type="button" disabled={busy} onClick={downloadZip} className={`${BTN} bg-gray-900 text-white`}>
-            {zipProgress ? `⏳ ${zipProgress.done}/${zipProgress.total} foto` : '🗂️ Unduh semua foto (ZIP)'}
+          <button type="button" disabled={busy} onClick={prepareAndCopy} className={`${BTN_PRIMARY} min-h-12 max-sm:w-full`}><Copy size={18} aria-hidden /> Salin rekap harian (WA)</button>
+          <button type="button" disabled={busy} onClick={downloadZip} className={`${BTN_SECONDARY} min-h-12 max-sm:w-full`}>
+            <Download size={18} aria-hidden /> {zipProgress ? `${zipProgress.done}/${zipProgress.total} foto` : 'Unduh semua foto (ZIP)'}
           </button>
-          <button type="button" disabled={busy} onClick={exportExcel} className={`${BTN} bg-green-700 text-white`}>📊 Export Excel</button>
+          <button type="button" disabled={busy} onClick={exportExcel} className={`${BTN_SECONDARY} min-h-12 max-sm:w-full`}><FileSpreadsheet size={18} aria-hidden /> Export Excel</button>
         </div>
-        <p className="text-[11px] text-gray-500 mt-2">
+        <p className="mt-3 max-w-[75ch] text-note text-mute">
           Rekap membuat link report publik untuk setiap kedatangan yang sudah punya foto. ZIP berisi folder per kedatangan
           (antrian_plat_chamber_dock) dengan foto bernama kategori, siap dilampirkan ke email.
         </p>
@@ -157,42 +162,39 @@ export default function DockRecap({ notify }: { notify: Notify }) {
 
       {shown && (
         <>
-          <section className="bg-white rounded-lg border border-gray-200 p-3">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-sm font-extrabold">Pesan rekap {fmtDate(shown.date)}</h3>
-              <button type="button" onClick={async () => { const ok = await copyText(shown.message); notify(ok ? '✅ Tersalin!' : '❌ Gagal menyalin', ok ? 'success' : 'error'); }}
-                className={`${BTN} border border-gray-300 bg-white`}>📋 Salin lagi</button>
-            </div>
-            <textarea readOnly value={shown.message} rows={12} onFocus={e => e.currentTarget.select()}
-              className="w-full text-xs font-mono border border-gray-300 rounded-md p-2 bg-gray-50" />
-          </section>
+          <DccCard title={`Pesan rekap ${fmtDate(shown.date)}`} actions={
+            <button type="button" onClick={async () => { const ok = await copyText(shown.message); notify(ok ? '✅ Tersalin!' : '❌ Gagal menyalin', ok ? 'success' : 'error'); }}
+              className={BTN_SECONDARY}><Copy size={18} aria-hidden /> Salin lagi</button>
+          }>
+            <textarea readOnly aria-label="Pesan rekap" value={shown.message} rows={12} onFocus={e => e.currentTarget.select()}
+              className="w-full border border-mute bg-soft p-3 font-mono text-note" />
+          </DccCard>
 
-          <section className="bg-white rounded-lg border border-gray-200 p-3">
-            <h3 className="text-sm font-extrabold mb-2">Kedatangan ({shown.arrivals.length})</h3>
-            <ul className="divide-y divide-gray-100">
+          <DccCard title={`Kedatangan (${shown.arrivals.length})`}>
+            <ul>
               {shown.arrivals.map(a => (
-                <li key={a.id} className="py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div>
-                    <div className="font-bold text-sm">{a.vehicle_no} <span className="text-gray-500 font-normal">{a.queue_no} · {timeWib(a.registered_at)}</span></div>
-                    <div className="text-gray-600">{DIRECTION_SHORT[a.direction]} · {a.vendor_name} · {a.chamber || '-'} Dock {a.dock_no || '-'} · 📦 {a.total_koli ?? '–'} koli · 📷 {a.photos.length}</div>
+                <li key={a.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line py-2.5 text-note">
+                  <div className="min-w-0">
+                    <p><strong className="text-lead">{a.vehicle_no}</strong> <span className="text-mute">{a.queue_no} · {timeWib(a.registered_at)}</span></p>
+                    <p className="text-mute">{DIRECTION_SHORT[a.direction]} · {a.vendor_name} · {a.chamber || '-'} Dock {a.dock_no || '-'} · {a.total_koli ?? '-'} koli · {a.photos.length} foto</p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    {a.plan ? <PlanDiffBadge diff={a.planDayDiff} /> : <span className="text-[10px] text-orange-700 font-bold">tanpa rencana</span>}
+                  <div className="flex flex-wrap items-center gap-x-4">
                     <StatusBadge status={a.status} />
-                    {a.reportUrl && <a href={a.reportUrl} target="_blank" rel="noopener noreferrer" className="underline font-bold">laporan</a>}
+                    {a.plan ? <PlanDiffBadge diff={a.planDayDiff} /> : <span className="text-mute">Tanpa rencana</span>}
+                    {a.reportUrl && <a href={a.reportUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-tap items-center font-bold underline underline-offset-4">Laporan</a>}
                   </div>
                 </li>
               ))}
             </ul>
             {shown.notArrived.length > 0 && (
-              <div className="mt-3 text-xs">
-                <div className="font-bold text-red-700 mb-1">Plan belum / tidak datang ({shown.notArrived.length})</div>
-                <ul className="list-disc ml-5 text-gray-700">
-                  {shown.notArrived.map(p => <li key={p.id}>{p.vendor_name || '-'} · Kontainer {p.container_no || '-'} · DN {p.dn_no || '-'} · Rit ke-{p.trip_no ?? '-'}</li>)}
+              <div className="mt-4 text-note">
+                <StatusWord tone="error" className="!text-body">Plan belum / tidak datang ({shown.notArrived.length})</StatusWord>
+                <ul>
+                  {shown.notArrived.map(p => <li key={p.id} className="border-b border-line py-2">{p.vendor_name || '-'} · Kontainer {p.container_no || '-'} · DN {p.dn_no || '-'} · Rit ke-{p.trip_no ?? '-'}</li>)}
                 </ul>
               </div>
             )}
-          </section>
+          </DccCard>
         </>
       )}
     </div>

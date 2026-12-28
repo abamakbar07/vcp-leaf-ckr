@@ -2,6 +2,7 @@
 // Timeslot Loading Dock: kedatangan armada (Security/Checker), planning & rekap (Admin).
 import { useEffect, useState } from 'react';
 import { Copy, ExternalLink } from 'lucide-react';
+import { BTN_SECONDARY } from '@/components/ui/styles';
 import { PageContainer, PageHeader } from '@/components/ui/Page';
 import { SegmentedTabs } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/Toast';
@@ -29,21 +30,16 @@ export default function DockPage() {
   const canDock = !!user && canAccessModule(user.role, 'dock');
   const isAdmin = !!user && canAccessModule(user.role, 'dockPlan');
 
-  const tabs: [Tab, string][] = [['arrivals', '🚚 Kedatangan'], ...(isAdmin ? [['plan', '🗓️ Planning'], ['recap', '📋 Rekap']] as [Tab, string][] : [])];
+  const tabs: [Tab, string][] = [['arrivals', 'Kedatangan'], ...(isAdmin ? [['plan', 'Planning'], ['recap', 'Rekap']] as [Tab, string][] : [])];
 
-  // Link form driver: di HP cukup tombol Buka + Salin; URL lengkap tampil di layar lebar
+  // Link form driver
   const driverLink = (
-    <div className="flex w-full min-w-0 items-center gap-2 rounded-lg border border-gray-200 bg-white px-2 py-1.5 sm:w-auto">
-      <span className="shrink-0 text-[11px] text-gray-500">Form driver<span className="hidden sm:inline"> (QR pos security)</span>:</span>
-      <a href="/dock/register" target="_blank" rel="noopener noreferrer" className="hidden min-w-0 truncate text-xs font-bold underline md:inline">{registerUrl}</a>
-      <span className="ml-auto flex shrink-0 gap-1.5">
-        <a href="/dock/register" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center gap-1 rounded-md border border-gray-300 px-2 text-[11px] font-bold md:hidden">
-          <ExternalLink size={13} aria-hidden /> Buka
-        </a>
-        <button type="button" onClick={async () => notify((await copyText(registerUrl)) ? '✅ Link form driver tersalin.' : '❌ Gagal menyalin', 'success')}
-          className="inline-flex min-h-9 items-center gap-1 rounded-md border border-gray-300 px-2 text-[11px] font-bold hover:bg-gray-100">
-          <Copy size={13} aria-hidden /> Salin
-        </button>
+    <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
+      <span className="text-note text-mute">Form driver<span className="hidden sm:inline"> (QR pos security)</span></span>
+      <span className="ml-auto flex shrink-0 gap-2">
+        <a href="/dock/register" target="_blank" rel="noopener noreferrer" className={BTN_SECONDARY}><ExternalLink size={18} aria-hidden /> Buka</a>
+        <button type="button" title={registerUrl} onClick={async () => notify((await copyText(registerUrl)) ? '✅ Link form driver tersalin.' : '❌ Gagal menyalin', 'success')}
+          className={BTN_SECONDARY}><Copy size={18} aria-hidden /> Salin link</button>
       </span>
     </div>
   );
@@ -54,13 +50,13 @@ export default function DockPage() {
 
       <PageHeader
         title="Timeslot Loading Dock"
-        description="Registrasi armada → evidence gate (security) → bongkar/muat → report WhatsApp"
+        description={<span className="max-sm:hidden">Registrasi armada, evidence gate (security), bongkar/muat, lalu report WhatsApp</span>}
         actions={driverLink}
       />
 
-      {user === undefined && <div className="p-6 text-center text-gray-400">Memuat...</div>}
+      {user === undefined && <div className="py-10 text-center text-body text-mute">Memuat...</div>}
       {user !== undefined && !canDock && (
-        <div className="p-6 text-center bg-white rounded-lg border border-gray-200 text-gray-600">Role Anda tidak memiliki akses ke modul Loading Dock.</div>
+        <div className="border-t-[3px] border-ink py-6 text-body">Role Anda tidak memiliki akses ke modul Loading Dock.</div>
       )}
 
       {canDock && (
