@@ -52,8 +52,8 @@ const TONE_INK: Record<StatusTone, string> = { success: 'text-ok-ink', error: 't
 /** Status di dalam daftar: ikon + kata. Tanpa tone = netral (belum / tidak ada masalah). */
 export function StatusWord({ tone, icon, children, className = '' }: { tone?: StatusTone; icon?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <span className={`inline-flex items-center gap-1 text-note font-bold ${tone ? TONE_INK[tone] : 'text-mute'} ${className}`}>
-      {icon ?? (tone && <StatusIcon tone={tone} size={16} />)}<span className="min-w-0">{children}</span>
+    <span className={`inline-flex items-start gap-1 text-note font-bold ${tone ? TONE_INK[tone] : 'text-mute'} ${className}`}>
+      {(icon || tone) && <span className="flex h-[1lh] shrink-0 items-center">{icon ?? <StatusIcon tone={tone!} size={16} />}</span>}<span className="min-w-0">{children}</span>
     </span>
   );
 }
