@@ -1,8 +1,11 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Search } from 'lucide-react';
 import { createColumnHelper } from '@tanstack/react-table';
 import DataTable, { useDataTable } from '@/components/ui/DataTable';
+import { BTN_PRIMARY, FIELD, FIELD_LABEL } from '@/components/ui/styles';
 import type { ToastType } from '@/components/ui/Toast';
+import { CheckLabel, Flag, ROW_BTN_DANGER, Section } from './ui';
 import { fmtDateTime, fmtEta } from '@/config/reportShare';
 
 interface LinkRow {
@@ -62,29 +65,28 @@ export default function ShareLinksSection({ notify }: { notify: (msg: string, ty
       cell: ({ row: { original: l } }) => (
         <>
           <div className="font-bold">{target(l)}</div>
-          <div className="text-gray-500">{subOf(l)} · <a href={l.url} target="_blank" rel="noopener noreferrer" className="underline">buka</a></div>
+          <div className="text-mute">{subOf(l)} · <a href={l.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-tap items-center font-bold text-ink underline underline-offset-4 lg:min-h-0">buka</a></div>
         </>
       ),
     }),
     col.accessor(l => (l.scope === 'order' ? 'Per PO' : l.scope === 'dock' ? 'Loading dock' : 'Per armada'), { id: 'scope', header: 'Jenis', meta: { filter: 'select' } }),
     col.accessor('created_at', {
       header: 'Dibuat', sortDescFirst: true,
-      cell: ({ row: { original: l } }) => <>{fmtDateTime(l.created_at)}<div className="text-gray-500">{l.created_by}</div></>,
+      cell: ({ row: { original: l } }) => <>{fmtDateTime(l.created_at)}<div className="text-mute">{l.created_by}</div></>,
     }),
     col.accessor('created_by', { header: 'Pembuat', meta: { filter: 'select' } }),
     col.accessor('view_count', {
       header: 'Dilihat', meta: { filter: 'range', className: 'tabular-nums' },
-      cell: ({ row: { original: l } }) => <>{l.view_count}×{l.last_viewed_at && <div className="text-gray-500">{fmtDateTime(l.last_viewed_at)}</div>}</>,
+      cell: ({ row: { original: l } }) => <>{l.view_count}×{l.last_viewed_at && <div className="text-mute">{fmtDateTime(l.last_viewed_at)}</div>}</>,
     }),
     col.accessor(l => (l.revoked_at ? 'Dicabut' : 'Aktif'), {
       id: 'status', header: 'Status', meta: { filter: 'select' },
-      cell: ({ row: { original: l } }) => (l.revoked_at ? <span className="text-red-700 font-bold">Dicabut {fmtDateTime(l.revoked_at)}</span> : <span className="text-green-700 font-bold">Aktif</span>),
+      cell: ({ row: { original: l } }) => (l.revoked_at ? <Flag tone="error">Dicabut {fmtDateTime(l.revoked_at)}</Flag> : <Flag tone="success">Aktif</Flag>),
     }),
     col.display({
       id: 'aksi', header: 'Aksi', meta: { align: 'center' }, enableHiding: false,
       cell: ({ row: { original: l } }) => !l.revoked_at && (
-        <button type="button" onClick={() => revoke(l)} disabled={busyId === l.id}
-          className="px-3 min-h-9 rounded-md bg-red-600 text-white font-bold disabled:opacity-60">{busyId === l.id ? '⏳' : 'Cabut'}</button>
+        <button type="button" onClick={() => revoke(l)} disabled={busyId === l.id} className={ROW_BTN_DANGER}>{busyId === l.id ? 'Mencabut...' : 'Cabut'}</button>
       ),
     }),
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -92,18 +94,14 @@ export default function ShareLinksSection({ notify }: { notify: (msg: string, ty
   const table = useDataTable({ data: links, columns, getRowId: l => l.id, initialVisibility: { scope: false, created_by: false } });
 
   return (
-    <section className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 mb-4">
-      <h2 className="font-bold text-base text-gray-900 mb-1">Tautan Laporan Bukti Publik</h2>
-      <p className="text-xs text-gray-500 mb-3">Tautan yang dibagikan ke WhatsApp (bisa dibuka tanpa login). Cabut tautan kalau tersebar ke pihak yang tidak berhak.</p>
-
-      <form className="flex flex-wrap gap-2 mb-3" onSubmit={e => { e.preventDefault(); load(q, showRevoked); }}>
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Cari No. PO / ID armada / ID dock di database (maks 200 link terbaru)"
-          className="flex-1 min-w-[180px] min-h-10 border border-gray-300 rounded-md px-3 font-semibold" />
-        <label className="flex items-center gap-2 text-xs font-semibold text-gray-600">
-          <input type="checkbox" checked={showRevoked} onChange={e => { setShowRevoked(e.target.checked); load(q, e.target.checked); }} className="w-4 h-4 accent-gray-900" />
-          Tampilkan yang sudah dicabut
-        </label>
-        <button type="submit" disabled={loading} className="px-4 min-h-10 rounded-md bg-amber-600 text-white text-xs font-bold disabled:opacity-60">{loading ? '⏳' : '🔍 Cari'}</button>
+    <Section title="Tautan Laporan Bukti Publik" note="Dibagikan ke WhatsApp dan bisa dibuka tanpa login. Cabut tautan kalau tersebar ke pihak yang tidak berhak.">
+      <form className="mb-3 flex flex-wrap items-end gap-x-3 gap-y-1" onSubmit={e => { e.preventDefault(); load(q, showRevoked); }}>
+        <div className="min-w-0 flex-1 basis-60">
+          <label className={FIELD_LABEL} htmlFor="sl-q">Cari di database (maks 200 tautan terbaru)</label>
+          <input id="sl-q" value={q} onChange={e => setQ(e.target.value)} placeholder="No. PO / ID armada / ID dock" className={FIELD} />
+        </div>
+        <button type="submit" disabled={loading} className={`${BTN_PRIMARY} max-sm:w-full`}><Search size={16} aria-hidden /> {loading ? 'Mencari...' : 'Cari'}</button>
+        <CheckLabel checked={showRevoked} onChange={on => { setShowRevoked(on); load(q, on); }}>Tampilkan yang sudah dicabut</CheckLabel>
       </form>
 
       <DataTable
@@ -114,6 +112,6 @@ export default function ShareLinksSection({ notify }: { notify: (msg: string, ty
         emptyText="Belum ada link."
         rowClassName={() => 'align-top'}
       />
-    </section>
+    </Section>
   );
 }

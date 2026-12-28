@@ -7,7 +7,9 @@ import {
   asOfFromFilename, daysBetween, fmtDate, ibStaleness, loadFumigationLimit, parseInventoryRows, saveFumigationLimit,
   type IbImportResult, type SnapshotMeta,
 } from '@/lib/inventory';
+import { ACT_PRIMARY, BTN_SECONDARY, FIELD, FIELD_LABEL } from '@/components/ui/styles';
 import type { ToastType } from '@/components/ui/Toast';
+import { Bar, DropZone, Figures, Flag, Notice, ROW, Section, TABLE, TABLE_BOX, THEAD } from './ui';
 
 interface Props {
   notify: (msg: string, type?: ToastType) => void;
@@ -100,116 +102,101 @@ export default function InventoryImportSection({ notify }: Props) {
     } finally { setUploading(false); setProgress(null); }
   };
 
-  const inp = 'min-h-11 border-2 border-gray-300 rounded-lg px-3 font-semibold bg-white';
-
   return (
-    <section className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 mb-4">
-      <Suspense fallback={<div className="p-4 text-gray-400">Memuat data IB...</div>}>  
-      <h2 className="font-bold text-base text-gray-900 mb-2">Inventory Balance (WMS) &amp; Aturan Fumigasi</h2>
-
-      {/* STATUS IB AKTIF */}
-      <div className={`rounded-lg border p-3 mb-3 text-sm ${current ? (stale.stale ? 'bg-red-50 border-red-200' : 'bg-green-50 border-green-200') : 'bg-amber-50 border-amber-200'}`}>
+    <Section title="Inventory Balance">
+      <Suspense fallback={<div className="py-4 text-mute">Memuat data IB...</div>}>
+        {/* STATUS IB AKTIF */}
         {current ? (
-          <>
-            <div className="font-bold">IB aktif: per {fmtDate(current.as_of_date)} <span className="font-normal text-gray-600">· {nf(current.row_count)} baris</span></div>
-            <div className="text-xs text-gray-600">Diunggah {current.finalized_at ? new Date(current.finalized_at).toLocaleString('id-ID') : '-'} oleh {current.uploaded_by} · {current.source_file}</div>
-            {stale.stale && <div className="text-xs text-red-700 font-bold mt-1">⚠️ IB sudah {stale.days} hari tidak di-update. Pengecekan fumigasi memakai data lama.</div>}
-          </>
-        ) : <div className="font-bold text-amber-900">Belum ada IB aktif. Upload file IB di bawah.</div>}
-      </div>
+          <div className="mb-4">
+            <p className="text-body text-ink"><strong className="font-extrabold">IB aktif: per {fmtDate(current.as_of_date)}</strong> · {nf(current.row_count)} baris</p>
+            <p className="break-words text-note text-mute">Diunggah {current.finalized_at ? new Date(current.finalized_at).toLocaleString('id-ID') : '-'} oleh {current.uploaded_by} · {current.source_file}</p>
+            {stale.stale && <Notice tone="error" className="mt-2"><strong>IB sudah {stale.days} hari tidak di-update.</strong> Pengecekan fumigasi memakai data lama.</Notice>}
+          </div>
+        ) : <Notice tone="warning" className="mb-4"><strong>Belum ada IB aktif.</strong> Upload file IB di bawah.</Notice>}
 
-      {/* BATAS FUMIGASI */}
-      <div className="flex flex-wrap items-end gap-2 mb-4 pb-4 border-b border-dashed border-gray-300">
-        <div>
-          <label className="block text-xs font-bold text-gray-500 mb-1">Batas umur fumigasi sampai tanggal pengiriman (hari)</label>
-          <input type="number" min={1} max={365} value={limitInput} onChange={e => setLimitInput(e.target.value)} className={`${inp} w-32`} />
+        {/* IMPORT */}
+        <DropZone inputRef={fileRef} onFile={onFile} disabled={parsing || uploading}
+          label={parsing ? 'Membaca file...' : 'Pilih file Inventory Balance'}
+          hint={parsing ? '±5-15 detik untuk 20 ribu baris' : 'Export Inventory Balance IB dari WMS (.xlsx, .xls, .csv), atau seret filenya ke sini'} />
+        <p className="mt-2 text-note text-mute">Upload baru menggantikan IB aktif; 3 snapshot terakhir disimpan. Baris kosong di akhir file dilewati.</p>
+
+        {result && (
+          <div className="mt-4">
+            <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+              <p className="min-w-0 text-note text-mute">File: <strong className="break-all text-ink">{fileName}</strong></p>
+              <div className="w-full sm:w-48">
+                <label className={FIELD_LABEL} htmlFor="ib-asof">Data IB per tanggal</label>
+                <input id="ib-asof" type="date" value={asOf} onChange={e => setAsOf(e.target.value)} className={FIELD} />
+              </div>
+            </div>
+
+            <Figures className="mb-3" items={[
+              { label: 'Baris', value: nf(result.rows.length) }, { label: 'SKU / LOT', value: nf(result.stats.skus) },
+              { label: 'Stok tersedia (BOX)', value: nf(result.stats.availedTotal) }, { label: 'Tanpa tgl fumigasi', value: nf(result.stats.noDate) },
+            ]} />
+
+            <Notice tone="warning" className="mb-3">
+              Pada tanggal {fmtDate(asOf)}, <strong>{nf(result.stats.overLimitAvailed)} BOX</strong> stok tersedia sudah berumur &gt; {limit} hari sejak fumigasi.
+              {result.skipped > 0 && <span className="block text-mute">{result.skipped} baris tanpa SKU dilewati.</span>}
+              {result.invalidDates > 0 && <span className="block font-bold text-bad-ink">{result.invalidDates} tanggal fumigasi tidak terbaca (dianggap kosong).</span>}
+              {olderThanCurrent && <span className="block font-bold text-bad-ink">File ini lebih lama dari IB aktif ({fmtDate(current!.as_of_date)}).</span>}
+            </Notice>
+
+            <div className={`${TABLE_BOX} mb-3`}>
+              <table className={TABLE}>
+                <thead className={THEAD}><tr><th>Customer ID</th><th className="!text-right">Baris</th><th className="!text-right">Stok tersedia</th><th className="!text-right">Tanpa tgl fumigasi</th></tr></thead>
+                <tbody className="tabular-nums">
+                  {result.stats.byCustomer.map(c => (
+                    <tr key={c.customer} className={ROW}><td className="font-bold">{c.customer}</td><td className="text-right">{nf(c.rows)}</td><td className="text-right">{nf(c.availed)}</td><td className="text-right">{nf(c.noDate)}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {progress && (
+              <div className="mb-3" role="status">
+                <p className="mb-1 text-note font-bold text-ink">{progress.phase}: {nf(progress.done)} / {nf(progress.total)}</p>
+                <Bar pct={Math.round((progress.done / Math.max(1, progress.total)) * 100)} className="h-3" />
+              </div>
+            )}
+
+            <button type="button" onClick={upload} disabled={!canUpload} className={ACT_PRIMARY}>
+              {uploading ? 'Mengunggah...' : `Jadikan IB Aktif (${nf(result.rows.length)} baris)`}
+            </button>
+          </div>
+        )}
+
+        {/* BATAS FUMIGASI */}
+        <div className="mt-6">
+          <label className={FIELD_LABEL} htmlFor="ib-limit">Batas umur fumigasi sampai tanggal pengiriman (hari)</label>
+          <div className="flex gap-2">
+            <input id="ib-limit" type="number" min={1} max={365} value={limitInput} onChange={e => setLimitInput(e.target.value)} className={`${FIELD} !w-28`} />
+            <button type="button" onClick={saveLimit} disabled={String(limit) === limitInput} className={BTN_SECONDARY}>Simpan batas</button>
+          </div>
+          <p className="mt-1 text-note text-mute">Boleh dipakai bila (tanggal pengiriman − tanggal fumigasi) ≤ batas. Sekarang: <strong className="text-ink">{limit} hari</strong>.</p>
         </div>
-        <button onClick={saveLimit} disabled={String(limit) === limitInput} className="px-4 min-h-11 rounded-lg bg-gray-900 text-white font-bold text-xs disabled:opacity-40">Simpan</button>
-        <p className="text-[11px] text-gray-500 w-full">Aturan: boleh dipakai bila (tanggal pengiriman − tanggal fumigasi) ≤ batas. Sekarang: <strong>{limit} hari</strong>.</p>
-      </div>
 
-      {/* IMPORT */}
-      <p className="text-xs text-gray-500 mb-2">
-        Upload export <strong>Inventory Balance IB</strong> dari WMS (harian / akhir shift). Upload baru menggantikan IB aktif secara atomik; 3 snapshot terakhir disimpan. Baris kosong di akhir file dilewati otomatis.
-      </p>
-      <div onClick={() => !parsing && !uploading && fileRef.current?.click()} onDragOver={e => e.preventDefault()}
-        onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f && !parsing && !uploading) onFile(f); }}
-        className="border-2 border-dashed border-amber-500 bg-amber-50 rounded-lg p-6 text-center cursor-pointer font-bold text-gray-800">
-        {parsing ? '⏳ Membaca file (±5-15 detik untuk 20 ribu baris)...' : '📦 Drag & Drop / Klik untuk Upload File Inventory Balance'}
-        <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) onFile(f); }} />
-      </div>
-
-      {result && (
-        <div className="mt-3">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-3">
-            <div className="sm:col-span-2 text-xs text-gray-600 flex items-end">File: <strong className="ml-1 break-all">{fileName}</strong></div>
-            <div>
-              <label className="block text-xs font-bold text-gray-500 mb-1">Data IB per tanggal</label>
-              <input type="date" value={asOf} onChange={e => setAsOf(e.target.value)} className={`${inp} w-full`} />
+        {/* RIWAYAT */}
+        {snaps.length > 0 && (
+          <div className="mt-6">
+            <h3 className="mb-1 text-note font-extrabold text-ink">Riwayat snapshot</h3>
+            <div className={TABLE_BOX}>
+              <table className={TABLE}>
+                <tbody>
+                  {snaps.map(s => (
+                    <tr key={s.id} className={ROW}>
+                      <td className="font-bold">per {fmtDate(s.as_of_date)}</td><td>{nf(s.row_count)} baris</td>
+                      <td>{s.is_current ? <Flag tone="success">Aktif</Flag> : <span className="text-mute">arsip ({daysBetween(s.as_of_date, current?.as_of_date ?? s.as_of_date)} hr lebih lama)</span>}</td>
+                      <td className="text-mute">{s.finalized_at ? new Date(s.finalized_at).toLocaleString('id-ID') : '-'} · {s.uploaded_by}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
-
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">
-            {[
-              ['Baris', nf(result.rows.length)], ['SKU / LOT', nf(result.stats.skus)],
-              ['Stok tersedia (BOX)', nf(result.stats.availedTotal)], ['Tanpa tgl fumigasi', nf(result.stats.noDate)],
-            ].map(([k, v]) => (
-              <div key={k} className="rounded-md bg-gray-50 border border-gray-200 p-2"><div className="text-[11px] text-gray-500 font-bold uppercase">{k}</div><div className="text-lg font-extrabold">{v}</div></div>
-            ))}
-          </div>
-
-          <div className="mb-3 p-2 rounded-md bg-amber-50 border border-amber-200 text-xs text-amber-900 font-semibold">
-            Pada tanggal {fmtDate(asOf)}, <strong>{nf(result.stats.overLimitAvailed)} BOX</strong> stok tersedia sudah berumur &gt; {limit} hari sejak fumigasi.
-            {result.skipped > 0 && <span className="block text-gray-600 font-normal">{result.skipped} baris tanpa SKU dilewati.</span>}
-            {result.invalidDates > 0 && <span className="block text-red-700">⚠️ {result.invalidDates} tanggal fumigasi tidak terbaca (dianggap kosong).</span>}
-            {olderThanCurrent && <span className="block text-red-700">⚠️ File ini lebih lama dari IB aktif ({fmtDate(current!.as_of_date)}).</span>}
-          </div>
-
-          <div className="overflow-auto border border-gray-200 rounded-md mb-3">
-            <table className="w-full text-xs">
-              <thead className="bg-gray-900 text-white"><tr><th className="p-2 text-left">Customer ID</th><th className="p-2 text-left">Baris</th><th className="p-2 text-left">Stok tersedia</th><th className="p-2 text-left">Tanpa tgl fumigasi</th></tr></thead>
-              <tbody>
-                {result.stats.byCustomer.map(c => (
-                  <tr key={c.customer} className="border-b"><td className="p-2 font-bold">{c.customer}</td><td className="p-2">{nf(c.rows)}</td><td className="p-2">{nf(c.availed)}</td><td className="p-2">{nf(c.noDate)}</td></tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {progress && (
-            <div className="mb-3">
-              <div className="text-xs font-bold text-gray-600 mb-1">{progress.phase}: {nf(progress.done)} / {nf(progress.total)}</div>
-              <div className="bg-gray-200 rounded h-3 overflow-hidden"><div className="h-full bg-amber-600 transition-all" style={{ width: `${Math.round((progress.done / Math.max(1, progress.total)) * 100)}%` }} /></div>
-            </div>
-          )}
-
-          <button onClick={upload} disabled={!canUpload} className="w-full min-h-12 rounded-lg bg-green-700 text-white font-bold text-sm disabled:opacity-50">
-            {uploading ? '⏳ Mengunggah...' : `💾 Jadikan IB Aktif (${nf(result.rows.length)} baris)`}
-          </button>
-        </div>
-      )}
-
-      {/* RIWAYAT */}
-      {snaps.length > 0 && (
-        <div className="mt-4">
-          <div className="text-xs font-bold text-gray-500 mb-1">Riwayat snapshot terakhir</div>
-          <div className="overflow-auto border border-gray-200 rounded-md">
-            <table className="w-full text-xs whitespace-nowrap">
-              <tbody>
-                {snaps.map(s => (
-                  <tr key={s.id} className="border-b">
-                    <td className="p-2 font-bold">per {fmtDate(s.as_of_date)}</td><td className="p-2">{nf(s.row_count)} baris</td>
-                    <td className="p-2 text-gray-500">{s.finalized_at ? new Date(s.finalized_at).toLocaleString('id-ID') : '-'} · {s.uploaded_by}</td>
-                    <td className="p-2">{s.is_current ? <span className="px-2 py-0.5 rounded bg-green-100 text-green-900 font-bold">AKTIF</span> : <span className="text-gray-400">arsip ({daysBetween(s.as_of_date, current?.as_of_date ?? s.as_of_date)} hr lebih lama)</span>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-    </Suspense>
-    </section>
+        )}
+      </Suspense>
+    </Section>
   );
 }
 

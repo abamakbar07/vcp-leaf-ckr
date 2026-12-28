@@ -3,9 +3,11 @@
 // Data diambil sekali per bulan + WH; Excel bulanan (default tanpa foto, hanya link) dan ZIP foto dipecah per bagian
 // supaya memori browser aman (semua foto 1 ZIP ada di RAM sebelum diunduh).
 import { useMemo, useState } from 'react';
+import { Check, Download } from 'lucide-react';
 import type { ToastType } from '@/components/ui/Toast';
-import { BTN, BTN_PRIMARY, BTN_SECONDARY, FIELD, FIELD_LABEL } from '@/components/ui/styles';
+import { BTN_PRIMARY, BTN_SECONDARY, FIELD, FIELD_LABEL } from '@/components/ui/styles';
 import { fmtDate } from '@/config/reportShare';
+import { CheckLabel, Section } from './ui';
 import {
   ZIP_PART_MAX_PHOTOS, downloadMonitoringExcel, downloadMonitoringZip, fetchMonthlyMonitoringReport, reportPhotoUrls, splitZipParts,
 } from '@/lib/monitoringReportExport';
@@ -73,53 +75,45 @@ export default function MonthlyMonitoringReportSection({ orders, notify }: Props
   };
 
   return (
-    <section className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 mb-4">
-      <h2 className="font-bold text-base text-gray-900 mb-0.5">🧾 Report Monitoring Terpadu &amp; Foto Evidence (Bulanan)</h2>
-      <p className="text-xs text-gray-500 mb-3">
-        Format <b>EVIDENCE MONITORING MATERIAL</b> untuk satu bulan per warehouse, dikelompokkan per tanggal order.
-        ZIP berisi foto asli per tanggal &gt; PO (nama file sesuai kolom template) plus Excel bagian itu; kalau foto banyak,
-        ZIP dipecah per rentang tanggal (maks ±{ZIP_PART_MAX_PHOTOS} foto per file).
-      </p>
-
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 items-end">
-        <div><label className={FIELD_LABEL}>Bulan</label>
-          <input type="month" value={month} onChange={e => { setMonth(e.target.value); reset(); }} className={FIELD} disabled={!!busy} /></div>
-        <div><label className={FIELD_LABEL}>Warehouse</label>
-          <select value={wh} onChange={e => { setWh(e.target.value); reset(); }} className={FIELD} disabled={!!busy}>
+    <Section title="Report Monitoring Bulanan"
+      note={<>Report Monitoring Terpadu dan foto evidence, format <b>EVIDENCE MONITORING MATERIAL</b>, per bulan dan warehouse. ZIP berisi foto asli per tanggal &gt; PO plus Excel-nya; kalau foto banyak, ZIP dipecah (maks ±{ZIP_PART_MAX_PHOTOS} foto per file).</>}>
+      <div className="grid grid-cols-2 items-end gap-2 sm:flex sm:flex-wrap">
+        <div className="min-w-0 sm:w-44"><label className={FIELD_LABEL} htmlFor="mr-month">Bulan</label>
+          <input id="mr-month" type="month" value={month} onChange={e => { setMonth(e.target.value); reset(); }} className={FIELD} disabled={!!busy} /></div>
+        <div className="min-w-0 sm:w-44"><label className={FIELD_LABEL} htmlFor="mr-wh">Warehouse</label>
+          <select id="mr-wh" value={wh} onChange={e => { setWh(e.target.value); reset(); }} className={FIELD} disabled={!!busy}>
             {whs.map(x => <option key={x} value={x}>{x}</option>)}
             <option value="ALL">-- SEMUA WH --</option>
           </select></div>
-        <div className="col-span-2 md:col-span-2">
-          <button onClick={prepare} disabled={!!busy} className={`${BTN_PRIMARY} w-full md:w-auto`}>
-            {busy === 'prepare' ? '⏳ Mengambil data...' : '🔎 Siapkan Report'}
-          </button>
-        </div>
+        <button type="button" onClick={prepare} disabled={!!busy} className={`${report ? BTN_SECONDARY : BTN_PRIMARY} max-sm:col-span-2`}>
+          {busy === 'prepare' ? 'Mengambil data...' : 'Siapkan Report'}
+        </button>
       </div>
 
       {report && report.rows.length > 0 && (
-        <div className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3 space-y-3">
-          <p className="text-xs font-semibold text-gray-700">
+        <div className="mt-4 space-y-3 border-t border-line pt-3">
+          <p className="text-note text-mute">
             {fmtDate(report.from)} s.d. {fmtDate(report.to)} · WH {report.wh === 'ALL' ? 'semua' : report.wh} ·{' '}
-            <b>{report.rows.length} PO</b> di {days} tanggal · <b>{photoCount} foto</b> (±{Math.round(photoCount * 0.12)} MB)
+            <b className="text-ink">{report.rows.length} PO</b> di {days} tanggal · <b className="text-ink">{photoCount} foto</b> (±{Math.round(photoCount * 0.12)} MB)
           </p>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-2 text-xs font-semibold text-gray-700 mr-2">
-              <input type="checkbox" checked={withPhotos} onChange={e => setWithPhotos(e.target.checked)} disabled={!!busy} />
-              Tampilkan foto di Excel {photoCount > ZIP_PART_MAX_PHOTOS && <span className="text-amber-700">(lama, {photoCount} foto)</span>}
-            </label>
-            <button onClick={excel} disabled={!!busy} className={`${BTN} bg-green-700 text-white`}>
-              {busy === 'excel' ? '⏳ Menyiapkan...' : '📊 Download Excel Bulanan'}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <button type="button" onClick={excel} disabled={!!busy} className={`${BTN_PRIMARY} max-sm:w-full`}>
+              <Download size={16} aria-hidden /> {busy === 'excel' ? 'Menyiapkan...' : 'Unduh Excel Bulanan'}
             </button>
+            <CheckLabel checked={withPhotos} onChange={setWithPhotos} disabled={!!busy}>
+              Tampilkan foto di Excel {photoCount > ZIP_PART_MAX_PHOTOS && <span className="text-warn-ink">(lama, {photoCount} foto)</span>}
+            </CheckLabel>
           </div>
 
           <div>
-            <p className="text-xs font-bold text-gray-500 mb-1">ZIP foto evidence{parts.length > 1 ? ` (${parts.length} bagian, unduh satu per satu)` : ''}</p>
-            {photoCount === 0 ? <p className="text-xs text-gray-500">Belum ada foto evidence di bulan ini.</p> : (
+            <h3 className="mb-1 text-note font-extrabold text-ink">ZIP foto evidence{parts.length > 1 ? ` (${parts.length} bagian, unduh satu per satu)` : ''}</h3>
+            {photoCount === 0 ? <p className="text-note text-mute">Belum ada foto evidence di bulan ini.</p> : (
               <div className="flex flex-wrap gap-2">
                 {parts.map(p => (
-                  <button key={p.no} onClick={() => zipPart(p.no)} disabled={!!busy || p.photos === 0} className={BTN_SECONDARY}>
-                    {busy === `zip-${p.no}` ? '⏳' : doneParts.includes(p.no) ? '✅' : '🗂️'}{' '}
+                  <button type="button" key={p.no} onClick={() => zipPart(p.no)} disabled={!!busy || p.photos === 0} className={BTN_SECONDARY}>
+                    {doneParts.includes(p.no) ? <Check size={16} strokeWidth={3} aria-label="Sudah diunduh" className="text-ok-ink" /> : <Download size={16} aria-hidden />}
+                    {busy === `zip-${p.no}` ? 'Menyiapkan ' : ''}
                     {parts.length > 1 ? `Bagian ${p.no}: ` : ''}{fmtDate(p.report.from)}{p.report.to !== p.report.from ? ` – ${fmtDate(p.report.to)}` : ''} · {p.photos} foto
                   </button>
                 ))}
@@ -128,7 +122,7 @@ export default function MonthlyMonitoringReportSection({ orders, notify }: Props
           </div>
         </div>
       )}
-      {progress && <p className="mt-2 text-xs text-gray-600 font-semibold">{progress}</p>}
-    </section>
+      {progress && <p role="status" className="mt-2 text-note font-bold text-ink">{progress}</p>}
+    </Section>
   );
 }

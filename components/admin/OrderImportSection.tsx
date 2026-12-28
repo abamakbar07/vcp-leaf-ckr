@@ -2,9 +2,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Download } from 'lucide-react';
 import { existingOrderKeys, importOrders } from '@/lib/orders';
 import { getVal, parseExcelDate, parseExcelTime, parseQtyCell, readFirstSheetRows, writeWorkbook, ORDER_TEMPLATE } from '@/lib/excel';
+import { ACT_PRIMARY, BTN_SECONDARY } from '@/components/ui/styles';
 import type { ToastType } from '@/components/ui/Toast';
+import { DropZone, Flag, Notice, ROW, Section, TABLE, TABLE_BOX, THEAD } from './ui';
 
 interface Props {
   skuMap: Map<string, number>;
@@ -106,89 +109,71 @@ export default function OrderImportSection({ skuMap, onSaved, notify }: Props) {
   };
 
   return (
-    <section className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 mb-4">
-      <div className="flex flex-wrap justify-between items-center gap-2 mb-2">
-        <h2 className="font-bold text-base text-gray-900">2. Import Order HMS (Excel / CSV)</h2>
-        <div className="flex gap-2">
-          <button onClick={() => writeWorkbook([{ name: 'Order Import', rows: ORDER_TEMPLATE }], 'Template_Order_HMS.xlsx')} className="px-3 min-h-10 rounded-md border border-gray-300 text-xs font-bold bg-white">📥 Template</button>
-          {canSave && (
-            <button onClick={save} disabled={saving} className="px-3 min-h-10 rounded-md bg-green-700 text-white text-xs font-bold disabled:opacity-60">
-              {saving ? '⏳ Menyimpan...' : '💾 Simpan Order ke Database'}
-            </button>
-          )}
-        </div>
-      </div>
-      <p className="text-xs text-gray-500 mb-2">
-        Wajib: <strong>PO Number, SKU / Lot Code, Qty (CT)</strong>. Opsional: WHID, Arrival Date, Arrival Time (RIT), Blend. Semua SKU harus sudah terdaftar di SKU Master.
-      </p>
-
-      <div onClick={() => fileRef.current?.click()}
-        onDragOver={e => e.preventDefault()}
-        onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) onFile(f); }}
-        className="border-2 border-dashed border-amber-500 bg-amber-50 rounded-lg p-6 text-center cursor-pointer font-bold text-gray-800">
-        📁 Drag &amp; Drop / Klik untuk Upload File Order
-        <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) onFile(f); }} />
-      </div>
+    <Section title="Import Order HMS"
+      note={<>Wajib: <strong>PO Number, SKU / Lot Code, Qty (CT)</strong>. Opsional: WHID, Arrival Date, Arrival Time (RIT), Blend. Semua SKU harus sudah terdaftar di SKU Master.</>}
+      actions={
+        <button type="button" onClick={() => writeWorkbook([{ name: 'Order Import', rows: ORDER_TEMPLATE }], 'Template_Order_HMS.xlsx')} className={BTN_SECONDARY}><Download size={16} aria-hidden /> Template</button>
+      }>
+      <DropZone inputRef={fileRef} onFile={onFile} label="Pilih file order" hint="Excel atau CSV, atau seret filenya ke sini" />
 
       {badQty.length > 0 && (
-        <div className="mt-3 p-2 rounded-md bg-red-50 border border-red-200 text-red-800 text-xs font-semibold">
-          ❌ ORDER DITOLAK: qty tidak valid di {badQty.length} baris. Belum ada yang disimpan. Perbaiki di file lalu upload ulang.
+        <Notice tone="error" role="alert" className="mt-3">
+          <strong>ORDER DITOLAK: qty tidak valid di {badQty.length} baris. Belum ada yang disimpan.</strong> Perbaiki di file lalu upload ulang.
           Isi angka lebih dari 0; desimal pakai koma (12,5) dan ribuan tanpa titik (1250).
-          <ul className="mt-1 max-h-48 overflow-auto font-normal">
-            {badQty.map(b => <li key={b.no}>Baris {b.no}: <strong>{b.value}</strong> (PO {b.po}, LOT {b.lot})</li>)}
+          <ul className="mt-1.5 max-h-48 overflow-auto border-t border-line">
+            {badQty.map(b => <li key={b.no} className="border-b border-line py-1">Baris {b.no}: <strong className="text-bad-ink">{b.value}</strong> (PO {b.po}, LOT {b.lot})</li>)}
           </ul>
-        </div>
+        </Notice>
       )}
 
       {draft.length > 0 && (
-        <div className="mt-3">
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm mb-2">
-            <span><strong>{check.poCount}</strong> PO</span>
-            <span><strong>{draft.length}</strong> baris LOT</span>
-            <span><strong>{+check.totalCt.toFixed(2)}</strong> CT</span>
-            {check.updateCount > 0 && <span className="text-orange-700 font-bold">♻️ {check.updateCount} PO sudah ada (item akan diganti)</span>}
+        <div className="mt-4">
+          <div className="mb-2 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-body">
+            <span><strong className="text-title">{check.poCount}</strong> PO</span>
+            <span><strong className="text-title">{draft.length}</strong> baris LOT</span>
+            <span><strong className="text-title">{+check.totalCt.toFixed(2)}</strong> CT</span>
           </div>
-          {check.missing.size > 0 && (
-            <div className="mb-2 p-2 rounded-md bg-red-50 border border-red-200 text-red-800 text-xs font-semibold">
-              ❌ ORDER DITOLAK: {check.missing.size} SKU belum terdaftar: [{Array.from(check.missing).join(', ')}]. Upload SKU Master dulu.
-            </div>
-          )}
-          {check.badDates.size > 0 && (
-            <div className="mb-2 p-2 rounded-md bg-red-50 border border-red-200 text-red-800 text-xs font-semibold">
-              ❌ Format tanggal tidak valid: [{Array.from(check.badDates).join(', ')}]. Gunakan YYYY-MM-DD.
-            </div>
-          )}
+          <div className="mb-3 space-y-2">
+            {check.updateCount > 0 && <Notice tone="warning"><strong>{check.updateCount} PO sudah ada (item akan diganti).</strong></Notice>}
+            {check.missing.size > 0 && (
+              <Notice tone="error" role="alert">
+                <strong>ORDER DITOLAK: {check.missing.size} SKU belum terdaftar:</strong> [{Array.from(check.missing).join(', ')}]. Upload SKU Master dulu.
+              </Notice>
+            )}
+            {check.badDates.size > 0 && (
+              <Notice tone="error" role="alert"><strong>Format tanggal tidak valid:</strong> [{Array.from(check.badDates).join(', ')}]. Gunakan YYYY-MM-DD.</Notice>
+            )}
+            {canSave && <Notice tone="success">Seluruh SKU terdaftar, qty dan format tanggal valid. Siap disimpan.</Notice>}
+          </div>
           {canSave && (
-            <div className="mb-2 p-2 rounded-md bg-green-50 border border-green-200 text-green-800 text-xs font-semibold">
-              ✅ Seluruh SKU terdaftar, qty dan format tanggal valid. Siap disimpan.
-            </div>
+            <button type="button" onClick={save} disabled={saving} className={`${ACT_PRIMARY} mb-3`}>
+              {saving ? 'Menyimpan...' : 'Simpan Order ke Database'}
+            </button>
           )}
-          <div className="max-h-80 overflow-auto border border-gray-200 rounded-md">
-            <table className="w-full text-xs whitespace-nowrap">
-              <thead className="bg-gray-900 text-white sticky top-0">
-                <tr><th className="p-2 text-left">WHID</th><th className="p-2 text-left">PO</th><th className="p-2 text-left">LOT</th><th className="p-2 text-left">Qty (CT)</th><th className="p-2 text-left">Tgl</th><th className="p-2 text-left">RIT</th><th className="p-2 text-left">Blend</th></tr>
-              </thead>
+          <div className={`${TABLE_BOX} max-h-80`}>
+            <table className={TABLE}>
+              <thead className={THEAD}><tr><th>WHID</th><th>PO</th><th>LOT</th><th>Qty (CT)</th><th>Tgl</th><th>RIT</th><th>Blend</th></tr></thead>
               <tbody>
                 {draft.slice(0, SHOW_LIMIT).map(d => {
                   const bad = !skuMap.has(d.lot_code);
                   return (
-                    <tr key={`${d.po_number}${d.arrival_time}${d.lot_code}`} className={`border-b ${bad ? 'bg-red-50' : ''}`}>
-                      <td className="p-2 font-bold">{d.wh_id}</td>
-                      <td className="p-2 font-bold">{d.po_number}</td>
-                      <td className={`p-2 font-bold ${bad ? 'text-red-600' : ''}`}>{d.lot_code}{bad && <span className="ml-1 px-1.5 py-0.5 rounded bg-red-100 text-red-800 text-[10px]">⚠️ SKU UNREGISTERED</span>}</td>
-                      <td className="p-2">{d.qty_usage_ct}</td>
-                      <td className={`p-2 ${DATE_OK.test(d.arrival_date) ? '' : 'text-red-600 font-bold'}`}>{d.arrival_date}</td>
-                      <td className="p-2">{d.arrival_time}</td>
-                      <td className="p-2">{d.blend_code}</td>
+                    <tr key={`${d.po_number}${d.arrival_time}${d.lot_code}`} className={ROW}>
+                      <td>{d.wh_id}</td>
+                      <td className="font-bold">{d.po_number}</td>
+                      <td className="font-bold">{bad ? <Flag tone="error">{d.lot_code} (SKU belum terdaftar)</Flag> : d.lot_code}</td>
+                      <td className="tabular-nums">{d.qty_usage_ct}</td>
+                      <td>{DATE_OK.test(d.arrival_date) ? d.arrival_date : <Flag tone="error">{d.arrival_date || 'kosong'}</Flag>}</td>
+                      <td>{d.arrival_time}</td>
+                      <td>{d.blend_code}</td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
-          {draft.length > SHOW_LIMIT && <p className="text-xs text-gray-500 mt-1">Menampilkan {SHOW_LIMIT} dari {draft.length} baris (semua tetap divalidasi dan disimpan).</p>}
+          {draft.length > SHOW_LIMIT && <p className="mt-1 text-note text-mute">Menampilkan {SHOW_LIMIT} dari {draft.length} baris (semua tetap divalidasi dan disimpan).</p>}
         </div>
       )}
-    </section>
+    </Section>
   );
 }

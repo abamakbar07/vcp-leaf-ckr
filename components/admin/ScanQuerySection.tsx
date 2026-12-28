@@ -1,8 +1,10 @@
 'use client';
 // Query data scan (vcp-op-scan_logs JOIN vcp-op-orders) berdasarkan tanggal kirim from - to, dengan unduh Excel.
 import { useState } from 'react';
+import { Download, Search } from 'lucide-react';
 import type { ToastType } from '@/components/ui/Toast';
 import { BTN_PRIMARY, BTN_SECONDARY, FIELD, FIELD_LABEL } from '@/components/ui/styles';
+import { ROW, Section, TABLE, TABLE_BOX, THEAD } from './ui';
 import { writeWorkbook } from '@/lib/excel';
 import { fetchScanQuery, todayLocal } from '@/lib/orders';
 import { SCAN_QUERY_COLUMNS, type ScanQueryCell, type ScanQueryColumn, type ScanQueryRow } from '@/lib/scanQuery';
@@ -27,9 +29,9 @@ export default function ScanQuerySection({ notify }: { notify: (msg: string, typ
   const run = async () => {
     if (!from || !to) return notify('⚠️ Isi tanggal from dan to.', 'warning');
     if (from > to) return notify('⚠️ Tanggal from tidak boleh setelah tanggal to.', 'warning');
-    setProgress('⏳ Memuat...'); setRes(null);
+    setProgress('Memuat...'); setRes(null);
     try {
-      const rows = await fetchScanQuery(from, to, (done, total) => { if (total) setProgress(`⏳ ${done}/${total} order`); });
+      const rows = await fetchScanQuery(from, to, (done, total) => { if (total) setProgress(`${done}/${total} order`); });
       setRes({ from, to, rows });
     } catch (e) {
       notify(`❌ Gagal query data scan: ${e instanceof Error ? e.message : e}`, 'error');
@@ -48,39 +50,36 @@ export default function ScanQuerySection({ notify }: { notify: (msg: string, typ
   const sum = (c: 'gross_weight_kg' | 'net_weight_kg') => (res?.rows || []).reduce((t, r) => t + (Number(r[c]) || 0), 0);
 
   return (
-    <section className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 mb-4">
-      <h2 className="font-bold text-base text-gray-900 mb-1">Query Data Scan</h2>
-      <p className="text-xs text-gray-500 mb-3">Semua data scan berdasarkan tanggal kirim order (arrival date). Tanggal from dan to ikut dihitung. Jam dalam WIB.</p>
-
-      <form onSubmit={e => { e.preventDefault(); run(); }} className="flex flex-wrap items-end gap-2">
+    <Section title="Query Data Scan" note="Semua data scan menurut tanggal kirim order (arrival date), termasuk tanggal awal dan akhir. Jam dalam WIB.">
+      <form onSubmit={e => { e.preventDefault(); run(); }} className="grid grid-cols-2 items-end gap-2 sm:flex sm:flex-wrap">
         <div>
-          <label className={FIELD_LABEL} htmlFor="scan-query-from">From</label>
+          <label className={FIELD_LABEL} htmlFor="scan-query-from">Dari tanggal</label>
           <input id="scan-query-from" type="date" value={from} max={to || undefined} onChange={e => setFrom(e.target.value)} className={FIELD} />
         </div>
         <div>
-          <label className={FIELD_LABEL} htmlFor="scan-query-to">To</label>
+          <label className={FIELD_LABEL} htmlFor="scan-query-to">Sampai tanggal</label>
           <input id="scan-query-to" type="date" value={to} min={from || undefined} onChange={e => setTo(e.target.value)} className={FIELD} />
         </div>
-        <button type="submit" disabled={progress !== null} className={BTN_PRIMARY}>{progress ?? '🔍 Tampilkan'}</button>
-        {res && res.rows.length > 0 && <button type="button" onClick={exportExcel} className={BTN_SECONDARY}>📥 Unduh Excel</button>}
+        <button type="submit" disabled={progress !== null} className={`${BTN_PRIMARY} max-sm:col-span-2`}><Search size={16} aria-hidden /> {progress ?? 'Tampilkan'}</button>
+        {res && res.rows.length > 0 && <button type="button" onClick={exportExcel} className={`${BTN_SECONDARY} max-sm:col-span-2`}><Download size={16} aria-hidden /> Unduh Excel</button>}
       </form>
 
-      {res && res.rows.length === 0 && <p className="mt-3 text-sm text-gray-500">Tidak ada data scan untuk {res.from} s/d {res.to}.</p>}
+      {res && res.rows.length === 0 && <p className="mt-4 text-note text-mute">Tidak ada data scan untuk {res.from} s/d {res.to}.</p>}
       {res && res.rows.length > 0 && (
-        <div className="mt-3">
-          <p className="mb-2 text-xs text-gray-600">
-            {res.from} s/d {res.to}: <strong>{nf(res.rows.length)} scan</strong> · gross {nf(sum('gross_weight_kg'))} kg · net {nf(sum('net_weight_kg'))} kg
+        <div className="mt-4">
+          <p className="mb-2 text-note text-mute">
+            {res.from} s/d {res.to}: <strong className="text-ink">{nf(res.rows.length)} scan</strong> · gross {nf(sum('gross_weight_kg'))} kg · net {nf(sum('net_weight_kg'))} kg
             {res.rows.length > PREVIEW_ROWS && ` · tabel menampilkan ${PREVIEW_ROWS} baris pertama, Excel berisi semuanya`}
           </p>
-          <div className="max-h-[65vh] overflow-auto rounded-md border border-gray-200">
-            <table className="w-full text-xs whitespace-nowrap">
-              <thead className="sticky top-0 z-10 bg-gray-900 text-white"><tr>
-                {SCAN_QUERY_COLUMNS.map(c => <th key={c} className={`p-2 ${NUMERIC.has(c) ? 'text-right' : 'text-left'}`}>{c}</th>)}
+          <div className={`${TABLE_BOX} max-h-[65vh]`}>
+            <table className={TABLE}>
+              <thead className={THEAD}><tr>
+                {SCAN_QUERY_COLUMNS.map(c => <th key={c} className={NUMERIC.has(c) ? '!text-right' : ''}>{c}</th>)}
               </tr></thead>
               <tbody>
                 {res.rows.slice(0, PREVIEW_ROWS).map(r => (
-                  <tr key={String(r.id)} className="border-t">
-                    {SCAN_QUERY_COLUMNS.map(c => <td key={c} className={`p-2 ${NUMERIC.has(c) ? 'text-right tabular-nums' : ''}`}>{String(cell(r, c) ?? '-')}</td>)}
+                  <tr key={String(r.id)} className={ROW}>
+                    {SCAN_QUERY_COLUMNS.map(c => <td key={c} className={NUMERIC.has(c) ? 'text-right tabular-nums' : ''}>{String(cell(r, c) ?? '-')}</td>)}
                   </tr>
                 ))}
               </tbody>
@@ -88,6 +87,6 @@ export default function ScanQuerySection({ notify }: { notify: (msg: string, typ
           </div>
         </div>
       )}
-    </section>
+    </Section>
   );
 }

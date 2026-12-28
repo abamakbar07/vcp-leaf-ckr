@@ -1,11 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 import { useMemo, useRef, useState } from 'react';
+import { Download } from 'lucide-react';
 import { createColumnHelper } from '@tanstack/react-table';
 import DataTable, { useDataTable } from '@/components/ui/DataTable';
 import { getVal, readFirstSheet, writeWorkbook, SKU_TEMPLATE } from '@/lib/excel';
 import { DEFAULT_STD_NET, normalizeMaterialType, saveSkuRows, updateSkuRow, type SkuMasterRow } from '@/lib/sku';
+import { ACT_PRIMARY, ACT_SECONDARY, BTN_SECONDARY } from '@/components/ui/styles';
 import type { ToastType } from '@/components/ui/Toast';
+import { CheckLabel, DropZone, Flag, Notice, Section, type Tone } from './ui';
 
 interface Props {
   rows: SkuMasterRow[];
@@ -23,7 +26,7 @@ const TYPE_KEYS = ['material_type', 'material type', 'type material', 'type', 't
 const LOT_KEYS = ['lot_code', 'lot', 'sku', 'item'];
 const PAGE_SIZE = 100;
 const STATUS_ORDER: DraftStatus[] = ['BARU', 'UBAH', 'SAMA'];
-const chip = (s: DraftStatus) => s === 'BARU' ? 'bg-green-100 text-green-900' : s === 'UBAH' ? 'bg-orange-100 text-orange-900' : 'bg-gray-200 text-gray-600';
+const STATUS_TONE: Record<DraftStatus, Tone> = { BARU: 'success', UBAH: 'warning', SAMA: 'neutral' };
 
 interface PreviewRow {
   lot_code: string; std: number; type: string | null; cur: SkuMasterRow | undefined;
@@ -34,16 +37,16 @@ const PREVIEW_COLUMNS = [
   pcol.accessor('lot_code', { header: 'SKU / Lot Code', meta: { filter: 'text', className: 'font-bold' } }),
   pcol.accessor('std', {
     header: 'Net Std', meta: { filter: 'range' },
-    cell: ({ row: { original: p } }) => <>{p.stdChanged ? <><span className="text-gray-400 line-through">{p.cur!.std_net_weight_kg}</span> → <strong>{p.std}</strong></> : p.std} kg</>,
+    cell: ({ row: { original: p } }) => <>{p.stdChanged ? <><span className="text-mute line-through">{p.cur!.std_net_weight_kg}</span> → <strong>{p.std}</strong></> : p.std} kg</>,
   }),
   pcol.accessor(p => p.type ?? '', {
     id: 'type', header: 'Material Type', meta: { filter: 'select' },
-    cell: ({ row: { original: p } }) => p.typeChanged ? <><span className="text-gray-400 line-through">{p.cur!.material_type ?? '-'}</span> → <strong>{p.type ?? '-'}</strong></> : (p.type ?? '-'),
+    cell: ({ row: { original: p } }) => p.typeChanged ? <><span className="text-mute line-through">{p.cur!.material_type ?? '-'}</span> → <strong>{p.type ?? '-'}</strong></> : (p.type ?? '-'),
   }),
   pcol.accessor('status', {
     header: 'Status', meta: { filter: 'select', selectOrder: STATUS_ORDER },
     sortingFn: (a, b) => STATUS_ORDER.indexOf(a.original.status) - STATUS_ORDER.indexOf(b.original.status),
-    cell: ({ getValue }) => <span className={`px-2 py-0.5 rounded font-bold ${chip(getValue())}`}>{getValue()}</span>,
+    cell: ({ getValue }) => <Flag tone={STATUS_TONE[getValue()]}>{getValue()}</Flag>,
   }),
 ];
 const scol = createColumnHelper<SkuMasterRow>();
@@ -170,7 +173,7 @@ export default function SkuMasterSection({ rows, hasTypeColumn, onSaved, notify 
         return (
           <input type="number" inputMode="decimal" step="any" min="0" value={edits[kW] ?? String(r.std_net_weight_kg)} disabled={savingLot === r.lot_code}
             onChange={e => setEdits(p => ({ ...p, [kW]: e.target.value }))} onBlur={() => saveRow(r, 'weight')} onKeyDown={onKey(r, 'weight')}
-            className="w-24 min-h-9 border border-gray-300 rounded-md px-2 bg-white font-semibold" />
+            aria-label={`Net std ${r.lot_code}`} className="w-24 min-h-tap border border-mute bg-white px-2 font-semibold lg:min-h-9" />
         );
       },
     }),
@@ -181,8 +184,8 @@ export default function SkuMasterSection({ rows, hasTypeColumn, onSaved, notify 
         return hasTypeColumn ? (
           <input list="skuTypeList" value={edits[kT] ?? (r.material_type ?? '')} placeholder="-" disabled={savingLot === r.lot_code}
             onChange={e => setEdits(p => ({ ...p, [kT]: e.target.value }))} onBlur={() => saveRow(r, 'type')} onKeyDown={onKey(r, 'type')}
-            className="w-40 min-h-9 border border-gray-300 rounded-md px-2 bg-white font-semibold uppercase" />
-        ) : <span className="text-gray-400">-</span>;
+            aria-label={`Material type ${r.lot_code}`} className="w-40 min-h-tap border border-mute bg-white px-2 font-semibold uppercase lg:min-h-9" />
+        ) : <span className="text-mute">-</span>;
       },
     }),
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -196,78 +199,59 @@ export default function SkuMasterSection({ rows, hasTypeColumn, onSaved, notify 
 
 
   return (
-    <section className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 mb-4">
-      <div className="flex flex-wrap justify-between items-center gap-2 mb-2">
-        <h2 className="font-bold text-base text-gray-900">1. SKU Master: Net Weight &amp; Material Type</h2>
-        <div className="flex flex-wrap gap-2">
-          <button onClick={() => writeWorkbook([{ name: 'SKU Master', rows: SKU_TEMPLATE }], 'Template_SKU_Master.xlsx')} className="px-3 min-h-10 rounded-md border border-gray-300 text-xs font-bold bg-white">📥 Template</button>
-          <button onClick={downloadCurrent} disabled={rows.length === 0} className="px-3 min-h-10 rounded-md border border-gray-300 text-xs font-bold bg-white disabled:opacity-50">📤 SKU Saat Ini</button>
-          {draft.length > 0 && (
-            <button onClick={save} disabled={saving} className="px-3 min-h-10 rounded-md bg-green-700 text-white text-xs font-bold disabled:opacity-60">
-              {saving ? '⏳...' : `💾 Simpan ${toSave.length} SKU`}
-            </button>
-          )}
-        </div>
-      </div>
-
-      <p className="text-xs text-gray-500 mb-2">
-        Kolom: <strong>lot_code</strong> + <strong>std_net_weight_kg</strong> dan/atau <strong>material_type</strong>.
-        Terdaftar <strong>{rows.length}</strong> SKU{hasTypeColumn && <>, <strong>{noTypeCount}</strong> belum punya type</>}.
-        Upload bersifat update: SKU yang sudah ada diperbarui, SKU baru ditambahkan, dan kolom yang tidak ada di file tidak mengubah nilai lama
-        (upload file berisi <em>lot_code + material_type</em> saja aman untuk mengisi type tanpa menyentuh berat).
-      </p>
+    <Section title="SKU Master"
+      note={<><strong>{rows.length}</strong> SKU terdaftar{hasTypeColumn && <>, <strong>{noTypeCount}</strong> belum punya type</>}.</>}
+      actions={<>
+        <button type="button" onClick={() => writeWorkbook([{ name: 'SKU Master', rows: SKU_TEMPLATE }], 'Template_SKU_Master.xlsx')} className={BTN_SECONDARY}><Download size={16} aria-hidden /> Template</button>
+        <button type="button" onClick={downloadCurrent} disabled={rows.length === 0} className={BTN_SECONDARY}><Download size={16} aria-hidden /> SKU Saat Ini</button>
+      </>}>
       {!hasTypeColumn && (
-        <div className="mb-2 p-2 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold">
-          ⚠️ Kolom <code>material_type</code> belum ada di database. Jalankan <code>supabase/migrations/20261201_sku_material_type.sql</code> di Supabase SQL Editor.
-        </div>
+        <Notice tone="warning" className="mb-3">
+          Kolom <code>material_type</code> belum ada di database. Jalankan <code className="break-all">supabase/migrations/20261201_sku_material_type.sql</code> di Supabase SQL Editor.
+        </Notice>
       )}
 
-      <div onClick={() => fileRef.current?.click()}
-        onDragOver={e => e.preventDefault()}
-        onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) onFile(f); }}
-        className="border-2 border-dashed border-amber-500 bg-amber-50 rounded-lg p-6 text-center cursor-pointer font-bold text-gray-800">
-        🏷️ Drag &amp; Drop / Klik untuk Upload File SKU Master
-        <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) onFile(f); }} />
-      </div>
+      <DropZone inputRef={fileRef} onFile={onFile} label="Pilih file SKU Master" hint="Kolom lot_code + std_net_weight_kg dan/atau material_type" />
+      <p className="mt-2 max-w-[90ch] text-note text-mute">
+        SKU yang sudah ada diperbarui, SKU baru ditambahkan. Kolom yang tidak ada di file tidak mengubah nilai lama
+        (file berisi <em>lot_code + material_type</em> saja tidak menyentuh berat).
+      </p>
 
       {draft.length > 0 && (
-        <div className="mt-3">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm mb-1">
-            <span className="font-bold text-gray-600">Preview ({draft.length} SKU):</span>
-            <span className="text-green-700 font-bold">{counts.baru} baru</span>
-            <span className="text-orange-700 font-bold">{counts.ubah} diubah</span>
-            <span className="text-gray-500">{counts.sama} sama</span>
-            <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
-              <input type="checkbox" className="accent-gray-900" checked={onlyChanged} onChange={e => setOnlyChanged(e.target.checked)} />
-              Simpan hanya yang berubah
-            </label>
-            <button onClick={() => setDraft([])} className="text-xs font-bold text-red-700 underline">Batal</button>
+        <div className="mt-4">
+          <div className="mb-1 flex flex-wrap items-center gap-x-4 text-note">
+            <span className="font-extrabold text-ink">Preview ({draft.length} SKU):</span>
+            <span className="font-bold text-ok-ink">{counts.baru} baru</span>
+            <span className="font-bold text-warn-ink">{counts.ubah} diubah</span>
+            <span className="text-mute">{counts.sama} sama</span>
+            <CheckLabel checked={onlyChanged} onChange={setOnlyChanged}>Simpan hanya yang berubah</CheckLabel>
           </div>
-          <div className="text-[11px] text-gray-500 mb-1">
+          <p className="mb-3 text-note text-mute">
             File berisi kolom: {[fileCols.weight && 'berat', fileCols.type && 'material type'].filter(Boolean).join(' + ')}.
-            {counts.defaulted > 0 && <span className="text-orange-700 font-semibold"> {counts.defaulted} SKU baru tanpa berat di file dipakai default {DEFAULT_STD_NET} kg.</span>}
+            {counts.defaulted > 0 && <strong className="text-warn-ink"> {counts.defaulted} SKU baru tanpa berat di file dipakai default {DEFAULT_STD_NET} kg.</strong>}
+          </p>
+          <DataTable table={previewTable} maxHeightClass="max-h-72" tableClassName="w-full text-xs sm:text-note whitespace-nowrap" searchPlaceholder="Cari SKU / type di preview..." emptyText="Preview kosong." />
+          <p className="mt-1 mb-3 text-note text-mute">Filter hanya untuk melihat: tombol Simpan tetap memproses semua baris preview{onlyChanged ? ' yang berubah' : ''}.</p>
+          <div className="grid grid-cols-[1fr_2fr] gap-2.5">
+            <button type="button" onClick={() => setDraft([])} disabled={saving} className={ACT_SECONDARY}>Batal</button>
+            <button type="button" onClick={save} disabled={saving} className={ACT_PRIMARY}>{saving ? 'Menyimpan...' : `Simpan ${toSave.length} SKU`}</button>
           </div>
-          <DataTable table={previewTable} maxHeightClass="max-h-72" tableClassName="w-full text-xs whitespace-nowrap" searchPlaceholder="Cari SKU / type di preview..." emptyText="Preview kosong." />
-          <div className="text-[11px] text-gray-500 mt-1">Filter hanya untuk melihat: tombol Simpan tetap memproses semua baris preview{onlyChanged ? ' yang berubah' : ''}.</div>
         </div>
       )}
 
       {/* Daftar SKU + edit manual */}
-      <div className="mt-4 border-t border-gray-200 pt-3">
+      <div className="mt-6">
+        <h3 className="mb-2 text-note font-extrabold text-ink">Daftar SKU</h3>
         <datalist id="skuTypeList">{knownTypes.map(t => <option key={t} value={t} />)}</datalist>
         <DataTable
           table={skuTable}
           maxHeightClass="max-h-80"
           searchPlaceholder="Cari SKU / type: LB8333 LQ9223 atau LAMINA..."
           emptyText="Tidak ada SKU yang cocok."
-          toolbarExtra={hasTypeColumn && (
-            <label className="inline-flex items-center gap-1.5 text-xs font-semibold min-h-8 cursor-pointer">
-              <input type="checkbox" className="accent-gray-900" checked={onlyNoType} onChange={e => setOnlyNoType(e.target.checked)} /> Belum ada type ({noTypeCount})
-            </label>
-          )}
+          toolbarExtra={hasTypeColumn && <CheckLabel checked={onlyNoType} onChange={setOnlyNoType}>Belum ada type ({noTypeCount})</CheckLabel>}
         />
-        <div className="text-[11px] text-gray-500 mt-1">Edit langsung di sel lalu Enter / pindah kolom untuk menyimpan, Esc untuk batal.</div>
+        <p className="mt-1 text-note text-mute">Edit langsung di sel lalu Enter / pindah kolom untuk menyimpan, Esc untuk batal.</p>
       </div>
-    </section>
+    </Section>
   );
 }
