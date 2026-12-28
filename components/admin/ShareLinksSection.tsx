@@ -65,7 +65,7 @@ export default function ShareLinksSection({ notify }: { notify: (msg: string, ty
       cell: ({ row: { original: l } }) => (
         <>
           <div className="font-bold">{target(l)}</div>
-          <div className="text-mute">{subOf(l)} · <a href={l.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-tap items-center font-bold text-ink underline underline-offset-4 lg:min-h-0">buka</a></div>
+          <div className="text-mute">{subOf(l)} · <a href={l.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-tap min-w-tap items-center font-bold text-ink underline underline-offset-4 lg:min-h-0">buka</a></div>
         </>
       ),
     }),
