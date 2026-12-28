@@ -114,7 +114,7 @@ export default function OrderImportSection({ skuMap, onSaved, notify }: Props) {
       actions={
         <button type="button" onClick={() => writeWorkbook([{ name: 'Order Import', rows: ORDER_TEMPLATE }], 'Template_Order_HMS.xlsx')} className={BTN_SECONDARY}><Download size={16} aria-hidden /> Template</button>
       }>
-      <DropZone inputRef={fileRef} onFile={onFile} label="Pilih file order" hint="Excel atau CSV, atau seret filenya ke sini" />
+      <DropZone inputRef={fileRef} onFiles={f => onFile(f[0])} label="Pilih file order" hint="Excel atau CSV, atau seret filenya ke sini" />
 
       {badQty.length > 0 && (
         <Notice tone="error" role="alert" className="mt-3">

@@ -18,7 +18,7 @@ export const ROW = 'border-t border-line';
 export const ROW_BTN = `${BTN} lg:min-h-9 border border-mute bg-page text-ink hover:bg-soft`;
 export const ROW_BTN_DANGER = `${BTN} lg:min-h-9 border border-bad-ink bg-page text-bad-ink hover:bg-soft`;
 /** Aksi teks ringan (bukan tombol berbingkai) */
-export const LINK_BTN = 'inline-flex min-h-tap items-center gap-1.5 text-note font-bold text-ink underline underline-offset-4 disabled:opacity-50';
+export const LINK_BTN = 'inline-flex min-h-tap min-w-tap items-center gap-1.5 text-note font-bold text-ink underline underline-offset-4 disabled:opacity-50';
 
 export function Section({ title, note, actions, children, className = '' }: {
   title: ReactNode; note?: ReactNode; actions?: ReactNode; children?: ReactNode; className?: string;
@@ -67,6 +67,15 @@ export function CheckLabel({ checked, onChange, disabled, children, className = 
   );
 }
 
+/** Centang di sel tabel: seluruh sel bisa disentuh */
+export function CheckCell({ checked, onChange, label }: { checked: boolean; onChange: (on: boolean) => void; label: string }) {
+  return (
+    <label className="flex min-h-tap w-11 cursor-pointer items-center justify-center lg:min-h-9">
+      <input type="checkbox" aria-label={label} checked={checked} onChange={e => onChange(e.target.checked)} className="h-5 w-5 accent-gray-900" />
+    </label>
+  );
+}
+
 /** Deretan angka ringkasan, dipisah garis tipis */
 export function Figures({ items, className = '' }: { items: { label: string; value: ReactNode; tone?: Tone }[]; className?: string }) {
   return (
@@ -89,25 +98,25 @@ export function Bar({ pct, className = 'h-2' }: { pct: number; className?: strin
   );
 }
 
-const DROP = 'relative flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1 border-2 border-dashed px-4 py-4 text-center has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus';
+export const DROP_CLS = 'relative flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1 border-2 border-dashed px-4 py-4 text-center has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus';
 
-/** Tempat memilih / menyeret satu file. Input aslinya tetap bisa dicapai dengan keyboard. */
-export function DropZone({ inputRef, onFile, disabled, label, hint }: {
-  inputRef: RefObject<HTMLInputElement | null>; onFile: (f: File) => void; disabled?: boolean; label: string; hint?: ReactNode;
+/** Tempat memilih / menyeret file. Input aslinya tetap bisa dicapai dengan keyboard. `multiple`: semua file sekaligus */
+export function DropZone({ inputRef, onFiles, disabled, label, hint, accept = '.xlsx,.xls,.csv', multiple = false }: {
+  inputRef?: RefObject<HTMLInputElement | null>; onFiles: (files: File[]) => void; disabled?: boolean; label: string; hint?: ReactNode;
+  accept?: string; multiple?: boolean;
 }) {
   const [over, setOver] = useState(false);
   return (
     <label
       onDragOver={e => { e.preventDefault(); setOver(true); }}
       onDragLeave={() => setOver(false)}
-      onDrop={e => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files?.[0]; if (f && !disabled) onFile(f); }}
-      className={`${DROP} ${disabled ? 'cursor-default opacity-60' : 'hover:bg-soft'} ${over ? 'border-ink bg-soft' : 'border-mute'}`}
+      onDrop={e => { e.preventDefault(); setOver(false); const f = Array.from(e.dataTransfer.files); if (f.length > 0 && !disabled) onFiles(f); }}
+      className={`${DROP_CLS} ${disabled ? 'cursor-default opacity-60' : 'hover:bg-soft'} ${over ? 'border-ink bg-soft' : 'border-mute'}`}
     >
       <span className="flex items-center gap-2 text-body font-extrabold text-ink"><Upload size={20} aria-hidden className="shrink-0" />{label}</span>
-      {hint && <span className="text-note text-mute">{hint}</span>}
-      <input ref={inputRef} type="file" accept=".xlsx,.xls,.csv" disabled={disabled} className="sr-only"
-        onChange={e => { const f = e.target.files?.[0]; if (f) onFile(f); }} />
+      {hint && <span className="max-w-[80ch] text-note text-mute">{hint}</span>}
+      <input ref={inputRef} type="file" accept={accept} multiple={multiple} disabled={disabled} className="sr-only"
+        onChange={e => { const f = Array.from(e.target.files || []); if (multiple) e.target.value = ''; if (f.length > 0) onFiles(f); }} />
     </label>
   );
 }
-export const DROP_CLS = DROP;

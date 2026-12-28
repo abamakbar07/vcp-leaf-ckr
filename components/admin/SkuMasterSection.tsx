@@ -211,7 +211,7 @@ export default function SkuMasterSection({ rows, hasTypeColumn, onSaved, notify 
         </Notice>
       )}
 
-      <DropZone inputRef={fileRef} onFile={onFile} label="Pilih file SKU Master" hint="Kolom lot_code + std_net_weight_kg dan/atau material_type" />
+      <DropZone inputRef={fileRef} onFiles={f => onFile(f[0])} label="Pilih file SKU Master" hint="Kolom lot_code + std_net_weight_kg dan/atau material_type" />
       <p className="mt-2 max-w-[90ch] text-note text-mute">
         SKU yang sudah ada diperbarui, SKU baru ditambahkan. Kolom yang tidak ada di file tidak mengubah nilai lama
         (file berisi <em>lot_code + material_type</em> saja tidak menyentuh berat).

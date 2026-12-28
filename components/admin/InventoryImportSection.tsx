@@ -115,7 +115,7 @@ export default function InventoryImportSection({ notify }: Props) {
         ) : <Notice tone="warning" className="mb-4"><strong>Belum ada IB aktif.</strong> Upload file IB di bawah.</Notice>}
 
         {/* IMPORT */}
-        <DropZone inputRef={fileRef} onFile={onFile} disabled={parsing || uploading}
+        <DropZone inputRef={fileRef} onFiles={f => onFile(f[0])} disabled={parsing || uploading}
           label={parsing ? 'Membaca file...' : 'Pilih file Inventory Balance'}
           hint={parsing ? '±5-15 detik untuk 20 ribu baris' : 'Export Inventory Balance IB dari WMS (.xlsx, .xls, .csv), atau seret filenya ke sini'} />
         <p className="mt-2 text-note text-mute">Upload baru menggantikan IB aktif; 3 snapshot terakhir disimpan. Baris kosong di akhir file dilewati.</p>
