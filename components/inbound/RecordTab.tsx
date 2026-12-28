@@ -283,7 +283,7 @@ export default function RecordTab({ asn, reloadKey, skuMap, typeMap, notify, onA
 
   return (
     // Selebar layar seperti tab scanner. Kolom scan menempel di bawah bar navigasi (di layar lebar bar itu ikut menempel).
-    <div onClick={handleRootClick} className="-mx-3 text-body sm:-mx-4 [&>.sticky]:top-[var(--app-header-h)]">
+    <div onClick={handleRootClick} className="-mx-3 text-body sm:-mx-4">
       {flash && <div className={`pointer-events-none fixed inset-0 z-[9999] border-[14px] motion-reduce:hidden ${flash === 'success' ? 'border-ok' : flash === 'warning' ? 'border-warn' : 'border-bad'}`} />}
 
       {/* Saat dialog terbuka panel hasil tertutup: pesan scan tampil di atas dialog */}

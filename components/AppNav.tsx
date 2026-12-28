@@ -71,7 +71,7 @@ function Popover({ label, open, onToggle, onClose, active, align = 'left', butto
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={onToggle}
-        className={buttonClass ?? `flex h-14 items-center gap-1.5 border-b-4 px-3 pt-1 text-note -outline-offset-4 ${
+        className={buttonClass ?? `flex h-14 items-center gap-1.5 whitespace-nowrap border-b-4 px-2 pt-1 text-note -outline-offset-4 ${
           active ? 'border-gold font-extrabold text-ink' : 'border-transparent font-semibold text-mute hover:text-ink'
         }`}
       >
@@ -182,7 +182,7 @@ export function AppNav({ mode = 'full', title }: { mode?: Mode; title?: string }
           )}
 
           {!compact && (
-            <nav aria-label="Main" className="ml-4 hidden items-center gap-0.5 lg:flex">
+            <nav aria-label="Main" className="ml-4 hidden items-center lg:flex">
               {barItems.map(item => {
                 const active = isNavActive(pathname, item.href);
                 return (
@@ -190,7 +190,7 @@ export function AppNav({ mode = 'full', title }: { mode?: Mode; title?: string }
                     key={item.href}
                     href={item.href}
                     aria-current={active ? 'page' : undefined}
-                    className={`flex h-14 items-center whitespace-nowrap border-b-4 px-3 pt-1 text-note -outline-offset-4 ${
+                    className={`flex h-14 items-center whitespace-nowrap border-b-4 px-2 pt-1 text-note -outline-offset-4 ${
                       active ? 'border-gold font-extrabold text-ink' : 'border-transparent font-semibold text-mute hover:text-ink'
                     }`}
                   >
@@ -219,7 +219,7 @@ export function AppNav({ mode = 'full', title }: { mode?: Mode; title?: string }
                     align="right"
                     open={isOpen('user')} onToggle={() => toggle('user')} onClose={close}
                     buttonClass="flex min-h-tap items-center gap-2 pl-1.5 pr-2.5 text-note font-semibold text-ink hover:bg-soft"
-                    label={<><Avatar user={user} /><span className="hidden max-w-40 truncate xl:inline">{user.full_name}</span></>}
+                    label={<><Avatar user={user} /><span className="hidden max-w-32 truncate whitespace-nowrap xl:inline">{user.full_name}</span></>}
                   >
                     {userSummary}
                     <div className="my-1 border-t border-line" />

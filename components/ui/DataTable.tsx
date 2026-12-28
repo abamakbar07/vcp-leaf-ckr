@@ -253,7 +253,7 @@ export default function DataTable<T>({
                       aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : undefined}>
                       {h.isPlaceholder ? null : canSort ? (
                         <button type="button" onClick={h.column.getToggleSortingHandler()} title="Klik untuk sort, shift+klik untuk sort bertingkat"
-                          className={`inline-flex min-h-8 items-center gap-1 font-bold hover:underline ${dir ? 'underline underline-offset-4' : ''}`}>
+                          className={`inline-flex min-h-tap items-center gap-1 lg:min-h-8 font-bold hover:underline ${dir ? 'underline underline-offset-4' : ''}`}>
                           {flexRender(h.column.columnDef.header, h.getContext())}
                           {dir === 'asc' ? <ArrowUp size={14} aria-hidden /> : dir === 'desc' ? <ArrowDown size={14} aria-hidden /> : <ArrowUpDown size={14} aria-hidden className="text-mute" />}
                           <span className="text-xs">{dir && table.getState().sorting.length > 1 ? idx + 1 : ''}</span>
