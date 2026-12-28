@@ -16,3 +16,9 @@ export const BTN_DANGER = `${BTN} bg-bad text-on-status hover:opacity-90`;
 export const ACT = 'inline-flex w-full items-center justify-center gap-2 min-h-act px-3 text-lead font-extrabold disabled:opacity-60 disabled:cursor-not-allowed';
 export const ACT_PRIMARY = `${ACT} bg-ink text-page`;
 export const ACT_SECONDARY = `${ACT} border-2 border-ink bg-page text-ink`;
+export const ACT_DANGER = `${ACT} bg-bad text-on-status`;
+
+/** Judul bagian halaman (h2): garis tebal pengganti kotak kartu */
+export const SECTION_TITLE = 'border-b-[3px] border-ink pb-1.5 text-lead font-extrabold text-ink';
+/** Label + kotak centang yang mudah disentuh (input-nya: h-5 w-5 accent-ink) */
+export const CHECK_ROW = 'inline-flex min-h-tap cursor-pointer items-center gap-2 text-note font-semibold';

@@ -235,3 +235,44 @@ body {
     page-break-inside: avoid;
   }
 }
+
+/* =========================================
+   LAPORAN PUBLIK /r/<token> (A4 POTRET)
+   Halaman yang memuat .report-print boleh dicetak; aturan "sembunyikan semua" di atas tetap untuk halaman lain.
+   ========================================= */
+@media print {
+  @page report {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  .report-print {
+    page: report;
+  }
+
+  .report-print,
+  .report-print * {
+    visibility: visible;
+  }
+
+  .report-print .report-no-print {
+    display: none !important;
+  }
+
+  .report-keep {
+    break-inside: avoid;
+  }
+
+  /* Tema gelap di layar tetap dicetak hitam di atas putih */
+  :root[data-theme='dark']:has(.report-print) {
+    --page: #ffffff;
+    --ink: #1a1513;
+    --mute: #5c554f;
+    --line: #d8d3cc;
+    --soft: #f5f2ec;
+    --track: #e4dfd7;
+    --ok-ink: #0b6b35;
+    --bad-ink: #b0121a;
+    --warn-ink: #7a4b00;
+  }
+}
