@@ -48,7 +48,7 @@ function GroupLinks({ onPick }: { onPick?: () => void }) {
 function SectionNav() {
   const [open, setOpen] = useState(false);
   return (
-    <nav aria-label="Bagian Admin Panel" className="sticky top-[var(--app-header-h)] z-40 -mx-3 mb-4 border-b border-line bg-page px-3 sm:-mx-4 sm:px-4"
+    <nav aria-label="Bagian Admin Panel" className="sticky top-[var(--app-header-h)] z-35 -mx-3 mb-4 border-b border-line bg-page px-3 sm:-mx-4 sm:px-4"
       onKeyDown={e => { if (e.key === 'Escape') setOpen(false); }}>
       <div className="hidden justify-between gap-x-6 py-1.5 lg:flex"><GroupLinks /></div>
       <div className="lg:hidden">

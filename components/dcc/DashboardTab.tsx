@@ -152,7 +152,7 @@ export function DashboardTab({ data, canScan, onCount, notify, onChanged }: {
         <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
           <DccHeatmap locations={data.locations} mode={mode} layoutFilter={layout} selected={picked} today={data.today} onPick={setPicked} />
           {/* Di layar sempit detail menempel di bawah layar: denahnya panjang, jadi kalau di bawah denah tidak terlihat */}
-          <div key={picked ?? ''} className={`xl:sticky xl:top-[calc(var(--app-header-h)+0.5rem)] xl:block xl:self-start ${pickedLoc ? 'max-xl:fixed max-xl:inset-x-0 max-xl:bottom-0 max-xl:z-40 max-xl:max-h-[60svh] max-xl:overflow-y-auto max-xl:border-t-4 max-xl:border-ink max-xl:bg-page max-xl:p-4' : 'hidden'}`}>
+          <div key={picked ?? ''} className={`xl:sticky xl:top-[calc(var(--app-header-h)+0.5rem)] xl:block xl:self-start ${pickedLoc ? 'max-xl:fixed max-xl:inset-x-0 max-xl:bottom-0 max-xl:z-35 max-xl:max-h-[60svh] max-xl:overflow-y-auto max-xl:border-t-4 max-xl:border-ink max-xl:bg-page max-xl:p-4' : 'hidden'}`}>
             {pickedLoc && <button type="button" onClick={() => setPicked(null)} aria-label="Tutup detail lokasi" className="sticky top-0 float-right -mr-2 -mt-2 grid h-11 w-11 place-items-center bg-page hover:bg-soft"><X size={24} aria-hidden /></button>}
             <LocationDetail loc={pickedLoc} cycleId={data.cycle.id} canScan={canScan && data.cycle.status === 'OPEN'} onCount={onCount} notify={notify} onChanged={onChanged} />
           </div>
