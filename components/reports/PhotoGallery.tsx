@@ -1,6 +1,7 @@
 'use client';
 /* eslint-disable @next/next/no-img-element */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, ExternalLink, X, ZoomIn, ZoomOut } from 'lucide-react';
 
 export interface GalleryPhoto { url: string; label: string; caption: string }
 export interface GalleryGroup { title: string; photos: GalleryPhoto[] }
@@ -47,7 +48,7 @@ export default function PhotoGallery({ groups }: { groups: GalleryGroup[] }) {
   };
 
   if (flat.length === 0) {
-    return <p className="text-sm text-gray-500 bg-gray-50 border border-dashed border-gray-300 rounded-lg p-4 text-center">Belum ada foto bukti.</p>;
+    return <p className="py-3 text-body text-mute">Belum ada foto bukti.</p>;
   }
 
   const cur = idx === null ? null : flat[idx];
@@ -58,18 +59,18 @@ export default function PhotoGallery({ groups }: { groups: GalleryGroup[] }) {
   return (
     <>
       {visible.map((g, gi) => (
-        <div key={g.title} className="mb-4">
-          <h3 className="text-xs font-bold uppercase tracking-wide text-gray-500 mb-2">{g.title} <span className="font-normal">({g.photos.length})</span></h3>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        <div key={g.title} className="mb-6">
+          <h3 className="mb-2 break-after-avoid text-body font-bold">{g.title} <span className="font-normal text-mute">({g.photos.length})</span></h3>
+          <div className="grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-3 print:grid-cols-3">
             {g.photos.map((p, pi) => {
               const i = starts[gi] + pi;
               return (
                 <button key={p.url} type="button" onClick={() => setIdx(i)}
-                  className="text-left bg-white border border-gray-200 rounded-lg overflow-hidden shadow-sm active:scale-[0.98] transition">
-                  <img src={p.url} alt={p.label} loading="lazy" className="w-full aspect-[4/3] object-cover bg-gray-100" />
-                  <div className="p-2">
-                    <div className="text-xs font-bold text-gray-900 leading-tight">{p.label}</div>
-                    {p.caption && <div className="text-[11px] text-gray-500 mt-0.5">{p.caption}</div>}
+                  className="report-keep self-start text-left">
+                  <img src={p.url} alt={p.label} loading="lazy" className="aspect-[4/3] w-full bg-soft object-cover print:object-contain" />
+                  <div className="pt-1.5">
+                    <div className="break-words text-note font-bold">{p.label}</div>
+                    {p.caption && <div className="mt-0.5 text-note text-mute tabular-nums">{p.caption}</div>}
                   </div>
                 </button>
               );
@@ -79,15 +80,15 @@ export default function PhotoGallery({ groups }: { groups: GalleryGroup[] }) {
       ))}
 
       {cur && (
-        <div className="fixed inset-0 z-[1000] bg-black/95 flex flex-col" role="dialog" aria-modal="true" aria-label={cur.label}>
+        <div className="report-no-print fixed inset-0 z-[1000] flex flex-col bg-black" role="dialog" aria-modal="true" aria-label={cur.label}>
           <div className="flex items-center justify-between gap-2 p-3 text-white">
             <div className="min-w-0">
-              <div className="font-bold text-sm truncate">{cur.label}</div>
-              <div className="text-xs text-white/70 truncate">{cur.caption} · {idx! + 1}/{flat.length}</div>
+              <div className="truncate text-body font-bold">{cur.label}</div>
+              <div className="truncate text-note text-white/80">{cur.caption} · {idx! + 1}/{flat.length}</div>
             </div>
             <div className="flex gap-2 flex-none">
-              <a href={cur.url} target="_blank" rel="noopener noreferrer" className="px-3 min-h-10 inline-flex items-center rounded-md bg-white/15 text-xs font-bold">Asli ↗</a>
-              <button type="button" onClick={close} className="px-3 min-h-10 rounded-md bg-white/15 text-lg font-bold" aria-label="Tutup">✕</button>
+              <a href={cur.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-tap items-center gap-1.5 border border-white/70 px-3 text-note font-bold">Asli <ExternalLink size={16} aria-hidden /></a>
+              <button type="button" onClick={close} className="inline-flex min-h-tap min-w-tap items-center justify-center border border-white/70" aria-label="Tutup"><X size={22} aria-hidden /></button>
             </div>
           </div>
           <div
@@ -108,9 +109,9 @@ export default function PhotoGallery({ groups }: { groups: GalleryGroup[] }) {
             />
           </div>
           <div className="flex items-center justify-between gap-2 p-3">
-            <button type="button" onClick={() => go(-1)} className="flex-1 min-h-11 rounded-md bg-white/15 text-white font-bold">‹ Sebelumnya</button>
-            <button type="button" onClick={() => setZoom(z => !z)} className="px-4 min-h-11 rounded-md bg-white/15 text-white font-bold">{zoom ? '－' : '＋'}</button>
-            <button type="button" onClick={() => go(1)} className="flex-1 min-h-11 rounded-md bg-white/15 text-white font-bold">Berikutnya ›</button>
+            <button type="button" onClick={() => go(-1)} className="inline-flex min-h-act flex-1 items-center justify-center gap-1 border border-white/70 text-body font-bold text-white"><ChevronLeft size={20} aria-hidden /> Sebelumnya</button>
+            <button type="button" onClick={() => setZoom(z => !z)} className="inline-flex min-h-act min-w-14 items-center justify-center border border-white/70 text-white" aria-label={zoom ? 'Perkecil' : 'Perbesar'}>{zoom ? <ZoomOut size={22} aria-hidden /> : <ZoomIn size={22} aria-hidden />}</button>
+            <button type="button" onClick={() => go(1)} className="inline-flex min-h-act flex-1 items-center justify-center gap-1 border border-white/70 text-body font-bold text-white">Berikutnya <ChevronRight size={20} aria-hidden /></button>
           </div>
         </div>
       )}

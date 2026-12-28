@@ -1,11 +1,13 @@
+import { Unlink } from 'lucide-react';
+
 // Token salah, link sudah dicabut, atau data sudah dihapus: pesan yang sama (tidak membocorkan alasannya)
 export default function ReportNotFound() {
   return (
-    <main className="min-h-screen bg-gray-50 flex items-center justify-center p-6">
-      <div className="max-w-sm text-center bg-white rounded-xl border border-gray-200 shadow-sm p-6">
-        <div className="text-4xl mb-2">🔗</div>
-        <h1 className="font-extrabold text-lg text-gray-900 mb-1">Tautan tidak tersedia</h1>
-        <p className="text-sm text-gray-600">Tautan laporan ini tidak valid atau sudah dicabut. Minta tautan terbaru ke tim gudang.</p>
+    <main className="flex min-h-screen items-center justify-center bg-page p-6 text-ink">
+      <div className="max-w-sm border-t-[3px] border-ink pt-4">
+        <Unlink size={32} aria-hidden className="mb-3" />
+        <h1 className="mb-1 text-title font-extrabold">Tautan tidak tersedia</h1>
+        <p className="text-body text-mute">Tautan laporan ini tidak valid atau sudah dicabut. Minta tautan terbaru ke tim gudang.</p>
       </div>
     </main>
   );
