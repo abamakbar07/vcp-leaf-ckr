@@ -2,7 +2,10 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { FIELD, FIELD_LABEL } from '@/components/ui/styles';
+import { Printer, TriangleAlert } from 'lucide-react';
+import { LotStatus } from '@/components/scanner/ScanStage';
+import { ACT_PRIMARY, FIELD, FIELD_LABEL, FIELD_LG } from '@/components/ui/styles';
+import { StatusIcon } from '@/components/ui/status';
 import { useToast } from '@/components/ui/Toast';
 import SuratJalanSheet, { type SjHeader, type SjOptions } from '@/components/tools/suratJalan/SuratJalanSheet';
 import { fmtQty, loadSkuMaps } from '@/lib/sku';
@@ -216,139 +219,142 @@ export default function SuratJalanPage() {
     return () => ro.disconnect();
   }, []);
 
-  const inp = FIELD;
+  const inp = `${FIELD} placeholder:font-normal placeholder:text-mute`;
   const lbl = FIELD_LABEL;
-  const chk = 'inline-flex items-center gap-2 min-h-10 text-sm font-semibold cursor-pointer';
+  const box = 'h-5 w-5 flex-none accent-[var(--ink)]';
+  const chk = 'flex min-h-tap w-full items-center gap-2.5 text-body font-semibold cursor-pointer';
+  const sec = 'border-t-[3px] border-ink pt-2';
 
   return (
+    // text-sm di sini diwarisi kertas surat (tinggi baris): jangan diubah, hasil cetak ikut berubah
     <div className="w-full text-sm">
       {/* globals.css memakai @page A4 landscape (Kartu Stock). Di halaman ini dipaksa portrait; style ikut hilang saat pindah halaman. */}
       <style>{'@media print { @page { size: A4 portrait; margin: 10mm; } }'}</style>
       <div className="sj-no-print">{toast}</div>
 
-      <div className="mx-auto max-w-7xl p-3 sm:p-4 grid gap-4 lg:grid-cols-[22rem_1fr] items-start">
+      <div className="mx-auto max-w-7xl p-3 sm:p-4 grid gap-4 lg:gap-6 lg:grid-cols-[22rem_1fr] items-start">
         {/* ============ PANEL KONTROL ============ */}
-        <div className="sj-no-print space-y-3 lg:sticky lg:top-[calc(var(--app-header-h)_+_1rem)]">
-          <section className="bg-white rounded-lg border border-gray-200 shadow-sm p-3">
-            <h1 className="font-bold text-base text-gray-900 mb-2">Surat Jalan</h1>
-            <div className="grid grid-cols-2 gap-2 mb-2">
-              <div><label className={lbl}>Tanggal order</label><input type="date" value={date} onChange={e => e.target.value && setDate(e.target.value)} className={inp} /></div>
-              <div><label className={lbl}>WHID</label>
-                <select value={whFilter} onChange={e => { setWhFilter(e.target.value); setSelectedKey(''); }} className={inp}>
+        <div className="sj-no-print min-w-0 space-y-5 text-body lg:sticky lg:top-[calc(var(--app-header-h)_+_1rem)]">
+          <section>
+            <h1 className="mb-3 text-title font-extrabold tracking-tight sm:text-head">Surat Jalan</h1>
+            <div className="mb-3 grid grid-cols-2 gap-3">
+              <div><label htmlFor="sj-date" className={lbl}>Tanggal order</label><input id="sj-date" type="date" value={date} onChange={e => e.target.value && setDate(e.target.value)} className={inp} /></div>
+              <div><label htmlFor="sj-wh" className={lbl}>WHID</label>
+                <select id="sj-wh" value={whFilter} onChange={e => { setWhFilter(e.target.value); setSelectedKey(''); }} className={inp}>
                   <option value="ALL">Semua</option>{whs.map(w => <option key={w} value={w}>{w}</option>)}
                 </select></div>
             </div>
-            <label className={lbl}>PO + RIT (satu surat jalan per PO / RIT)</label>
-            <select value={selectedKey} onChange={e => setSelectedKey(e.target.value)} className={inp} disabled={loadingOrders}>
-              <option value="">{loadingOrders ? 'Memuat...' : visibleOrders.length === 0 ? 'Tidak ada order di tanggal ini' : '-- Pilih PO --'}</option>
+            <label htmlFor="sj-order" className={lbl}>PO + RIT (satu surat jalan per PO / RIT)</label>
+            <select id="sj-order" value={selectedKey} onChange={e => setSelectedKey(e.target.value)} className={FIELD_LG} disabled={loadingOrders}>
+              <option value="">{loadingOrders ? 'Memuat...' : visibleOrders.length === 0 ? 'Tidak ada order di tanggal ini' : 'Pilih PO'}</option>
               {visibleOrders.map(o => <option key={o.key} value={o.key}>{o.po} · RIT {o.rit}{o.blend ? ` · ${o.blend}` : ''}{whs.length > 1 ? ` · ${o.wh}` : ''}</option>)}
             </select>
             {order && (
-              <div className="mt-2 text-xs text-gray-500">
-                {!loaded ? (loadError ? 'Data belum dimuat.' : '⏳ Memuat scan...') : <>{rawLines.length} box ter-scan{notLoaded > 0 && <> · <span className="text-orange-700 font-semibold">{notLoaded} belum divalidasi loading</span></>}</>}
-              </div>
+              <p className="mt-2 flex flex-wrap items-center gap-x-3 text-note" role="status">
+                {!loaded ? (loadError ? 'Data belum dimuat.' : 'Memuat scan...') : <><span><strong>{rawLines.length}</strong> box ter-scan</span>{notLoaded > 0 && <span className="inline-flex items-center gap-1 font-bold text-warn-ink"><TriangleAlert size={16} strokeWidth={2.5} aria-hidden />{notLoaded} belum divalidasi loading</span>}</>}
+              </p>
             )}
           </section>
 
           {order && !loaded && loadError && (
-            <section role="alert" className="rounded-lg border-2 border-red-600 bg-red-50 p-3 text-sm text-red-900">
-              <p className="font-bold">Data {order.po} gagal dimuat: {loadError}</p>
-              <button type="button" onClick={() => setReload(n => n + 1)} className="mt-2 min-h-11 rounded-lg bg-red-700 px-3 text-sm font-bold text-white">Coba lagi</button>
+            <section role="alert" className="border-2 border-bad p-3">
+              <p className="flex gap-2.5 font-bold [overflow-wrap:anywhere]"><StatusIcon tone="error" size={24} className="text-bad-ink" /><span>Data {order.po} gagal dimuat: {loadError}</span></p>
+              <button type="button" onClick={() => setReload(n => n + 1)} className={`${ACT_PRIMARY} mt-3`}>Coba lagi</button>
             </section>
           )}
 
           {order && loaded && (
             <>
               {oldDraft && (
-                <section role="alert" className="rounded-lg border-2 border-amber-500 bg-amber-50 p-3 text-sm text-amber-950">
-                  <p className="font-bold">Isian lama tidak dipakai karena milik order lain</p>
-                  <p className="mt-1 text-xs">Tersimpan: PO {oldDraft.poRef || '-'}, ETA {oldDraft.eta || '-'}, kendaraan {oldDraft.vehicle || '-'}, seal {oldDraft.sealNo || '-'}. Isi ulang header di bawah, lalu cetak.</p>
-                  <button type="button" onClick={applyOldDraft} className="mt-2 min-h-11 rounded-lg border border-amber-600 bg-white px-3 text-sm font-bold">Isian ini benar, pakai</button>
+                <section role="alert" className="bg-warn p-3 text-on-gold">
+                  <p className="flex gap-2.5 font-extrabold"><StatusIcon tone="warning" size={24} />Isian lama tidak dipakai karena milik order lain</p>
+                  <p className="mt-1.5 text-note font-medium [overflow-wrap:anywhere]">Tersimpan: PO {oldDraft.poRef || '-'}, ETA {oldDraft.eta || '-'}, kendaraan {oldDraft.vehicle || '-'}, seal {oldDraft.sealNo || '-'}. Isi ulang header di bawah, lalu cetak.</p>
+                  <button type="button" onClick={applyOldDraft} className="mt-3 min-h-tap border-2 border-on-gold px-3 text-note font-extrabold">Isian ini benar, pakai</button>
                 </section>
               )}
-              <section className="bg-white rounded-lg border border-gray-200 shadow-sm p-3">
-                <h2 className="font-bold text-gray-900 mb-2">Header (isi manual)</h2>
-                <div className="space-y-2">
-                  <div className="grid grid-cols-2 gap-2">
-                    <div><label className={lbl}>Kota</label><input value={header.city} onChange={e => setField('city', e.target.value)} className={inp} /></div>
-                    <div><label className={lbl}>Tanggal surat</label><input type="date" value={header.date} onChange={e => setField('date', e.target.value)} className={inp} /></div>
+              <section className={sec}>
+                <h2 className="mb-2 text-lead font-extrabold">Header (isi manual)</h2>
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div><label htmlFor="sj-f1" className={lbl}>Kota</label><input id="sj-f1" value={header.city} onChange={e => setField('city', e.target.value)} className={inp} /></div>
+                    <div><label htmlFor="sj-f2" className={lbl}>Tanggal surat</label><input id="sj-f2" type="date" value={header.date} onChange={e => setField('date', e.target.value)} className={inp} /></div>
                   </div>
-                  <div><label className={lbl}>Kepada Yth (nama)</label><input value={header.toName} onChange={e => setField('toName', e.target.value)} placeholder="SFP-PT HANJAYA MANDALA SAMPOERNA" className={inp} /></div>
-                  <div><label className={lbl}>Alamat / baris tambahan (opsional)</label><textarea rows={2} value={header.toAddress} onChange={e => setField('toAddress', e.target.value)} className={inp} /></div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div><label className={lbl}>PO (tampil di surat)</label><input value={header.poRef} onChange={e => setField('poRef', e.target.value)} className={inp} /></div>
-                    <div><label className={lbl}>SO</label><input value={header.soNo} onChange={e => setField('soNo', e.target.value)} placeholder="SA000326..." className={inp} /></div>
-                    <div><label className={lbl}>No Kendaraan</label><input value={header.vehicle} onChange={e => setField('vehicle', e.target.value)} placeholder="B 1234 XYZ" className={inp} /></div>
-                    <div><label className={lbl}>Seal No</label><input value={header.sealNo} onChange={e => setField('sealNo', e.target.value)} className={inp} /></div>
+                  <div><label htmlFor="sj-f3" className={lbl}>Kepada Yth (nama)</label><input id="sj-f3" value={header.toName} onChange={e => setField('toName', e.target.value)} placeholder="SFP-PT HANJAYA MANDALA SAMPOERNA" className={inp} /></div>
+                  <div><label htmlFor="sj-f4" className={lbl}>Alamat / baris tambahan (opsional)</label><textarea id="sj-f4" rows={2} value={header.toAddress} onChange={e => setField('toAddress', e.target.value)} className={inp} /></div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div><label htmlFor="sj-f5" className={lbl}>PO (tampil di surat)</label><input id="sj-f5" value={header.poRef} onChange={e => setField('poRef', e.target.value)} className={inp} /></div>
+                    <div><label htmlFor="sj-f6" className={lbl}>SO</label><input id="sj-f6" value={header.soNo} onChange={e => setField('soNo', e.target.value)} placeholder="SA000326..." className={inp} /></div>
+                    <div><label htmlFor="sj-f7" className={lbl}>No Kendaraan</label><input id="sj-f7" value={header.vehicle} onChange={e => setField('vehicle', e.target.value)} placeholder="B 1234 XYZ" className={inp} /></div>
+                    <div><label htmlFor="sj-f8" className={lbl}>Seal No</label><input id="sj-f8" value={header.sealNo} onChange={e => setField('sealNo', e.target.value)} className={inp} /></div>
                   </div>
-                  <div><label className={lbl}>Note</label><textarea rows={2} value={header.note} onChange={e => setField('note', e.target.value)} className={inp} /></div>
+                  <div><label htmlFor="sj-f9" className={lbl}>Note</label><textarea id="sj-f9" rows={2} value={header.note} onChange={e => setField('note', e.target.value)} className={inp} /></div>
                   <details>
-                    <summary className="text-xs font-bold text-gray-600 cursor-pointer min-h-8 flex items-center">Nama penanda tangan (opsional)</summary>
-                    <div className="grid grid-cols-1 gap-2 mt-1">
-                      <div><label className={lbl}>Driver</label><input value={header.driverName} onChange={e => setField('driverName', e.target.value)} className={inp} /></div>
-                      <div><label className={lbl}>Penerima</label><input value={header.receiverName} onChange={e => setField('receiverName', e.target.value)} className={inp} /></div>
-                      <div><label className={lbl}>Hormat Kami</label><input value={header.senderName} onChange={e => setField('senderName', e.target.value)} className={inp} /></div>
+                    <summary className="min-h-tap cursor-pointer content-center text-note font-bold underline underline-offset-4">Nama penanda tangan (opsional)</summary>
+                    <div className="mt-1 grid grid-cols-1 gap-3">
+                      <div><label htmlFor="sj-f10" className={lbl}>Driver</label><input id="sj-f10" value={header.driverName} onChange={e => setField('driverName', e.target.value)} className={inp} /></div>
+                      <div><label htmlFor="sj-f11" className={lbl}>Penerima</label><input id="sj-f11" value={header.receiverName} onChange={e => setField('receiverName', e.target.value)} className={inp} /></div>
+                      <div><label htmlFor="sj-f12" className={lbl}>Hormat Kami</label><input id="sj-f12" value={header.senderName} onChange={e => setField('senderName', e.target.value)} className={inp} /></div>
                     </div>
                   </details>
                 </div>
-                <p className="text-[11px] text-gray-500 mt-2">Isian tersimpan otomatis di perangkat ini per PO / RIT. Kota, penerima dan nama pengirim diingat untuk surat berikutnya.</p>
+                <p className="mt-2 text-note text-mute">Isian tersimpan otomatis di perangkat ini per PO / RIT. Kota, penerima dan nama pengirim diingat untuk surat berikutnya.</p>
               </section>
 
-              <section className="bg-white rounded-lg border border-gray-200 shadow-sm p-3">
-                <h2 className="font-bold text-gray-900 mb-1">DN (dari email order)</h2>
+              <section className={sec}>
+                <h2 className="mb-2 text-lead font-extrabold">DN (dari email order)</h2>
                 {dns.length === 0 ? (
-                  <p className="text-xs text-gray-500">Belum ada DN untuk PO ini di tanggal {order.date}. DN masuk otomatis saat admin scan email order di tool Order Email.</p>
+                  <p className="text-note text-mute">Belum ada DN untuk PO ini di tanggal {order.date}. DN masuk otomatis saat admin scan email order di tool Order Email.</p>
                 ) : (
-                  <ul className="space-y-1">
+                  <ul>
                     {dns.map(d => {
                       const st = dnPages[d.dn];
                       return (
-                        <li key={d.dn} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-h-9">
-                          <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
-                            <input type="checkbox" className="accent-gray-900 w-4 h-4" checked={dnSel.has(d.dn)} onChange={() => toggleDn(d.dn)} /> {d.dn}
+                        <li key={d.dn} className="flex flex-wrap items-center gap-x-3 border-b border-line text-note">
+                          <label className="inline-flex min-h-tap cursor-pointer items-center gap-2.5 text-body font-bold">
+                            <input type="checkbox" className={box} checked={dnSel.has(d.dn)} onChange={() => toggleDn(d.dn)} /> {d.dn}
                           </label>
-                          <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${d.match ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}>
-                            {d.match ? `ETA ${d.eta} ✓` : `ETA lain ${d.eta}`}
-                          </span>
+                          <LotStatus tone={d.match ? 'done' : 'open'}>{d.match ? `ETA ${d.eta}` : `ETA lain ${d.eta}`}</LotStatus>
                           {d.hasFile
-                            ? <button type="button" onClick={() => openDn(d.dn)} className="text-xs font-bold text-blue-700 underline">Lihat PDF</button>
-                            : <span className="text-[11px] text-orange-700">PDF belum ada</span>}
-                          {dnSel.has(d.dn) && dnAttach && st === 'loading' && <span className="text-[11px] text-gray-500">⏳ menyiapkan...</span>}
-                          {dnSel.has(d.dn) && dnAttach && st === 'error' && <button type="button" onClick={() => retryDn(d.dn)} className="text-[11px] font-bold text-red-700 underline">gagal, ulangi</button>}
+                            ? <button type="button" onClick={() => openDn(d.dn)} className="min-h-tap font-bold underline underline-offset-4">Lihat PDF</button>
+                            : <span className="font-bold text-warn-ink">PDF belum ada</span>}
+                          {dnSel.has(d.dn) && dnAttach && st === 'loading' && <span className="text-mute">menyiapkan...</span>}
+                          {dnSel.has(d.dn) && dnAttach && st === 'error' && <button type="button" onClick={() => retryDn(d.dn)} className="min-h-tap font-bold text-bad-ink underline underline-offset-4">gagal, ulangi</button>}
                         </li>
                       );
                     })}
                   </ul>
                 )}
                 <label className={chk}>
-                  <input type="checkbox" className="accent-gray-900 w-4 h-4" checked={dnAttach}
+                  <input type="checkbox" className={box} checked={dnAttach}
                     onChange={e => { setDnAttach(e.target.checked); try { localStorage.setItem(DN_ATTACH_KEY, e.target.checked ? '1' : '0'); } catch { /* abaikan */ } }} />
                   Lampirkan PDF DN terpilih saat cetak
                 </label>
-                <p className="text-[11px] text-gray-500">DN yang dicentang tampil di header surat jalan. ETA cocok = otomatis dicentang.</p>
+                <p className="text-note text-mute">DN yang dicentang tampil di header surat jalan. ETA cocok = otomatis dicentang.</p>
               </section>
 
-              <section className="bg-white rounded-lg border border-gray-200 shadow-sm p-3">
-                <h2 className="font-bold text-gray-900 mb-1">Tampilan</h2>
-                <label className={chk}><input type="checkbox" className="accent-gray-900 w-4 h-4" checked={options.showType} onChange={e => setOption('showType', e.target.checked)} /> Kolom Type Material</label><br />
-                <label className={chk}><input type="checkbox" className="accent-gray-900 w-4 h-4" checked={options.showQty} onChange={e => setOption('showQty', e.target.checked)} /> Kolom Qty (CT = net scan ÷ net SKU Master)</label><br />
-                <label className={chk}><input type="checkbox" className="accent-gray-900 w-4 h-4" checked={options.showTotals} onChange={e => setOption('showTotals', e.target.checked)} /> Baris Total</label><br />
-                <label className={chk}><input type="checkbox" className="accent-gray-900 w-4 h-4" checked={onlyLoaded} onChange={e => setOnlyLoaded(e.target.checked)} /> Hanya box yang sudah divalidasi loading</label>
+              <section className={sec}>
+                <h2 className="mb-2 text-lead font-extrabold">Tampilan</h2>
+                <label className={chk}><input type="checkbox" className={box} checked={options.showType} onChange={e => setOption('showType', e.target.checked)} /> Kolom Type Material</label>
+                <label className={chk}><input type="checkbox" className={box} checked={options.showQty} onChange={e => setOption('showQty', e.target.checked)} /> Kolom Qty (CT = net scan ÷ net SKU Master)</label>
+                <label className={chk}><input type="checkbox" className={box} checked={options.showTotals} onChange={e => setOption('showTotals', e.target.checked)} /> Baris Total</label>
+                <label className={chk}><input type="checkbox" className={box} checked={onlyLoaded} onChange={e => setOnlyLoaded(e.target.checked)} /> Hanya box yang sudah divalidasi loading</label>
                 <div className="mt-1">
-                  <label className={lbl}>Urutan baris</label>
-                  <select value={sort} onChange={e => setSort(e.target.value as SjSort)} className={inp}>
+                  <label htmlFor="sj-sort" className={lbl}>Urutan baris</label>
+                  <select id="sj-sort" value={sort} onChange={e => setSort(e.target.value as SjSort)} className={inp}>
                     <option value="scan">Urutan scan</option><option value="sku">SKU lalu Case No</option>
                   </select>
                 </div>
               </section>
 
-              <button onClick={() => window.print()} disabled={!loaded || lines.length === 0 || loadingLines || dnPreparing}
-                className="w-full min-h-12 rounded-lg bg-green-700 text-white font-bold disabled:opacity-50">
-                {dnPreparing ? '⏳ Menyiapkan PDF DN...' : `🖨 Cetak / Simpan PDF${dnAttach && dnChosen.some(d => Array.isArray(dnPages[d.dn])) ? ' (+ DN)' : ''}`}
-              </button>
-              <p className="text-[11px] text-gray-500">
-                {lines.length} baris · {totals.kg.toLocaleString('en-US')} kg · {fmtQty(totals.qty)} CT. Di dialog cetak pilih A4 portrait; untuk PDF pilih &quot;Save as PDF&quot;.
-              </p>
+              {/* Menempel di bawah layar selama panel isian terlihat */}
+              <div className="sticky bottom-0 z-20 -mx-3 border-t border-line bg-page p-3 sm:-mx-4 sm:px-4 lg:mx-0 lg:px-0">
+                <button type="button" onClick={() => window.print()} disabled={!loaded || lines.length === 0 || loadingLines || dnPreparing} className={ACT_PRIMARY}>
+                  <Printer size={22} aria-hidden />
+                  {dnPreparing ? 'Menyiapkan PDF DN...' : `Cetak / Simpan PDF${dnAttach && dnChosen.some(d => Array.isArray(dnPages[d.dn])) ? ' (+ DN)' : ''}`}
+                </button>
+                <p className="mt-1.5 text-note tabular-nums">{lines.length} baris · {totals.kg.toLocaleString('en-US')} kg · {fmtQty(totals.qty)} CT</p>
+              </div>
+              <p className="!mt-2 text-note text-mute">Di dialog cetak pilih A4 portrait; untuk PDF pilih &quot;Save as PDF&quot;.</p>
             </>
           )}
         </div>
@@ -356,8 +362,8 @@ export default function SuratJalanPage() {
         {/* ============ PREVIEW KERTAS ============ */}
         <div ref={previewRef} className="min-w-0">
           {!order || !loaded ? (
-            <div className="sj-no-print bg-white rounded-lg border border-dashed border-gray-300 p-10 text-center text-gray-500">
-              {!order ? 'Pilih tanggal dan PO di panel kiri untuk membuat surat jalan.' : loadError ? 'Data gagal dimuat. Ketuk "Coba lagi".' : `Memuat ${order.po}...`}
+            <div className="sj-no-print bg-soft px-6 py-12 text-center text-body font-semibold">
+              {!order ? 'Pilih tanggal dan PO untuk membuat surat jalan.' : loadError ? 'Data gagal dimuat. Ketuk "Coba lagi".' : `Memuat ${order.po}...`}
             </div>
           ) : (
             <div className="sj-zoom" style={{ '--sj-zoom': zoom } as CSSProperties}>

@@ -546,7 +546,8 @@ export default function StockCardPrintModal({
             </div>
 
             {/* AREA PREVIEW & PRINT TARGET (KANAN) */}
-            <div className="bg-track p-3 max-md:overflow-x-auto md:flex-1 md:overflow-auto md:p-6">
+            {/* text-sm diwarisi kertas (tinggi baris): jangan diubah, hasil cetak ikut berubah */}
+            <div className="bg-track p-3 text-sm max-md:overflow-x-auto md:flex-1 md:overflow-auto md:p-6">
                 {selectedLocations.length === 0 ? (
                 <div className="flex h-full min-h-40 flex-col items-center justify-center bg-page p-6 text-center">
                     <p className="text-lead font-extrabold">
