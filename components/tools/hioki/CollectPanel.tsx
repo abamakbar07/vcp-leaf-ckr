@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/apiClient';
 import { fmtBytes, prefixToLabel, sanitizeName, type HiokiRow } from '@/lib/tools/hioki';
+import { Download, RefreshCw, Trash2 } from 'lucide-react';
+import { CheckCell, CheckLabel, Figures, Flag, ROW, ROW_BTN, ROW_BTN_DANGER, TABLE, TABLE_BOX, THEAD } from '@/components/admin/ui';
+import { BTN_PRIMARY, BTN_SECONDARY, FIELD, FIELD_LABEL } from '@/components/ui/styles';
 import type { ToastType } from '@/components/ui/Toast';
 
 interface Props {
@@ -157,82 +160,73 @@ export default function CollectPanel({ notify }: Props) {
     finally { setBusy(false); }
   };
 
-  const selCls = 'w-full border border-gray-300 rounded-md p-2 bg-white font-semibold text-sm';
-  const lbl = 'block text-xs font-bold text-gray-500 mb-1';
-
   return (
     <div>
       {/* FILTER */}
-      <section className="bg-sky-50 border border-sky-200 rounded-lg p-3 mb-4">
-        <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
-          <div><label className={lbl}>Upload dari</label><input type="date" value={from} onChange={e => setFrom(e.target.value)} className={selCls} /></div>
-          <div><label className={lbl}>Sampai</label><input type="date" value={to} onChange={e => setTo(e.target.value)} className={selCls} /></div>
-          <div><label className={lbl}>Status collect</label>
-            <select value={status} onChange={e => setStatus(e.target.value as any)} className={selCls}>
-              <option value="pending">Belum di-collect</option><option value="all">Semua</option><option value="collected">Sudah di-collect</option>
-            </select></div>
-          <div><label className={lbl}>Serial device</label>
-            <select value={serial} onChange={e => setSerial(e.target.value)} className={selCls}><option value="">Semua</option>{serials.map(s => <option key={s} value={s}>{s}</option>)}</select></div>
-          <div><label className={lbl}>Batch upload</label>
-            <select value={batch} onChange={e => setBatch(e.target.value)} className={selCls}><option value="">Semua</option>{batches.map(([b, n]) => <option key={b} value={b}>{prefixToLabel(b)} ({n})</option>)}</select></div>
-          <div><label className={lbl}>Cari nama file</label><input type="text" value={q} onChange={e => setQ(e.target.value)} placeholder="nama / serial" className={selCls} /></div>
-        </div>
-      </section>
-
-      {/* RINGKASAN */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-4">
-        <div className="bg-white rounded-lg border border-gray-200 p-3"><div className="text-[11px] text-gray-500 font-bold uppercase">File</div><div className="text-xl font-extrabold">{filtered.length}</div></div>
-        <div className="bg-white rounded-lg border border-gray-200 p-3"><div className="text-[11px] text-gray-500 font-bold uppercase">Total ukuran</div><div className="text-xl font-extrabold">{fmtBytes(totalSize)}</div></div>
-        <div className="bg-white rounded-lg border border-gray-200 p-3"><div className="text-[11px] text-gray-500 font-bold uppercase">Belum di-collect</div><div className="text-xl font-extrabold text-orange-700">{uncollected}</div></div>
-        <div className="bg-white rounded-lg border border-gray-200 p-3"><div className="text-[11px] text-gray-500 font-bold uppercase">Serial device</div><div className="text-xl font-extrabold">{new Set(filtered.map(r => r.serial_device)).size}</div></div>
+      <div className="mb-4 grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6">
+        <div className="min-w-0"><label className={FIELD_LABEL} htmlFor="hk-from">Upload dari</label><input id="hk-from" type="date" value={from} onChange={e => setFrom(e.target.value)} className={FIELD} /></div>
+        <div className="min-w-0"><label className={FIELD_LABEL} htmlFor="hk-to">Sampai</label><input id="hk-to" type="date" value={to} onChange={e => setTo(e.target.value)} className={FIELD} /></div>
+        <div className="min-w-0"><label className={FIELD_LABEL} htmlFor="hk-status">Status collect</label>
+          <select id="hk-status" value={status} onChange={e => setStatus(e.target.value as any)} className={FIELD}>
+            <option value="pending">Belum di-collect</option><option value="all">Semua</option><option value="collected">Sudah di-collect</option>
+          </select></div>
+        <div className="min-w-0"><label className={FIELD_LABEL} htmlFor="hk-serial">Serial device</label>
+          <select id="hk-serial" value={serial} onChange={e => setSerial(e.target.value)} className={FIELD}><option value="">Semua</option>{serials.map(s => <option key={s} value={s}>{s}</option>)}</select></div>
+        <div className="min-w-0"><label className={FIELD_LABEL} htmlFor="hk-batch">Batch upload</label>
+          <select id="hk-batch" value={batch} onChange={e => setBatch(e.target.value)} className={FIELD}><option value="">Semua</option>{batches.map(([b, n]) => <option key={b} value={b}>{prefixToLabel(b)} ({n})</option>)}</select></div>
+        <div className="min-w-0"><label className={FIELD_LABEL} htmlFor="hk-q">Cari nama file</label><input id="hk-q" type="text" value={q} onChange={e => setQ(e.target.value)} placeholder="nama / serial" className={FIELD} /></div>
       </div>
 
+      <Figures className="mb-4" items={[
+        { label: 'File', value: filtered.length }, { label: 'Belum di-collect', value: uncollected },
+        { label: 'Total ukuran', value: fmtBytes(totalSize) }, { label: 'Serial device', value: new Set(filtered.map(r => r.serial_device)).size },
+      ]} />
+
       {/* AKSI */}
-      <section className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 mb-4">
-        <div className="flex flex-wrap items-center gap-2 mb-2">
-          <button onClick={downloadZip} disabled={busy || picked.length === 0} className="px-4 min-h-11 rounded-lg bg-green-700 text-white font-bold text-sm disabled:opacity-50">
-            {busy && progress ? `⏳ ${progress.done}/${progress.total}...` : `📦 Download ZIP (${picked.length})`}
+      <div className="mb-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={downloadZip} disabled={busy || picked.length === 0} className={`${BTN_PRIMARY} max-sm:w-full`}>
+            <Download size={16} aria-hidden /> {busy && progress ? `${progress.done}/${progress.total}...` : `Unduh ZIP (${picked.length})`}
           </button>
-          <button onClick={resetCollect} disabled={busy || picked.length === 0} className="px-3 min-h-11 rounded-lg border border-gray-300 bg-white text-xs font-bold disabled:opacity-50">↩️ Reset status collect</button>
-          <button onClick={remove} disabled={busy || picked.length === 0} className="px-3 min-h-11 rounded-lg bg-red-600 text-white text-xs font-bold disabled:opacity-50">🗑️ Hapus</button>
-          <button onClick={load} disabled={loading || busy} className="px-3 min-h-11 rounded-lg border border-gray-300 bg-white text-xs font-bold ml-auto disabled:opacity-50">{loading ? '⏳' : '🔄 Refresh'}</button>
+          <button type="button" onClick={resetCollect} disabled={busy || picked.length === 0} className={BTN_SECONDARY}>Reset status collect</button>
+          <button type="button" onClick={load} disabled={loading || busy} className={BTN_SECONDARY}><RefreshCw size={16} aria-hidden /> {loading ? 'Memuat...' : 'Refresh'}</button>
+          <button type="button" onClick={remove} disabled={busy || picked.length === 0} className={`${ROW_BTN_DANGER} sm:ml-auto lg:min-h-tap`}><Trash2 size={16} aria-hidden /> Hapus ({picked.length})</button>
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
-          <label className="flex items-center gap-2 cursor-pointer font-semibold"><input type="checkbox" checked={markCollected} onChange={e => setMarkCollected(e.target.checked)} className="w-4 h-4 accent-gray-900" /> Tandai sudah di-collect setelah ZIP di-download</label>
+        <div className="flex flex-wrap items-center gap-x-4 text-note">
+          <CheckLabel checked={markCollected} onChange={setMarkCollected}>Tandai sudah di-collect setelah ZIP diunduh</CheckLabel>
           {picked.length > 0 && <span>Terpilih: <strong>{picked.length}</strong> file ({fmtBytes(pickedSize)})</span>}
         </div>
-        <p className="text-[11px] text-gray-400 mt-1">Isi ZIP: folder per serial device, nama file tetap memakai prefix tanggal &amp; jam upload.</p>
-      </section>
+        <p className="text-note text-mute">Isi ZIP: folder per serial device, nama file tetap memakai prefix tanggal &amp; jam upload.</p>
+      </div>
 
       {/* TABEL */}
-      <div className="max-h-[60vh] overflow-auto border border-gray-200 rounded-md bg-white">
-        <table className="w-full text-xs whitespace-nowrap">
-          <thead className="bg-gray-900 text-white sticky top-0 z-10">
+      <div className={`${TABLE_BOX} max-h-[60vh]`}>
+        <table className={TABLE}>
+          <thead className={THEAD}>
             <tr>
-              <th className="p-2 w-10"><input type="checkbox" checked={allChecked} onChange={e => toggleAll(e.target.checked)} className="w-4 h-4 accent-amber-500" /></th>
-              <th className="p-2 text-left">Batch upload</th><th className="p-2 text-left">Serial device</th><th className="p-2 text-left">File asli</th>
-              <th className="p-2 text-left">Ukuran</th><th className="p-2 text-left">Collector</th><th className="p-2 text-left">Collect</th><th className="p-2"></th>
+              <th className="w-11 !p-0"><CheckCell label="Pilih semua hasil filter" checked={allChecked} onChange={toggleAll} /></th>
+              <th>File asli</th><th>Serial device</th><th>Collect</th><th>Batch upload</th><th>Ukuran</th><th>Diupload oleh</th><th><span className="sr-only">Unduh</span></th>
             </tr>
           </thead>
           <tbody>
-            {loading && <tr><td colSpan={8} className="p-4 text-center">Memuat...</td></tr>}
-            {!loading && filtered.length === 0 && <tr><td colSpan={8} className="p-4 text-center text-gray-500">Tidak ada file untuk filter ini.</td></tr>}
+            {loading && <tr><td colSpan={8} className="!py-4 text-center text-mute">Memuat...</td></tr>}
+            {!loading && filtered.length === 0 && <tr><td colSpan={8} className="!py-4 text-center text-mute">Tidak ada file untuk filter ini.</td></tr>}
             {!loading && filtered.slice(0, SHOW_LIMIT).map(r => (
-              <tr key={r.id} className={`border-b ${selected.has(r.id) ? 'bg-amber-50' : ''}`}>
-                <td className="p-2 text-center"><input type="checkbox" checked={selected.has(r.id)} onChange={e => toggleOne(r.id, e.target.checked)} className="w-4 h-4 accent-gray-900" /></td>
-                <td className="p-2 tabular-nums">{prefixToLabel(r.batch_id)}</td>
-                <td className="p-2 font-bold">{r.serial_device}</td>
-                <td className="p-2">{r.original_name}</td>
-                <td className="p-2">{fmtBytes(Number(r.size_bytes))}</td>
-                <td className="p-2">{r.uploaded_by}</td>
-                <td className="p-2">{r.collected_at ? <span className="text-green-700 font-bold">✓ {fmtDT(r.collected_at)}</span> : <span className="text-orange-700 font-bold">belum</span>}</td>
-                <td className="p-2"><button onClick={() => downloadOne(r)} className="px-2 min-h-8 rounded-md border border-gray-300 bg-white font-bold">⬇</button></td>
+              <tr key={r.id} className={`${ROW} ${selected.has(r.id) ? 'bg-soft' : ''}`}>
+                <td className="!p-0"><CheckCell label={`Pilih ${r.original_name}`} checked={selected.has(r.id)} onChange={on => toggleOne(r.id, on)} /></td>
+                <td className="font-bold">{r.original_name}</td>
+                <td>{r.serial_device}</td>
+                <td>{r.collected_at ? <Flag tone="success">{fmtDT(r.collected_at)}</Flag> : <span className="text-mute">belum</span>}</td>
+                <td className="tabular-nums">{prefixToLabel(r.batch_id)}</td>
+                <td className="tabular-nums">{fmtBytes(Number(r.size_bytes))}</td>
+                <td>{r.uploaded_by}</td>
+                <td className="!py-0.5"><button type="button" onClick={() => downloadOne(r)} aria-label={`Unduh ${r.original_name}`} className={`${ROW_BTN} min-w-tap`}><Download size={16} aria-hidden /></button></td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      {filtered.length > SHOW_LIMIT && <p className="text-xs text-gray-500 mt-1">Menampilkan {SHOW_LIMIT} dari {filtered.length} file. Pilih semua tetap mencakup seluruh hasil filter. Persempit filter bila perlu.</p>}
+      {filtered.length > SHOW_LIMIT && <p className="mt-1 text-note text-mute">Menampilkan {SHOW_LIMIT} dari {filtered.length} file. Pilih semua tetap mencakup seluruh hasil filter. Persempit filter bila perlu.</p>}
     </div>
   );
 }
