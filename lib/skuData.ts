@@ -4,7 +4,7 @@ import 'server-only';
 import { ApiError } from '@/lib/apiError';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { fetchPaged } from '@/lib/db';
-import { normalizeMaterialType, type SkuMasterRow } from '@/lib/sku';
+import { cleanLotCode, DEFAULT_MATERIAL_TYPE, LOT_CODE_RE, normalizeMaterialType, type SkuMasterRow } from '@/lib/sku';
 
 const T = 'vcp-op-sku_master';
 export const SKU_MAX_ROWS_PER_CALL = 1000;
@@ -56,6 +56,19 @@ export async function upsertSkus(v: unknown): Promise<number> {
     if (error) throw error;
   }
   return rows.length;
+}
+
+/** Tambah satu SKU dari form. insert, bukan upsert: SKU yang sudah ada (mis. baru ditambah admin lain) tidak tertimpa. */
+export async function insertSku(v: any): Promise<string> {
+  const lot = cleanLotCode(v?.lot_code);
+  if (!LOT_CODE_RE.test(lot)) throw new SkuError(`Kode SKU tidak valid: ${lot || '(kosong)'}`);
+  const std = weight(v?.std_net_weight_kg);
+  if (std >= 10000) throw new SkuError('Berat standar harus di bawah 10.000 kg.');
+  const row = { lot_code: lot, std_net_weight_kg: std, ...(v && 'material_type' in v ? { material_type: normalizeMaterialType(v.material_type) ?? DEFAULT_MATERIAL_TYPE } : {}) };
+  const { error } = await supabaseAdmin.from(T).insert([row]);
+  if (error?.code === '23505') throw new SkuError(`SKU ${lot} sudah terdaftar. Ubah lewat tabel Daftar SKU.`, 409);
+  if (error) throw error;
+  return lot;
 }
 
 /** Ubah satu SKU (berat standar atau material type) */

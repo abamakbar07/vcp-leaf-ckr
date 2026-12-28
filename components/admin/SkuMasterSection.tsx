@@ -5,9 +5,10 @@ import { Download } from 'lucide-react';
 import { createColumnHelper } from '@tanstack/react-table';
 import DataTable, { useDataTable } from '@/components/ui/DataTable';
 import { getVal, readFirstSheet, writeWorkbook, SKU_TEMPLATE } from '@/lib/excel';
-import { DEFAULT_STD_NET, normalizeMaterialType, saveSkuRows, updateSkuRow, type SkuMasterRow } from '@/lib/sku';
+import { DEFAULT_MATERIAL_TYPE, DEFAULT_STD_NET, normalizeMaterialType, saveSkuRows, updateSkuRow, type SkuMasterRow } from '@/lib/sku';
 import { ACT_PRIMARY, ACT_SECONDARY, BTN_SECONDARY } from '@/components/ui/styles';
 import type { ToastType } from '@/components/ui/Toast';
+import SkuAddForm from './SkuAddForm';
 import { CheckLabel, DropZone, Flag, Notice, Section, type Tone } from './ui';
 
 interface Props {
@@ -15,6 +16,9 @@ interface Props {
   hasTypeColumn: boolean;
   onSaved: () => void;
   notify: (msg: string, type?: ToastType) => void;
+  /** SKU dari Import Order yang belum terdaftar */
+  wanted: string[];
+  onBackToOrder: () => void;
 }
 
 // Satu baris hasil baca file. undefined = kolom itu tidak ada / sel kosong -> nilai lama di database dipertahankan
@@ -30,7 +34,7 @@ const STATUS_TONE: Record<DraftStatus, Tone> = { BARU: 'success', UBAH: 'warning
 
 interface PreviewRow {
   lot_code: string; std: number; type: string | null; cur: SkuMasterRow | undefined;
-  stdChanged: boolean; typeChanged: boolean; status: DraftStatus; defaultedStd: boolean;
+  stdChanged: boolean; typeChanged: boolean; status: DraftStatus; defaultedStd: boolean; defaultedType: boolean;
 }
 const pcol = createColumnHelper<PreviewRow>();
 const PREVIEW_COLUMNS = [
@@ -54,7 +58,7 @@ const scol = createColumnHelper<SkuMasterRow>();
 const hasHeader = (row: Record<string, any>, keys: string[]) =>
   Object.keys(row).some(h => keys.some(k => h.trim().toLowerCase() === k.toLowerCase()));
 
-export default function SkuMasterSection({ rows, hasTypeColumn, onSaved, notify }: Props) {
+export default function SkuMasterSection({ rows, hasTypeColumn, onSaved, notify, wanted, onBackToOrder }: Props) {
   const [draft, setDraft] = useState<DraftRow[]>([]);
   const [fileCols, setFileCols] = useState({ weight: false, type: false });
   const [onlyChanged, setOnlyChanged] = useState(true);
@@ -97,18 +101,19 @@ export default function SkuMasterSection({ rows, hasTypeColumn, onSaved, notify 
   const preview = useMemo((): PreviewRow[] => draft.map(d => {
     const cur = current.get(d.lot_code);
     const std = d.std ?? cur?.std_net_weight_kg ?? DEFAULT_STD_NET;
-    const type = d.type ?? cur?.material_type ?? null;
+    const type = d.type ?? cur?.material_type ?? (!cur && hasTypeColumn ? DEFAULT_MATERIAL_TYPE : null); // type wajib di database
     const stdChanged = !!cur && std !== cur.std_net_weight_kg;
     const typeChanged = !!cur && type !== (cur.material_type ?? null);
     const status: DraftStatus = !cur ? 'BARU' : stdChanged || typeChanged ? 'UBAH' : 'SAMA';
-    return { lot_code: d.lot_code, std, type, cur, stdChanged, typeChanged, status, defaultedStd: !cur && d.std === undefined };
-  }), [draft, current]);
+    return { lot_code: d.lot_code, std, type, cur, stdChanged, typeChanged, status, defaultedStd: !cur && d.std === undefined, defaultedType: !cur && hasTypeColumn && d.type === undefined };
+  }), [draft, current, hasTypeColumn]);
 
   const counts = useMemo(() => ({
     baru: preview.filter(p => p.status === 'BARU').length,
     ubah: preview.filter(p => p.status === 'UBAH').length,
     sama: preview.filter(p => p.status === 'SAMA').length,
     defaulted: preview.filter(p => p.defaultedStd).length,
+    defaultedType: preview.filter(p => p.defaultedType).length,
   }), [preview]);
 
   const toSave = useMemo(() => preview.filter(p => !onlyChanged || p.status !== 'SAMA'), [preview, onlyChanged]);
@@ -141,6 +146,7 @@ export default function SkuMasterSection({ rows, hasTypeColumn, onSaved, notify 
     if (field === 'type') {
       const t = normalizeMaterialType(raw);
       if (t === r.material_type) return clear();
+      if (!t) { notify('⚠️ Material type tidak boleh kosong.', 'warning'); return clear(); }
       update = { material_type: t };
     } else {
       const w = parseFloat(raw);
@@ -211,6 +217,9 @@ export default function SkuMasterSection({ rows, hasTypeColumn, onSaved, notify 
         </Notice>
       )}
 
+      <SkuAddForm current={current} knownTypes={knownTypes} hasTypeColumn={hasTypeColumn} onSaved={onSaved} wanted={wanted} onBackToOrder={onBackToOrder} />
+
+      <h3 className="mt-6 mb-2 text-body font-extrabold text-ink">Upload banyak SKU dari Excel</h3>
       <DropZone inputRef={fileRef} onFiles={f => onFile(f[0])} label="Pilih file SKU Master" hint="Kolom lot_code + std_net_weight_kg dan/atau material_type" />
       <p className="mt-2 max-w-[90ch] text-note text-mute">
         SKU yang sudah ada diperbarui, SKU baru ditambahkan. Kolom yang tidak ada di file tidak mengubah nilai lama
@@ -229,6 +238,7 @@ export default function SkuMasterSection({ rows, hasTypeColumn, onSaved, notify 
           <p className="mb-3 text-note text-mute">
             File berisi kolom: {[fileCols.weight && 'berat', fileCols.type && 'material type'].filter(Boolean).join(' + ')}.
             {counts.defaulted > 0 && <strong className="text-warn-ink"> {counts.defaulted} SKU baru tanpa berat di file dipakai default {DEFAULT_STD_NET} kg.</strong>}
+            {counts.defaultedType > 0 && <strong className="text-warn-ink"> {counts.defaultedType} SKU baru tanpa type di file dipakai type {DEFAULT_MATERIAL_TYPE}.</strong>}
           </p>
           <DataTable table={previewTable} maxHeightClass="max-h-72" tableClassName="w-full text-xs sm:text-note whitespace-nowrap" searchPlaceholder="Cari SKU / type di preview..." emptyText="Preview kosong." />
           <p className="mt-1 mb-3 text-note text-mute">Filter hanya untuk melihat: tombol Simpan tetap memproses semua baris preview{onlyChanged ? ' yang berubah' : ''}.</p>

@@ -13,6 +13,8 @@ interface Props {
   skuMap: Map<string, number>;
   onSaved: () => void;
   notify: (msg: string, type?: ToastType) => void;
+  /** Buka form Tambah SKU untuk SKU yang belum terdaftar */
+  onAddSkus: (lots: string[]) => void;
 }
 
 interface DraftItem {
@@ -25,7 +27,7 @@ const DATE_OK = /^\d{4}-\d{2}-\d{2}$/;
 const SHOW_LIMIT = 500;
 const QTY_KEYS = ['qty_usage_ct', 'qty usage', 'qty ct', 'qty (ct)', 'qty', 'carton'];
 
-export default function OrderImportSection({ skuMap, onSaved, notify }: Props) {
+export default function OrderImportSection({ skuMap, onSaved, notify, onAddSkus }: Props) {
   const [draft, setDraft] = useState<DraftItem[]>([]);
   const [badQty, setBadQty] = useState<{ no: number; po: string; lot: string; value: string }[]>([]); // baris file dengan qty tidak valid
   const [existingKeys, setExistingKeys] = useState<Set<string>>(new Set()); // `${po}___${rit}` yang sudah ada di database
@@ -137,7 +139,8 @@ export default function OrderImportSection({ skuMap, onSaved, notify }: Props) {
             {check.updateCount > 0 && <Notice tone="warning"><strong>{check.updateCount} PO sudah ada (item akan diganti).</strong></Notice>}
             {check.missing.size > 0 && (
               <Notice tone="error" role="alert">
-                <strong>ORDER DITOLAK: {check.missing.size} SKU belum terdaftar:</strong> [{Array.from(check.missing).join(', ')}]. Upload SKU Master dulu.
+                <strong>ORDER DITOLAK: {check.missing.size} SKU belum terdaftar:</strong> [{Array.from(check.missing).join(', ')}]. Daftarkan dulu; file ini tidak perlu di-upload ulang.
+                <div className="mt-2"><button type="button" onClick={() => onAddSkus(Array.from(check.missing))} className={BTN_SECONDARY}>Tambah SKU sekarang</button></div>
               </Notice>
             )}
             {check.badDates.size > 0 && (
