@@ -6,7 +6,8 @@ import { api } from '@/lib/apiClient';
 import { findOrdersByPo } from '@/lib/orders';
 import GenerateReportButton from '@/components/reports/GenerateReportButton';
 import { PageContainer, PageHeader } from '@/components/ui/Page';
-import { BTN_PRIMARY, FIELD } from '@/components/ui/styles';
+import { plainText, Notice, type StatusTone } from '@/components/ui/status';
+import { BTN_PRIMARY, BTN_SECONDARY, FIELD_LG, SECTION_TITLE } from '@/components/ui/styles';
 
 export default function LoadingValidation() {
   const [activePO, setActivePO] = useState('');
@@ -57,79 +58,75 @@ export default function LoadingValidation() {
     <PageContainer width="narrow">
       <PageHeader title="Validasi Loading Outbound" description="Cek & batalkan scan loading per PO, lalu buat laporan per RIT." />
       
-      {/* Feedback Banner */}
       {feedback.message && (
-        <div className={`p-3 mb-4 rounded-lg font-semibold ${feedback.type === 'error' ? 'bg-red-100 text-red-700' : feedback.type === 'warning' ? 'bg-yellow-100 text-yellow-700' : 'bg-green-100 text-green-700'}`}>
-          {feedback.message}
-        </div>
+        <Notice tone={(feedback.type || 'success') as StatusTone} className="mb-4">{plainText(feedback.message)}</Notice>
       )}
 
       {/* PO Selector */}
-      <div className="flex gap-2 mb-4 bg-white rounded-lg border border-gray-200 shadow-sm p-3">
+      <div className="mb-8 flex gap-2">
         <input
           type="text"
-          placeholder="Masukkan Nomor PO"
-          className={`${FIELD} flex-1`}
+          aria-label="Nomor PO"
+          placeholder="Nomor PO"
+          className={`${FIELD_LG} min-w-0 flex-1 text-body`}
           value={activePO}
           onChange={(e) => { setActivePO(e.target.value); setRits([]); }}
           onKeyDown={(e) => e.key === 'Enter' && fetchLoadedItems(activePO)}
         />
-        <button onClick={() => fetchLoadedItems(activePO)} className={`${BTN_PRIMARY} shrink-0`}>
-          Load Data
+        <button type="button" onClick={() => fetchLoadedItems(activePO)} className={`${BTN_PRIMARY} min-h-12 shrink-0 px-5`}>
+          Tampilkan
         </button>
       </div>
 
       {/* Log Table with Undo Action */}
-      <div className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-x-auto mb-4">
-        <table className="w-full min-w-[22rem] text-left">
-          <thead className="bg-slate-100 border-b">
-            <tr>
-              <th className="p-3">LOT Code</th>
-              <th className="p-3">Serial Number</th>
-              <th className="p-3 text-center">Aksi</th>
-            </tr>
-          </thead>
-          <tbody>
-            {isLoading ? (
-              <tr><td colSpan={3} className="p-4 text-center">Loading data...</td></tr>
-            ) : loadedItems.length === 0 ? (
-              <tr><td colSpan={3} className="p-4 text-center text-slate-500">Belum ada item yang di-load.</td></tr>
-            ) : (
-              loadedItems.map((item) => (
-                <tr key={item.id} className="border-b">
-                  <td className="p-3 font-semibold">{item.lot_code}</td>
-                  <td className="p-3 font-mono">...{item.serial_number.slice(-8)}</td>
-                  <td className="p-3 text-center">
-                    <button 
-                      onClick={() => handleUndoLoad(item.id, item.serial_number)}
-                      className="min-h-10 bg-red-600 hover:bg-red-700 text-white px-3 rounded-lg text-xs font-bold transition-colors"
-                    >
-                      Hapus Scan
-                    </button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      <section className="mb-8">
+        <h2 className={SECTION_TITLE}>Box sudah di-load</h2>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-note">
+            <thead className="border-b border-line bg-soft">
+              <tr>
+                <th className="p-2">LOT</th>
+                <th className="p-2">Serial Number</th>
+                <th className="p-2 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              {isLoading ? (
+                <tr><td colSpan={3} className="p-4 text-center text-mute">Memuat data...</td></tr>
+              ) : loadedItems.length === 0 ? (
+                <tr><td colSpan={3} className="p-4 text-center text-mute">Belum ada item yang di-load.</td></tr>
+              ) : (
+                loadedItems.map((item) => (
+                  <tr key={item.id} className="border-b border-line">
+                    <td className="p-2 text-body font-bold">{item.lot_code}</td>
+                    <td className="p-2 font-mono text-body">...{item.serial_number.slice(-8)}</td>
+                    <td className="p-2 text-right">
+                      <button type="button" onClick={() => handleUndoLoad(item.id, item.serial_number)} className={`${BTN_SECONDARY} whitespace-nowrap`}>
+                        Hapus scan
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
-      {/* Generate Report (per RIT) */}
+      {/* Laporan per RIT */}
       {activePO && rits.length === 0 && !isLoading && (
-        <p className="text-sm text-slate-500">Tekan &quot;Load Data&quot; untuk menampilkan tombol Buat Laporan per RIT.</p>
+        <p className="text-note text-mute">Tekan &quot;Tampilkan&quot; untuk membuat laporan per RIT.</p>
       )}
-      <div className="space-y-3">
-        {rits.map(rit => (
-          <div key={rit} className="bg-white rounded-lg border border-gray-200 shadow-sm p-3">
-            <div className="text-sm font-bold text-slate-700 mb-2">PO {activePO} · RIT {rit}</div>
-            <GenerateReportButton
-              target={{ scope: 'order', po_number: activePO, arrival_time: rit }}
-              notify={notify}
-              onGenerated={() => markDispatched(rit)}
-            />
-          </div>
-        ))}
-      </div>
+      {rits.map(rit => (
+        <section key={rit} className="mb-6">
+          <h2 className={`${SECTION_TITLE} mb-3`}>PO {activePO} · RIT {rit}</h2>
+          <GenerateReportButton
+            target={{ scope: 'order', po_number: activePO, arrival_time: rit }}
+            notify={notify}
+            onGenerated={() => markDispatched(rit)}
+          />
+        </section>
+      ))}
     </PageContainer>
   );
 }
