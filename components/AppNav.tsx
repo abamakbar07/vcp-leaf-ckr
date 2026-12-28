@@ -79,7 +79,7 @@ function Popover({ label, open, onToggle, onClose, active, align = 'left', butto
         <ChevronDown size={14} aria-hidden className={`${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
-        <div role="menu" className={`absolute top-full z-50 mt-[3px] w-64 border-2 border-t-0 border-ink bg-page p-1.5 shadow-lg ${align === 'right' ? 'right-0' : 'left-0'}`}>
+        <div role="menu" className={`absolute top-full z-50 mt-[3px] w-64 border-2 border-t-0 border-ink bg-page p-1.5 shadow-lg ${align === 'right' ? 'right-0' : 'right-0 xl:right-auto xl:left-0'}`}>
           {children}
         </div>
       )}
