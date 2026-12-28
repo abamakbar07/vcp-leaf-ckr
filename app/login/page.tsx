@@ -4,17 +4,28 @@ import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 
-/** Hanya path internal ("/x"), tolak "//host" dan "/\\host" yang oleh browser dianggap URL eksternal (open redirect) */
+/**
+ * Hanya path internal ("/x"). Nilai di-resolve seperti browser (tab/newline dibuang, "\" jadi "/"), lalu origin
+ * harus tetap sama. Pathname hasil "//host" (mis. dari "/.//host") juga ditolak karena akan jadi URL eksternal lagi.
+ * Memakai window: panggil hanya dari event handler, bukan saat render (halaman ini juga dirender di server).
+ */
 function safeRedirect(value: string | null): string | null {
-  if (!value || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) return null;
-  return value;
+  if (!value || !value.startsWith('/')) return null;
+  try {
+    const { origin } = window.location;
+    const url = new URL(value, origin);
+    if (url.origin !== origin || url.pathname.startsWith('//')) return null;
+    return url.pathname + url.search + url.hash;
+  } catch {
+    return null;
+  }
 }
 
 function LoginFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const mode = searchParams.get('mode');
-  const redirectParam = safeRedirect(searchParams.get('redirect'));
+  const redirectParam = searchParams.get('redirect');
 
   const [step, setStep] = useState<'login' | 'change-pin'>(
     mode === 'change-pin' ? 'change-pin' : 'login'
@@ -57,7 +68,7 @@ function LoginFormContent() {
       }
 
       const destination =
-        redirectParam ?? (data.redirectTo || '/');
+        safeRedirect(redirectParam) ?? (data.redirectTo || '/');
       router.push(destination);
       router.refresh();
     } catch {
@@ -98,7 +109,7 @@ function LoginFormContent() {
         return;
       }
 
-      router.push('/');
+      router.push(safeRedirect(redirectParam) ?? '/');
       router.refresh();
     } catch {
       setError('Network error. Please try again.');
