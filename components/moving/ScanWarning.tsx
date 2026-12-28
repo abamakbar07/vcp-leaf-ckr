@@ -2,10 +2,9 @@
 // Peringatan scan moving. Fokus sengaja ditaruh di kotak dialog, bukan di tombol: scanner mengirim Enter,
 // jadi scan box berikutnya tidak boleh ikut menekan "Tetap simpan".
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle } from 'lucide-react';
 import { ScanIgnoredNote, dropScan } from '@/components/dcc/ui';
 import { useDialogScanGuard } from '@/components/scan/scanKeys';
-import { FIELD } from '@/components/ui/styles';
+import { StatusIcon } from '@/components/ui/status';
 import { FLAG_LABEL, LOCATION_CAPACITY, type MovingBox, type MovingFlag, type MovingScanResponse } from '@/lib/moving';
 
 function detail(f: MovingFlag, b: MovingBox): string {
@@ -36,34 +35,31 @@ export function ScanWarning({ res, dest, busy, cut, onDecide }: {
   });
   useEffect(() => { ref.current?.focus(); }, []);
   return (
-    <div className="fixed inset-0 z-[1000] flex items-end justify-center bg-black/50 p-3 sm:items-center">
-      <div ref={ref} tabIndex={-1} role="alertdialog" aria-modal="true" aria-label="Peringatan scan" className="w-full max-w-md overflow-hidden rounded-xl bg-white shadow-2xl focus:outline-none">
-        <div className="flex items-center gap-2 bg-amber-300 px-4 py-3 text-base font-extrabold text-gray-900">
-          <AlertTriangle size={20} aria-hidden /> {dup ? 'SN sudah di-scan' : 'Periksa box ini'}
-        </div>
-        <div className="p-4">
-          <div className="break-all font-mono text-xs text-gray-700">{res.box.serial_no}</div>
-          <div className="text-xs text-gray-500">{res.box.sku ?? 'SKU tidak diketahui'} ke {dest}</div>
-          {dup ? (
-            <p className="mt-3 text-sm text-gray-800">Box ini sudah tercatat di <b>{res.previous_dest}</b>. Pindahkan ke <b>{dest}</b>?</p>
-          ) : (
-            <>
-              <ul className="mt-3 space-y-2">
-                {res.box.flags.map(f => (
-                  <li key={f} className="text-sm">
-                    <div className="font-extrabold text-gray-900">{FLAG_LABEL[f]}</div>
-                    <div className="break-words text-gray-700">{detail(f, res.box)}</div>
-                  </li>
-                ))}
-              </ul>
-              <input value={note} onChange={e => setNote(e.target.value)} maxLength={200} placeholder="Catatan (opsional)" aria-label="Catatan" className={`${FIELD} mt-3 text-base`} />
-            </>
-          )}
-          {(cut || ignored) && <ScanIgnoredNote />}
-          <div className="mt-4 grid grid-cols-2 gap-2">
-            <button type="button" disabled={busy} onClick={() => onDecide(false, '')} className="min-h-12 rounded-lg border border-gray-300 bg-white text-sm font-bold text-gray-800 hover:bg-gray-100 disabled:opacity-50">Batal</button>
-            <button type="button" disabled={busy} onClick={() => onDecide(true, note)} className="min-h-12 rounded-lg bg-blue-600 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50">{dup ? 'Pindahkan ke sini' : 'Tetap simpan'}</button>
-          </div>
+    <div className="fixed inset-0 z-[1000] flex items-end justify-center bg-black/70 sm:items-center sm:p-4" data-dialog>
+      <div ref={ref} tabIndex={-1} role="alertdialog" aria-modal="true" aria-label="Peringatan scan" className="max-h-[92vh] w-full max-w-md overflow-y-auto border-t-4 border-on-gold bg-warn p-4 text-on-gold outline-none">
+        <h2 className="flex items-center gap-3 text-title font-extrabold"><StatusIcon tone="warning" size={36} />{dup ? 'SN sudah di-scan' : 'Periksa box ini'}</h2>
+        <p className="mt-2 font-mono text-body font-bold [overflow-wrap:anywhere]">{res.box.serial_no}</p>
+        <p className="text-note">{res.box.sku ?? 'SKU tidak diketahui'} ke {dest}</p>
+        {dup ? (
+          <p className="mt-3 text-lead">Box ini sudah tercatat di <b>{res.previous_dest}</b>. Pindahkan ke <b>{dest}</b>?</p>
+        ) : (
+          <>
+            <ul className="mt-3 space-y-2">
+              {res.box.flags.map(f => (
+                <li key={f} className="border-t border-on-gold/40 pt-2">
+                  <div className="text-lead font-extrabold">{FLAG_LABEL[f]}</div>
+                  <div className="break-words text-body">{detail(f, res.box)}</div>
+                </li>
+              ))}
+            </ul>
+            <input value={note} onChange={e => setNote(e.target.value)} maxLength={200} placeholder="Catatan (opsional)" aria-label="Catatan"
+              className="mt-3 min-h-12 w-full border-2 border-on-gold bg-[#fff] px-3 text-body font-semibold text-on-gold placeholder:text-[#5c554f]" />
+          </>
+        )}
+        {(cut || ignored) && <ScanIgnoredNote />}
+        <div className="mt-4 grid grid-cols-2 gap-2.5">
+          <button type="button" disabled={busy} onClick={() => onDecide(false, '')} className="min-h-act border-2 border-on-gold bg-[#fff] px-2 text-lead font-extrabold text-on-gold disabled:opacity-60">Batal</button>
+          <button type="button" disabled={busy} onClick={() => onDecide(true, note)} className="min-h-act bg-on-gold px-2 text-lead font-extrabold text-[#fff] disabled:opacity-60">{dup ? 'Pindahkan ke sini' : 'Tetap simpan'}</button>
         </div>
       </div>
     </div>
