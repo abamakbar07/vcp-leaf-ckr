@@ -1,7 +1,9 @@
 'use client';
 import { useMemo, useState } from 'react';
+import { Check } from 'lucide-react';
 import Modal from '@/components/scanner/Modal';
 import type { InboundLog } from '@/lib/inbound';
+import { BTN, ExceptionNote, INPUT } from './shared';
 
 interface Props {
   logs: InboundLog[];
@@ -16,31 +18,24 @@ export default function InboundLogsModal({ logs, onDelete, onClose }: Props) {
 
   return (
     <Modal title="Log Scan Inbound" onClose={onClose}>
-      <select value={lot} onChange={e => setLot(e.target.value)} className="w-full min-h-11 border-2 border-gray-300 rounded-lg px-3 font-semibold mb-2 bg-white">
+      <select value={lot} onChange={e => setLot(e.target.value)} aria-label="LOT" className={`${INPUT} mb-2`}>
         <option value="">Semua LOT (terbaru 200)</option>
         {lots.map(l => <option key={l} value={l}>{l}</option>)}
       </select>
-      <div className="max-h-[55vh] overflow-auto border border-gray-200 rounded-md">
-        <table className="w-full text-xs whitespace-nowrap">
-          <thead className="bg-gray-900 text-white sticky top-0">
-            <tr><th className="p-2 text-left">LOT</th><th className="p-2 text-left">PMRUN</th><th className="p-2 text-left">CASEID</th><th className="p-2 text-left">SN (Last 8)</th><th className="p-2 text-left">KG</th><th className="p-2">Aksi</th></tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 && <tr><td colSpan={6} className="p-3 text-center">Belum ada scan.</td></tr>}
-            {rows.map(l => (
-              <tr key={l.id} className={`border-b ${l.is_exception ? 'bg-orange-50' : ''}`}>
-                <td className="p-2 font-bold">{l.lot_code}{l.is_exception && <span title={l.exception_reason || ''} className="ml-1 text-orange-700">⚠</span>}</td>
-                <td className="p-2 font-mono">{l.pmi_run_no}</td>
-                <td className="p-2 font-mono font-bold">{l.case_number}</td>
-                <td className="p-2 font-mono text-gray-500">...{l.serial_number.slice(-8)}{l.wms_received_at && <span className="ml-1 text-green-700">✓WMS</span>}</td>
-                <td className="p-2">{l.net_weight_kg} kg</td>
-                <td className="p-2 text-center"><button onClick={() => onDelete(l)} className="px-3 min-h-9 rounded-md bg-red-600 text-white text-xs font-bold">Hapus</button></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="text-[11px] text-gray-500 mt-2">⚠ = scan dengan pengecualian (LOT di luar SJ / over qty / SN ada di dokumen lain). Arahkan kursor/tekan lama untuk melihat alasannya.</p>
+      {rows.length === 0 && <p className="border-t-[3px] border-ink py-6 text-center text-mute">Belum ada scan.</p>}
+      <ul className={rows.length ? 'border-t-[3px] border-ink' : ''}>
+        {rows.map(l => (
+          <li key={l.id} className="flex items-center gap-3 border-b border-line py-2">
+            <div className="min-w-0 flex-1 text-note">
+              <p className="text-body font-extrabold tabular-nums">{l.lot_code} · {l.case_number}{l.wms_received_at && <span className="ml-2 inline-flex items-center gap-1 text-note text-ok-ink"><Check size={16} strokeWidth={3} aria-hidden />WMS</span>}</p>
+              <p className="text-mute tabular-nums">PMRUN {l.pmi_run_no} · {l.net_weight_kg} kg · <span className="font-mono">...{l.serial_number.slice(-8)}</span></p>
+              {l.is_exception && <ExceptionNote>{l.exception_reason || 'Exception'}</ExceptionNote>}
+            </div>
+            <button type="button" onClick={() => onDelete(l)} aria-label={`Hapus ${l.lot_code} ${l.case_number}`} className={`${BTN} flex-none border border-bad-ink text-bad-ink hover:bg-soft`}>Hapus</button>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-note text-mute">Exception = LOT di luar SJ, melebihi qty, atau SN ada di dokumen lain.</p>
     </Modal>
   );
 }
