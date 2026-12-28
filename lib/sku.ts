@@ -9,6 +9,12 @@ export interface SkuMasterRow {
 }
 
 export const DEFAULT_STD_NET = 200;
+/** Type untuk SKU baru yang tidak menyebut type (sama dengan default kolom di database, yang wajib diisi) */
+export const DEFAULT_MATERIAL_TYPE = 'REGULER';
+
+/** Kode dari form manual: huruf besar tanpa spasi, sama dengan semua kode yang ada (pencocokan LOT peka huruf besar/kecil) */
+export const cleanLotCode = (v: unknown) => String(v ?? '').replace(/\s+/g, '').toUpperCase();
+export const LOT_CODE_RE = /^[A-Z0-9][A-Z0-9._/-]{1,19}$/;
 
 // Type diseragamkan (trim, spasi ganda dibuang, huruf besar) supaya "Lamina" dan "LAMINA" tidak jadi dua type
 export function normalizeMaterialType(v: any): string | null {
@@ -24,6 +30,11 @@ export async function loadSkuMaster(): Promise<{ rows: SkuMasterRow[]; hasTypeCo
 /** Upsert banyak SKU (Admin), dikirim per 500 baris */
 export async function saveSkuRows(rows: { lot_code: string; std_net_weight_kg: number; material_type?: string | null }[]): Promise<void> {
   for (let i = 0; i < rows.length; i += 500) await api('/api/sku-master', { method: 'POST', json: { rows: rows.slice(i, i + 500) } });
+}
+
+/** Tambah satu SKU baru (Admin). Ditolak kalau sudah terdaftar, tidak menimpa. */
+export async function addSku(sku: { lot_code: string; std_net_weight_kg: number; material_type?: string | null }): Promise<void> {
+  await api('/api/sku-master', { method: 'POST', json: { sku } });
 }
 
 /** Ubah satu SKU (Admin) */

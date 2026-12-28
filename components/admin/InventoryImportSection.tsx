@@ -103,7 +103,7 @@ export default function InventoryImportSection({ notify }: Props) {
   };
 
   return (
-    <Section title="Inventory Balance">
+    <Section title="Inventory Balance" note="Stok, lokasi, dan tanggal fumigasi dari WMS. Scanner memakainya untuk cek fumigasi, jadi pakai file terbaru.">
       <Suspense fallback={<div className="py-4 text-mute">Memuat data IB...</div>}>
         {/* STATUS IB AKTIF */}
         {current ? (
