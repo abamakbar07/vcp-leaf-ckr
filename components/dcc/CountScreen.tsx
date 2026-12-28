@@ -1,15 +1,23 @@
 'use client';
 // Layar hitung satu lokasi (checker): scan SN satu per satu, lihat hasil langsung, Selesai / Batal.
 // Hitung buta: daftar SN baseline tidak ditampilkan, hanya jumlahnya.
-import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Trash2 } from 'lucide-react';
 import { SCAN_TIMEOUT_MS, api } from '@/lib/apiClient';
-import { DCC_RESULT_CLS, DCC_RESULT_LABEL, type DccCountDetail, type DccCountItem, type DccScanResponse } from '@/lib/dcc';
+import { ACT_PRIMARY, ACT_SECONDARY, FIELD_LG } from '@/components/ui/styles';
+import { StatusIcon } from '@/components/ui/status';
+import ScanStage, { ProgressBar, type ScanIdle } from '@/components/scanner/ScanStage';
+import { boxName, mark } from '@/components/scanner/scanMark';
+import type { ScanNote } from '@/components/scanner/types';
+import { DCC_RESULT_LABEL, type DccCountDetail, type DccCountItem, type DccScanResponse } from '@/lib/dcc';
 import ScanBacklog, { useUnsentWarning, type FailedScan } from '@/components/scan/ScanBacklog';
 import { useStrayScan } from '@/components/scan/scanKeys';
 import { useScanQueue, type QueuedScan } from '@/components/scan/useScanQueue';
 import { describeDccScan, postDccScan, type DccScanCtx } from './postScan';
-import { ConfirmDialog, DccCard, ResultBadge, fmtDate, dropScan, fmtNum, fmtPct, type Notify } from './ui';
+import { BackBar, ConfirmDialog, DccCard, ICON_BTN, RESULT_TONE, ResultBadge, ScanLayout, fmtDate, dropScan, fmtNum, fmtPct, type Notify } from './ui';
+
+/** Isi panel hasil: jawaban server, atau scan yang gagal terkirim */
+type Shown = DccScanResponse | { raw: string; reason: string };
 
 export function CountScreen({ initial, notify, onExit, failed, onFail, onRemoveFailed }: {
   initial: DccCountDetail; notify: Notify; onExit: (changed: boolean) => void;
@@ -19,14 +27,16 @@ export function CountScreen({ initial, notify, onExit, failed, onFail, onRemoveF
   const [count, setCount] = useState(initial);
   const [scanned, setScanned] = useState(initial.scanned_boxes);
   const [items, setItems] = useState<DccCountItem[]>(initial.items);
-  const [last, setLast] = useState<DccScanResponse | null>(null);
-  const [input, setInput] = useState('');
+  const [last, setLast] = useState<{ v: Shown; seq: number } | null>(null);
+  const show = (v: Shown) => setLast(cur => ({ v, seq: (cur?.seq ?? 0) + 1 }));
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<'close' | 'void' | null>(null);
   const [voidReason, setVoidReason] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
   const open = count.status === 'OPEN';
 
+  // Dibuka dari tengah daftar lokasi: mulai dari atas, supaya nama lokasi terlihat
+  useEffect(() => { window.scrollTo(0, 0); }, []);
   useEffect(() => { if (open && !confirm) inputRef.current?.focus(); }, [open, confirm, last]);
 
   const send = async (s: QueuedScan<DccScanCtx>): Promise<boolean> => {
@@ -40,7 +50,7 @@ export function CountScreen({ initial, notify, onExit, failed, onFail, onRemoveF
           .then(d => d.count.items.find(i => i.serial_no === r.serial_no)?.result).catch(() => undefined);
         if (saved) r = { ...r, result: saved };
       }
-      setLast(r);
+      show(r);
       setScanned(r.scanned);
       if (r.result !== 'DUPLIKAT') {
         setItems(prev => [{
@@ -51,7 +61,7 @@ export function CountScreen({ initial, notify, onExit, failed, onFail, onRemoveF
       }
       if (r.result !== 'MATCH') navigator.vibrate?.(200);
     } catch (e) {
-      setLast(null); // panel hijau box sebelumnya jangan tersisa di atas box yang gagal
+      show({ raw: s.raw, reason: (e as Error).message }); // panel hijau box sebelumnya jangan tersisa di atas box yang gagal
       onFail({ raw: s.raw, label: s.raw, ctx: s.ctx, reason: (e as Error).message });
       navigator.vibrate?.(400);
     }
@@ -62,10 +72,16 @@ export function CountScreen({ initial, notify, onExit, failed, onFail, onRemoveF
 
   const submit = (raw: string) => {
     const sn = raw.trim().toUpperCase();
-    setInput('');
     if (sn) push({ raw: sn, ctx: { countId: count.id, location: count.location_id } });
   };
   useStrayScan(open && !confirm, submit);
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const v = e.currentTarget.value;
+    e.currentTarget.value = '';
+    submit(v);
+  };
 
   const askClose = () => {
     if (waiting > 0) return notify('Tunggu, scan masih dikirim.', 'warning');
@@ -78,7 +94,7 @@ export function CountScreen({ initial, notify, onExit, failed, onFail, onRemoveF
       const r = await api<{ scanned: number }>(`/api/dcc/counts/${count.id}/scans?sn=${encodeURIComponent(sn)}`, { method: 'DELETE' });
       setScanned(r.scanned);
       setItems(prev => prev.filter(i => i.serial_no !== sn));
-      if (last?.serial_no === sn) setLast(null);
+      setLast(cur => (cur && 'serial_no' in cur.v && cur.v.serial_no === sn ? null : cur));
       notify(`Scan ${sn} dihapus.`, 'success');
     } catch (e) { notify((e as Error).message, 'error'); }
   };
@@ -106,68 +122,71 @@ export function CountScreen({ initial, notify, onExit, failed, onFail, onRemoveF
   const pct = count.baseline_boxes ? Math.min(100, (scanned / count.baseline_boxes) * 100) : 0;
   const notScanned = Math.max(0, count.baseline_boxes - items.filter(i => i.in_baseline).length);
 
-  return (
-    <div className="mx-auto max-w-xl space-y-3">
-      <div className="flex items-center gap-2">
-        <button type="button" onClick={() => onExit(true)} className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-gray-300 bg-white px-3 text-xs font-bold text-gray-800 hover:bg-gray-100">
-          <ArrowLeft size={14} aria-hidden /> Daftar lokasi
-        </button>
-        <span className="text-xs text-gray-500">Hitung ke-{count.attempt_no} · IB {fmtDate(count.ib_as_of_date)}</span>
+  const result = useMemo(() => last && { seq: last.seq, items: [noteOf(last.v)] }, [last]);
+  const idle: ScanIdle = count.baseline_boxes === 0 ? { note: 'Tidak ada box di IB untuk lokasi ini. Scan kalau ada box.' }
+    : { left: notScanned, unit: 'box lagi', note: `${fmtNum(scanned)} dari ${fmtNum(count.baseline_boxes)} box ter-scan`, pct };
+
+  const top = (
+    <BackBar label="Daftar lokasi" onBack={() => onExit(true)}>
+      <div className="min-w-0 flex-1 py-1">
+        <h1 className="text-lead font-extrabold [overflow-wrap:anywhere]">{count.location_id}</h1>
+        <p className="text-note text-mute">Hitung ke-{count.attempt_no} · IB {fmtDate(count.ib_as_of_date)}</p>
       </div>
+    </BackBar>
+  );
 
-      <DccCard>
-        <div className="text-[11px] font-bold text-gray-500">Lokasi</div>
-        <div className="break-all text-xl font-extrabold text-gray-900">{count.location_id}</div>
-        <div className="mt-2 text-center text-[11px] text-gray-500">ter-scan / baseline</div>
-        <div className="text-center text-4xl font-extrabold tabular-nums text-gray-900">{fmtNum(scanned)} <span className="text-xl text-gray-400">/ {fmtNum(count.baseline_boxes)}</span></div>
-        <div className="my-2 h-2 overflow-hidden rounded bg-gray-200"><div className="h-full bg-blue-600" style={{ width: `${pct}%` }} /></div>
-
-        {open ? (
+  return (
+    <>
+      {top}
+      {open ? (
+        <ScanLayout stage={
           <>
-            <ScanBacklog waiting={waiting} failed={failed} onRetry={f => push({ raw: f.raw, ctx: f.ctx, failedId: f.id })} onRemove={onRemoveFailed} describe={describeDccScan} />
-            {last && (
-              <div className={`mt-2 rounded-lg p-3 text-sm ${DCC_RESULT_CLS[last.result]}`} role="status" aria-live="polite">
-                <div className="font-extrabold">{DCC_RESULT_LABEL[last.result]}</div>
-                <div className="break-all font-mono text-xs">{last.serial_no}</div>
-                {(last.result === 'BEDA_LOKASI' || last.result === 'BEDA_WH') && <div className="text-xs">Menurut IB: {last.ib_location_id}</div>}
-                {last.result === 'TAK_DIKENAL' && <div className="text-xs">Tidak ada di IB aktif</div>}
-                {last.dup_location_id && <div className="text-xs font-bold">Juga ter-scan di {last.dup_location_id}</div>}
+            <ScanStage result={result} onClear={() => setLast(null)} idle={idle} showPanel inputRef={inputRef} onKeyDown={onKeyDown}
+              placeholder="Siap scan..." label="Scan serial number"
+              backlog={<ScanBacklog waiting={waiting} failed={failed} onRetry={f => push({ raw: f.raw, ctx: f.ctx, failedId: f.id })} onRemove={onRemoveFailed} describe={describeDccScan} />} />
+            <div className="px-3 pt-3 sm:px-4">
+              <div className="flex items-center gap-3">
+                <p className="whitespace-nowrap tabular-nums"><strong className="text-title font-extrabold">{fmtNum(scanned)}</strong> / {fmtNum(count.baseline_boxes)} box</p>
+                <ProgressBar pct={pct} className="min-w-0 flex-1" />
               </div>
-            )}
-            <form className="mt-3" onSubmit={e => { e.preventDefault(); submit(input); }}>
-              <label htmlFor="dcc-sn" className="mb-1 block text-xs font-bold text-gray-500">Scan serial number</label>
-              <input id="dcc-sn" ref={inputRef} value={input} onChange={e => setInput(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false}
-                placeholder="Scan SN berikutnya..." className="min-h-12 w-full rounded-lg border-2 border-gray-300 bg-white px-3 font-mono text-base font-semibold focus:border-blue-600 focus:outline-none" />
-            </form>
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => (waiting > 0 ? notify('Tunggu, scan masih dikirim.', 'warning') : setConfirm('void'))} className="min-h-12 rounded-lg border border-gray-300 bg-white text-sm font-bold text-gray-800 hover:bg-gray-100">Batal</button>
-              <button type="button" disabled={busy} onClick={askClose} className="min-h-12 rounded-lg bg-blue-600 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50">Selesai</button>
+              <div className="mt-3 grid grid-cols-2 gap-2.5">
+                <button type="button" onClick={() => (waiting > 0 ? notify('Tunggu, scan masih dikirim.', 'warning') : setConfirm('void'))} className={ACT_SECONDARY}>Batal</button>
+                <button type="button" disabled={busy} onClick={askClose} className={ACT_PRIMARY}>Selesai</button>
+              </div>
             </div>
           </>
-        ) : (
-          <div className="mt-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
-            {[['Akurasi', fmtPct(count.accuracy)], ['Match', count.n_match], ['Tidak ditemukan', count.n_tidak_ditemukan], ['Beda lokasi', count.n_beda_lokasi], ['Beda warehouse', count.n_beda_wh], ['Tak dikenal', count.n_tak_dikenal]].map(([k, v]) => (
-              <div key={String(k)} className="rounded-lg border border-gray-200 p-2"><div className="text-gray-500">{k}</div><div className="text-lg font-extrabold tabular-nums">{typeof v === 'number' ? fmtNum(v) : v}</div></div>
-            ))}
+        }>
+          {extras.length > 0 && (
+            <DccCard title={`Di luar baseline (${extras.length})`}>
+              <ItemList items={extras} onRemove={remove} />
+            </DccCard>
+          )}
+          <DccCard title={`Scan terakhir (${items.length})`}>
+            {items.length === 0 ? <p className="text-note text-mute">Belum ada scan.</p> : <ItemList items={items.slice(0, 30)} onRemove={remove} />}
+          </DccCard>
+        </ScanLayout>
+      ) : (
+        <div className="mx-auto max-w-3xl">
+          <div className={`flex items-center gap-4 p-4 ${items.length ? 'bg-warn text-on-gold' : 'bg-ok text-on-status'}`}>
+            <StatusIcon tone={items.length ? 'warning' : 'success'} size={64} />
+            <div className="min-w-0">
+              <p className="text-body font-bold">Hitungan selesai</p>
+              <p className="text-[2.5rem] font-extrabold leading-none tabular-nums">{fmtPct(count.accuracy)}</p>
+              <p className="mt-1 text-body font-bold">Akurasi · {items.length ? `${items.length} SN selisih` : 'tidak ada selisih'}</p>
+            </div>
           </div>
-        )}
-      </DccCard>
-
-      {open && extras.length > 0 && (
-        <DccCard title={`Di luar baseline (${extras.length})`}>
-          <ItemList items={extras} onRemove={remove} />
-        </DccCard>
-      )}
-      {open && items.length > 0 && (
-        <DccCard title={`Scan terakhir (${items.length})`}>
-          <ItemList items={items.slice(0, 30)} onRemove={remove} />
-        </DccCard>
-      )}
-      {!open && (
-        <DccCard title={items.length ? `Selisih (${items.length})` : 'Tidak ada selisih'}>
-          {items.length > 0 && <ItemList items={items} />}
-          <button type="button" onClick={() => onExit(true)} className="mt-3 min-h-11 w-full rounded-lg bg-blue-600 text-sm font-bold text-white hover:bg-blue-700">Lokasi berikutnya</button>
-        </DccCard>
+          <div className="px-3 pt-4 sm:px-4">
+            <button type="button" onClick={() => onExit(true)} className={ACT_PRIMARY}>Lokasi berikutnya</button>
+            <dl className="mt-4 grid grid-cols-2 gap-x-4 sm:grid-cols-3">
+              {([['Ter-scan / baseline', `${fmtNum(scanned)} / ${fmtNum(count.baseline_boxes)}`], ['Match', count.n_match], ['Tidak ditemukan', count.n_tidak_ditemukan], ['Beda lokasi', count.n_beda_lokasi], ['Beda warehouse', count.n_beda_wh], ['Tak dikenal', count.n_tak_dikenal]] as const).map(([k, v]) => (
+                <div key={k} className="border-t border-mute py-2"><dt className="text-note text-mute">{k}</dt><dd className="text-title font-extrabold tabular-nums">{typeof v === 'number' ? fmtNum(v) : v}</dd></div>
+              ))}
+            </dl>
+            <DccCard className="mt-3" title={items.length ? `Selisih (${items.length})` : 'Tidak ada selisih'}>
+              {items.length > 0 && <ItemList items={items} />}
+            </DccCard>
+          </div>
+        </div>
       )}
 
       <ConfirmDialog open={confirm === 'close'} title={`Selesaikan ${count.location_id}?`} confirmLabel="Ya, selesai" busy={busy}
@@ -177,27 +196,40 @@ export function CountScreen({ initial, notify, onExit, failed, onFail, onRemoveF
         body="Scan di hitungan ini tidak dipakai. Status lokasi kembali seperti sebelum mulai." onConfirm={doVoid} onClose={() => setConfirm(null)}
         onScanInField={scan => setVoidReason(dropScan(scan))}>
         <input value={voidReason} onChange={e => setVoidReason(e.target.value)} maxLength={200} placeholder="Alasan (opsional)" aria-label="Alasan batal"
-          className="mt-3 min-h-10 w-full rounded-md border border-gray-300 bg-white px-2.5 text-base" />
+          className={`${FIELD_LG} mt-3 text-body`} />
       </ConfirmDialog>
-    </div>
+    </>
   );
+}
+
+/** Semua hasil scan tercatat, jadi panelnya hijau / kuning; merah hanya kalau scan belum tersimpan */
+function noteOf(v: Shown): ScanNote {
+  const raw = 'raw' in v ? v.raw : v.serial_no;
+  const lines = (...a: (string | false)[]) => [boxName(raw) !== raw && raw, ...a].filter(Boolean).join('\n');
+  if ('raw' in v) return { type: 'error', mark: mark('Belum tersimpan', raw), msg: lines(v.reason) };
+  return {
+    type: RESULT_TONE[v.result] ?? 'warning', mark: mark(DCC_RESULT_LABEL[v.result], raw),
+    msg: lines(
+      (v.result === 'BEDA_LOKASI' || v.result === 'BEDA_WH') && `Menurut IB: ${v.ib_location_id}`,
+      v.result === 'TAK_DIKENAL' && 'Tidak ada di IB aktif',
+      !!v.dup_location_id && `Juga ter-scan di ${v.dup_location_id}`,
+    ),
+  };
 }
 
 function ItemList({ items, onRemove }: { items: DccCountItem[]; onRemove?: (sn: string) => void }) {
   return (
-    <ul className="divide-y divide-gray-100 text-xs">
+    <ul>
       {items.map(i => (
-        <li key={i.serial_no} className="flex items-center gap-2 py-1.5">
-          <div className="min-w-0 flex-1">
-            <div className="break-all font-mono">{i.serial_no}</div>
-            <div className="text-[11px] text-gray-500">{[i.sku, i.ib_location_id && !i.in_baseline ? `IB: ${i.ib_location_id}` : '', i.dup_location_id ? `juga di ${i.dup_location_id}` : ''].filter(Boolean).join(' · ')}</div>
+        <li key={i.serial_no} className="flex items-center gap-1 border-b border-line py-1.5">
+          <div className="min-w-0 flex-1 text-note">
+            <div className="font-mono font-bold [overflow-wrap:anywhere]">{i.serial_no}</div>
+            <div className="flex flex-wrap items-center gap-x-3">
+              <ResultBadge result={i.result} />
+              <span className="text-mute">{[i.sku, i.ib_location_id && !i.in_baseline ? `IB: ${i.ib_location_id}` : '', i.dup_location_id ? `juga di ${i.dup_location_id}` : ''].filter(Boolean).join(' · ')}</span>
+            </div>
           </div>
-          <ResultBadge result={i.result} />
-          {onRemove && (
-            <button type="button" onClick={() => onRemove(i.serial_no)} aria-label={`Hapus scan ${i.serial_no}`} className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-md text-gray-500 hover:bg-red-50 hover:text-red-600">
-              <Trash2 size={15} aria-hidden />
-            </button>
-          )}
+          {onRemove && <button type="button" onClick={() => onRemove(i.serial_no)} aria-label={`Hapus scan ${i.serial_no}`} className={ICON_BTN}><Trash2 size={20} aria-hidden /></button>}
         </li>
       ))}
     </ul>

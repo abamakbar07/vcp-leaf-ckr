@@ -4,7 +4,8 @@
 import { useState } from 'react';
 import { DIRECTIONS, DIRECTION_LABEL, MATERIALS, MATERIAL_LABEL, type Direction, type Material } from '@/config/dockTimeslot';
 import type { ArrivalDetail } from '@/lib/dock/types';
-import { BTN, INPUT } from './ui';
+import { BTN_PRIMARY, BTN_SECONDARY } from '@/components/ui/styles';
+import { INPUT, Labeled as Field } from './ui';
 
 export interface RegForm {
   vendor_name: string; vehicle_no: string; driver_name: string; driver_phone: string;
@@ -41,9 +42,9 @@ export default function ArrivalEditForm({ arrival, busy, onSave, onCancel }: Pro
   };
 
   return (
-    <form onSubmit={submit} className="rounded-lg border border-amber-300 bg-amber-50 p-3 mb-3">
-      <h3 className="text-xs font-extrabold uppercase tracking-wide text-amber-800 mb-2">✏️ Edit data registrasi</h3>
-      <div className="grid grid-cols-2 gap-2">
+    <form onSubmit={submit} className="mb-4 border-2 border-ink p-3">
+      <h3 className="mb-2 text-lead font-extrabold">Edit data registrasi</h3>
+      <div className="grid gap-3 sm:grid-cols-2">
         <Field label="No. Kendaraan">
           <input value={form.vehicle_no} maxLength={15} onChange={e => set('vehicle_no', e.target.value.toUpperCase())} className={`${INPUT} uppercase`} required />
         </Field>
@@ -67,17 +68,13 @@ export default function ArrivalEditForm({ arrival, busy, onSave, onCancel }: Pro
           </select>
         </Field>
       </div>
-      <div className="grid grid-cols-2 gap-2 mt-2">
-        <button type="button" disabled={busy} onClick={onCancel} className={`${BTN} bg-white border border-gray-300 text-gray-800`}>Batal</button>
-        <button type="submit" disabled={busy || !dirty} className={`${BTN} bg-amber-600 text-white`}>
-          {busy ? '⏳ Menyimpan...' : '💾 Simpan perubahan'}
+      <div className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-2">
+        <button type="button" disabled={busy} onClick={onCancel} className={`${BTN_SECONDARY} min-h-12`}>Batal</button>
+        <button type="submit" disabled={busy || !dirty} className={`${BTN_PRIMARY} min-h-12`}>
+          {busy ? 'Menyimpan...' : 'Simpan perubahan'}
         </button>
       </div>
-      <p className="text-[11px] text-gray-600 mt-1">Perubahan dicatat di audit log (nilai lama → baru).</p>
+      <p className="mt-2 text-note text-mute">Perubahan dicatat di audit log (nilai lama → baru).</p>
     </form>
   );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="block"><span className="block text-[11px] font-bold text-gray-600 mb-0.5">{label}</span>{children}</label>;
 }
