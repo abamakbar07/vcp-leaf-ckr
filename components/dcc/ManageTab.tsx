@@ -1,23 +1,30 @@
 'use client';
 // Tab Kelola (Admin): siklus DCC, rencana harian, master lokasi (import + Aktif/Tidak aktif + ikut DCC), export detail scan.
-import { useMemo, useRef, useState } from 'react';
-import { Download, Upload } from 'lucide-react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { Check, Download, Upload } from 'lucide-react';
+import { BTN_PRIMARY, BTN_SECONDARY, FIELD, FIELD_LABEL } from '@/components/ui/styles';
+import { LotStatus } from '@/components/scanner/ScanStage';
 import { api } from '@/lib/apiClient';
 import { getVal, readFirstSheet, writeWorkbook } from '@/lib/excel';
 import { DCC_RESULT_LABEL, reconcileLabel, remarkSuggestion, type DccExportRow, type DccOverview, type DccResult } from '@/lib/dcc';
 import { sortLayouts } from '@/config/dccLayouts';
-import { ConfirmDialog, DccCard, fmtDate, fmtDateTime, fmtNum, type Notify } from './ui';
+import { CELL_HEAD, ConfirmDialog, DccCard, EmptyIcon, StatusWord, fmtDate, fmtDateTime, fmtNum, type Notify } from './ui';
 
-const BTN = 'inline-flex min-h-10 items-center justify-center gap-1 rounded-lg px-3 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50';
-const PRIMARY = `${BTN} bg-blue-600 text-white hover:bg-blue-700`;
-const SECONDARY = `${BTN} border border-gray-300 bg-white text-gray-800 hover:bg-gray-100`;
-const FIELD = 'min-h-10 rounded-md border border-gray-300 bg-white px-2.5 text-sm font-semibold';
+/** Pilihan yang bisa lebih dari satu: centang + warna, bukan warna saja */
+function Toggle({ on, disabled, title, onClick, children }: { on: boolean; disabled?: boolean; title?: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" disabled={disabled} aria-pressed={on} title={title} onClick={onClick}
+      className={`inline-flex min-h-tap items-center gap-1.5 border px-3 text-note font-bold disabled:opacity-50 ${on ? 'border-ink bg-ink text-page' : 'border-mute hover:bg-soft'}`}>
+      {on ? <Check size={18} strokeWidth={3} aria-hidden /> : <EmptyIcon />}{children}
+    </button>
+  );
+}
 
 const monthName = () => new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
 
 export function ManageTab({ data, notify, onChanged }: { data: DccOverview; notify: Notify; onChanged: () => void }) {
   return (
-    <div className="space-y-3">
+    <div className="space-y-5">
       <CycleSection data={data} notify={notify} onChanged={onChanged} />
       <PlanSection data={data} notify={notify} onChanged={onChanged} />
       <ExportSection data={data} notify={notify} />
@@ -61,38 +68,37 @@ function CycleSection({ data, notify, onChanged }: { data: DccOverview; notify: 
 
   return (
     <DccCard title="Siklus DCC">
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-5 lg:grid-cols-[repeat(2,minmax(0,1fr))]">
         <div>
-          <div className="mb-1 text-xs font-bold text-gray-500">Buat siklus baru</div>
-          <input value={name} onChange={e => setName(e.target.value)} maxLength={80} aria-label="Nama siklus" className={`${FIELD} w-full`} />
+          <label htmlFor="dcc-cycle" className={FIELD_LABEL}>Buat siklus baru</label>
+          <input id="dcc-cycle" value={name} onChange={e => setName(e.target.value)} maxLength={80} aria-label="Nama siklus" className={FIELD} />
           <div className="mt-2 flex flex-wrap gap-1.5">
-            {groups.length === 0 && <span className="text-xs text-gray-500">Import master lokasi dulu.</span>}
+            {groups.length === 0 && <span className="text-note text-mute">Import master lokasi dulu.</span>}
             {groups.map(g => {
               const used = busyGroups.has(g);
               const on = sel.includes(g);
               return (
-                <button key={g} type="button" disabled={used} aria-pressed={on} onClick={() => setSel(s => on ? s.filter(x => x !== g) : [...s, g])}
-                  title={used ? 'Masih ada di siklus berjalan' : undefined}
-                  className={`min-h-10 rounded-lg border px-3 text-xs font-bold disabled:opacity-40 ${on ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-100'}`}>
+                <Toggle key={g} disabled={used} on={on} onClick={() => setSel(s => on ? s.filter(x => x !== g) : [...s, g])}
+                  title={used ? 'Masih ada di siklus berjalan' : undefined}>
                   {g} <span className="font-normal">({data.locations.filter(l => l.zone_group === g && l.active && l.included).length})</span>
-                </button>
+                </Toggle>
               );
             })}
           </div>
-          <button type="button" disabled={busy || !name.trim() || sel.length === 0} onClick={create} className={`${PRIMARY} mt-2`}>Buat siklus</button>
-          <p className="mt-1 text-[11px] text-gray-500">Semua lokasi Aktif yang ikut DCC di gudang terpilih masuk siklus dengan status Belum.</p>
+          <button type="button" disabled={busy || !name.trim() || sel.length === 0} onClick={create} className={`${BTN_PRIMARY} mt-3 min-h-12 max-sm:w-full`}>Buat siklus</button>
+          <p className="mt-2 text-note text-mute">Semua lokasi Aktif yang ikut DCC di gudang terpilih masuk siklus dengan status Belum.</p>
         </div>
-        <div className="max-h-72 overflow-auto">
-          <table className="w-full text-xs">
-            <thead><tr className="text-left text-gray-500"><th className="py-1">Siklus</th><th>Gudang</th><th>Mulai</th><th>Status</th><th /></tr></thead>
+        <div className="max-h-80 overflow-auto" tabIndex={0} role="region" aria-label="Daftar siklus">
+          <table className="w-full min-w-[34rem] text-note">
+            <thead className="sticky top-0 bg-page"><tr className={CELL_HEAD}><th className="py-1.5">Siklus</th><th>Status</th><th>Gudang</th><th>Mulai</th><th /></tr></thead>
             <tbody>
               {data.cycles.map(c => (
-                <tr key={c.id} className="border-t border-gray-100">
-                  <td className="py-1.5 font-semibold">{c.name}</td>
-                  <td>{c.zone_groups.join(', ')}</td>
-                  <td>{fmtDateTime(c.started_at)}</td>
-                  <td>{c.status === 'OPEN' ? <span className="font-bold text-blue-700">Berjalan</span> : `Ditutup ${fmtDate(c.closed_at)}`}</td>
-                  <td className="text-right">{c.status === 'OPEN' && <button type="button" onClick={() => setClosing(c.id)} className={SECONDARY}>Tutup</button>}</td>
+                <tr key={c.id} className="border-b border-line">
+                  <td className="whitespace-nowrap py-2 pr-3 text-body font-bold">{c.name}</td>
+                  <td className="pr-3">{c.status === 'OPEN' ? <LotStatus tone="part">Berjalan</LotStatus> : <LotStatus tone="done">Ditutup {fmtDate(c.closed_at)}</LotStatus>}</td>
+                  <td className="pr-3">{c.zone_groups.join(', ')}</td>
+                  <td className="whitespace-nowrap pr-3">{fmtDateTime(c.started_at)}</td>
+                  <td className="text-right">{c.status === 'OPEN' && <button type="button" onClick={() => setClosing(c.id)} className={BTN_SECONDARY}>Tutup</button>}</td>
                 </tr>
               ))}
             </tbody>
@@ -131,24 +137,24 @@ function PlanSection({ data, notify, onChanged }: { data: DccOverview; notify: N
 
   return (
     <DccCard title="Rencana harian (opsional)">
-      {!cycle ? <p className="text-xs text-gray-500">Tidak ada siklus berjalan.</p> : (
+      {!cycle ? <p className="text-note text-mute">Tidak ada siklus berjalan.</p> : (
         <>
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="text-xs font-bold text-gray-500">Tanggal<input type="date" value={date} onChange={e => setDate(e.target.value)} className={`${FIELD} mt-1 block`} /></label>
-            <label className="text-xs font-bold text-gray-500">Denah
-              <select value={layout} onChange={e => setLayout(e.target.value)} className={`${FIELD} mt-1 block`}>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="text-note font-semibold text-mute max-sm:w-full">Tanggal<input type="date" value={date} onChange={e => setDate(e.target.value)} className={`${FIELD} mt-1 block text-ink sm:w-44`} /></label>
+            <label className="text-note font-semibold text-mute max-sm:w-full">Denah
+              <select value={layout} onChange={e => setLayout(e.target.value)} className={`${FIELD} mt-1 block text-ink sm:w-44`}>
                 <option value="">Semua</option>{layouts.map(k => <option key={k} value={k}>{k}</option>)}
               </select>
             </label>
-            <label className="text-xs font-bold text-gray-500">Bagian kode lokasi<input value={aisle} onChange={e => setAisle(e.target.value)} placeholder="mis. HMS-A0" className={`${FIELD} mt-1 block w-36`} /></label>
-            <button type="button" disabled={busy || !date || targets.length === 0} onClick={() => save(targets.map(l => l.location_id), date)} className={PRIMARY}>
+            <label className="text-note font-semibold text-mute max-sm:w-full">Bagian kode lokasi<input value={aisle} onChange={e => setAisle(e.target.value)} placeholder="mis. HMS-A0" className={`${FIELD} mt-1 block text-ink sm:w-40`} /></label>
+            <button type="button" disabled={busy || !date || targets.length === 0} onClick={() => save(targets.map(l => l.location_id), date)} className={BTN_PRIMARY}>
               Rencanakan {fmtNum(targets.length)} lokasi
             </button>
-            <button type="button" disabled={busy || planned.length === 0} onClick={() => save(planned.map(l => l.location_id), null)} className={SECONDARY}>
+            <button type="button" disabled={busy || planned.length === 0} onClick={() => save(planned.map(l => l.location_id), null)} className={BTN_SECONDARY}>
               Hapus rencana tanggal ini ({planned.length})
             </button>
           </div>
-          <p className="mt-1 text-[11px] text-gray-500">Hanya lokasi yang belum Selesai. Checker tetap boleh menghitung lokasi lain.</p>
+          <p className="mt-2 text-note text-mute">Hanya lokasi yang belum Selesai. Checker tetap boleh menghitung lokasi lain.</p>
         </>
       )}
     </DccCard>
@@ -209,31 +215,30 @@ function ExportSection({ data, notify }: { data: DccOverview; notify: Notify }) 
 
   return (
     <DccCard title="Export detail scan (untuk penyesuaian di WMS)">
-      {!data.cycle ? <p className="text-xs text-gray-500">Belum ada siklus.</p> : (
+      {!data.cycle ? <p className="text-note text-mute">Belum ada siklus.</p> : (
         <>
-          <p className="mb-2 text-[11px] text-gray-500">Satu baris per SN dari hasil hitung terakhir tiap lokasi di siklus <b>{data.cycle.name}</b>. Kolom Lokasi IB vs Lokasi Fisik bisa dipakai sebagai daftar koreksi lokasi.</p>
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="text-xs font-bold text-gray-500">Dari<input type="date" value={from} onChange={e => setFrom(e.target.value)} className={`${FIELD} mt-1 block`} /></label>
-            <label className="text-xs font-bold text-gray-500">Sampai<input type="date" value={to} onChange={e => setTo(e.target.value)} className={`${FIELD} mt-1 block`} /></label>
-            <label className="text-xs font-bold text-gray-500">Gudang
-              <select value={zone} onChange={e => setZone(e.target.value)} className={`${FIELD} mt-1 block`}>
+          <p className="mb-3 max-w-[75ch] text-note text-mute">Satu baris per SN dari hasil hitung terakhir tiap lokasi di siklus <b>{data.cycle.name}</b>. Kolom Lokasi IB vs Lokasi Fisik bisa dipakai sebagai daftar koreksi lokasi.</p>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="text-note font-semibold text-mute max-sm:w-full">Dari<input type="date" value={from} onChange={e => setFrom(e.target.value)} className={`${FIELD} mt-1 block text-ink sm:w-44`} /></label>
+            <label className="text-note font-semibold text-mute max-sm:w-full">Sampai<input type="date" value={to} onChange={e => setTo(e.target.value)} className={`${FIELD} mt-1 block text-ink sm:w-44`} /></label>
+            <label className="text-note font-semibold text-mute max-sm:w-full">Gudang
+              <select value={zone} onChange={e => setZone(e.target.value)} className={`${FIELD} mt-1 block text-ink sm:w-44`}>
                 <option value="">Semua</option>{groups.map(g => <option key={g} value={g}>{g}</option>)}
               </select>
             </label>
-            <label className="text-xs font-bold text-gray-500">Lokasi<input value={loc} onChange={e => setLoc(e.target.value)} placeholder="opsional" className={`${FIELD} mt-1 block w-40`} /></label>
+            <label className="text-note font-semibold text-mute max-sm:w-full">Lokasi<input value={loc} onChange={e => setLoc(e.target.value)} placeholder="opsional" className={`${FIELD} mt-1 block text-ink sm:w-40`} /></label>
           </div>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {RESULT_KEYS.map(r => {
               const on = results.includes(r);
               return (
-                <button key={r} type="button" aria-pressed={on} onClick={() => setResults(s => on ? s.filter(x => x !== r) : [...s, r])}
-                  className={`min-h-9 rounded-lg border px-2.5 text-xs font-bold ${on ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white text-gray-600'}`}>{DCC_RESULT_LABEL[r]}</button>
+                <Toggle key={r} on={on} onClick={() => setResults(s => on ? s.filter(x => x !== r) : [...s, r])}>{DCC_RESULT_LABEL[r]}</Toggle>
               );
             })}
           </div>
           <div className="mt-2 flex gap-2">
-            <button type="button" disabled={busy || results.length === 0} onClick={() => run('xlsx')} className={PRIMARY}><Download size={14} aria-hidden /> Excel</button>
-            <button type="button" disabled={busy || results.length === 0} onClick={() => run('csv')} className={SECONDARY}><Download size={14} aria-hidden /> CSV</button>
+            <button type="button" disabled={busy || results.length === 0} onClick={() => run('xlsx')} className={BTN_PRIMARY}><Download size={18} aria-hidden /> Excel</button>
+            <button type="button" disabled={busy || results.length === 0} onClick={() => run('csv')} className={BTN_SECONDARY}><Download size={18} aria-hidden /> CSV</button>
           </div>
         </>
       )}
@@ -291,42 +296,42 @@ function MasterSection({ data, notify, onChanged }: { data: DccOverview; notify:
     <DccCard title={`Master lokasi (${fmtNum(data.locations.length)})`} actions={
       <>
         <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) void onFile(f); }} />
-        <button type="button" disabled={busy} onClick={() => fileRef.current?.click()} className={PRIMARY}><Upload size={14} aria-hidden /> Import master location.xlsx</button>
+        <button type="button" disabled={busy} onClick={() => fileRef.current?.click()} className={BTN_PRIMARY}><Upload size={18} aria-hidden /> Import master location.xlsx</button>
       </>
     }>
-      <p className="mb-2 text-[11px] text-gray-500">Kolom file: Warehouse ID, Location ID, Zone Group, Zone. Lokasi baru otomatis Aktif (KR02 dan STAGE default tidak ikut DCC). Lokasi lama hanya diperbarui datanya, statusnya tidak berubah. Lokasi tidak pernah dihapus supaya riwayat tetap ada.</p>
+      <p className="mb-3 max-w-[75ch] text-note text-mute">Kolom file: Warehouse ID, Location ID, Zone Group, Zone. Lokasi baru otomatis Aktif (KR02 dan STAGE default tidak ikut DCC). Lokasi lama hanya diperbarui datanya, statusnya tidak berubah. Lokasi tidak pernah dihapus supaya riwayat tetap ada.</p>
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Cari lokasi" aria-label="Cari lokasi" className={`${FIELD} w-44`} />
-        <select value={group} onChange={e => setGroup(e.target.value)} aria-label="Zone group" className={FIELD}>
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Cari lokasi" aria-label="Cari lokasi" className={`${FIELD} sm:w-52`} />
+        <select value={group} onChange={e => setGroup(e.target.value)} aria-label="Zone group" className={`${FIELD} max-sm:flex-1 sm:w-auto`}>
           <option value="">Semua zone group</option>{groups.map(g => <option key={g} value={g}>{g}</option>)}
         </select>
-        <select value={state} onChange={e => setState(e.target.value as typeof state)} aria-label="Status" className={FIELD}>
+        <select value={state} onChange={e => setState(e.target.value as typeof state)} aria-label="Status" className={`${FIELD} max-sm:flex-1 sm:w-auto`}>
           <option value="all">Semua status</option><option value="active">Aktif</option><option value="inactive">Tidak aktif</option><option value="excluded">Tidak ikut DCC</option>
         </select>
       </div>
       <div className="mb-2 flex flex-wrap gap-1.5">
-        <span className="self-center text-xs font-bold text-gray-600">{sel.size} dipilih:</span>
-        <button type="button" disabled={busy || !sel.size} onClick={() => patch({ active: true }, 'diaktifkan')} className={SECONDARY}>Aktifkan</button>
-        <button type="button" disabled={busy || !sel.size} onClick={() => patch({ active: false }, 'dinonaktifkan')} className={SECONDARY}>Nonaktifkan</button>
-        <button type="button" disabled={busy || !sel.size} onClick={() => patch({ dcc_included: true }, 'diikutkan DCC')} className={SECONDARY}>Ikut DCC</button>
-        <button type="button" disabled={busy || !sel.size} onClick={() => patch({ dcc_included: false }, 'dikeluarkan dari DCC')} className={SECONDARY}>Tidak ikut DCC</button>
+        <span className="self-center text-body font-bold">{sel.size} dipilih:</span>
+        <button type="button" disabled={busy || !sel.size} onClick={() => patch({ active: true }, 'diaktifkan')} className={BTN_SECONDARY}>Aktifkan</button>
+        <button type="button" disabled={busy || !sel.size} onClick={() => patch({ active: false }, 'dinonaktifkan')} className={BTN_SECONDARY}>Nonaktifkan</button>
+        <button type="button" disabled={busy || !sel.size} onClick={() => patch({ dcc_included: true }, 'diikutkan DCC')} className={BTN_SECONDARY}>Ikut DCC</button>
+        <button type="button" disabled={busy || !sel.size} onClick={() => patch({ dcc_included: false }, 'dikeluarkan dari DCC')} className={BTN_SECONDARY}>Tidak ikut DCC</button>
       </div>
-      <div className="max-h-96 overflow-auto rounded border border-gray-200">
-        <table className="w-full text-xs">
-          <thead className="sticky top-0 bg-gray-50"><tr className="text-left text-gray-500">
-            <th className="w-10 p-1.5"><input type="checkbox" checked={allSel} onChange={toggleAll} aria-label="Pilih semua" className="h-4 w-4" /></th>
+      <div className="max-h-[60vh] overflow-auto" tabIndex={0} role="region" aria-label="Daftar master lokasi">
+        <table className="w-full min-w-[44rem] text-note">
+          <thead className="sticky top-0 z-10 bg-page"><tr className={CELL_HEAD}>
+            <th className="w-12"><label className="grid h-11 w-11 place-items-center"><input type="checkbox" checked={allSel} onChange={toggleAll} aria-label="Pilih semua" className="h-6 w-6 accent-ink" /></label></th>
             <th>Lokasi</th><th>Zone group</th><th>Denah</th><th>Status</th><th>DCC</th><th className="pr-2 text-right">Box IB</th>
           </tr></thead>
           <tbody>
             {rows.slice(0, 1000).map(l => (
-              <tr key={l.location_id} className="border-t border-gray-100">
-                <td className="p-1.5"><input type="checkbox" checked={sel.has(l.location_id)} aria-label={`Pilih ${l.location_id}`} className="h-4 w-4"
-                  onChange={() => setSel(s => { const n = new Set(s); if (n.has(l.location_id)) n.delete(l.location_id); else n.add(l.location_id); return n; })} /></td>
-                <td className="font-mono">{l.location_id}</td>
+              <tr key={l.location_id} className="border-b border-line">
+                <td><label className="grid h-11 w-11 place-items-center"><input type="checkbox" checked={sel.has(l.location_id)} aria-label={`Pilih ${l.location_id}`} className="h-6 w-6 accent-ink"
+                  onChange={() => setSel(s => { const n = new Set(s); if (n.has(l.location_id)) n.delete(l.location_id); else n.add(l.location_id); return n; })} /></label></td>
+                <td className="text-body font-bold">{l.location_id}</td>
                 <td>{l.zone_group}</td>
                 <td>{l.layout}</td>
-                <td>{l.active ? <span className="font-bold text-green-700">Aktif</span> : <span className="font-bold text-gray-500">Tidak aktif</span>}</td>
-                <td>{l.included ? 'Ikut' : <span className="text-gray-500">Tidak</span>}</td>
+                <td>{l.active ? <StatusWord tone="success">Aktif</StatusWord> : <StatusWord icon={<EmptyIcon />}>Tidak aktif</StatusWord>}</td>
+                <td>{l.included ? 'Ikut' : <span className="text-mute">Tidak</span>}</td>
                 <td className="pr-2 text-right tabular-nums">{fmtNum(l.ib_boxes)}</td>
               </tr>
             ))}

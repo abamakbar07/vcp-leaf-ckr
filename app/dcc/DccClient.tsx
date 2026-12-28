@@ -6,6 +6,8 @@ import { RefreshCw } from 'lucide-react';
 import { PageContainer, PageHeader } from '@/components/ui/Page';
 import { SegmentedTabs } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/Toast';
+import { StatusIcon } from '@/components/ui/status';
+import { BTN_SECONDARY, FIELD } from '@/components/ui/styles';
 import { api } from '@/lib/apiClient';
 import { canAccessModule, type AuthenticatedUser } from '@/lib/auth/rbac';
 import type { DccCountDetail, DccOverview } from '@/lib/dcc';
@@ -65,10 +67,29 @@ export default function DccClient() {
 
   const ib = data?.ib;
 
+  const ibNote = ib && (ib.needs_new ? (
+    <div role="alert" className="mb-3 flex gap-3 bg-bad p-3 text-body font-bold text-on-status">
+      <StatusIcon tone="error" size={26} />
+      <span>
+        Upload Inventory Balance terbaru dulu sebelum mulai DCC. IB yang aktif sekarang adalah IB lama sebelum modul DCC dipasang.
+        {canAccessModule(user?.role ?? 'Security', 'admin') && <> <Link href="/admin" className="inline-flex min-h-tap items-center underline underline-offset-4">Buka Admin Panel untuk upload IB</Link></>}
+      </span>
+    </div>
+  ) : ib.stale ? (
+    <div className="mb-3 flex gap-3 bg-warn p-3 text-body font-semibold text-on-gold">
+      <StatusIcon tone="warning" size={26} />
+      <span>IB aktif per {fmtDate(ib.as_of_date)} belum diperbarui hari ini. Upload IB terbaru sebelum scan supaya barang yang sudah keluar tidak tercatat selisih.</span>
+    </div>
+  ) : <p className="mb-3 text-note text-mute">IB aktif per {fmtDate(ib.as_of_date)}, diupload {fmtDateTime(ib.finalized_at)}.</p>);
+
+  // Layar hitung: tanpa judul & tab, supaya hasil scan dan kolom scan terlihat tanpa menggulir. Peringatan IB pindah ke bawahnya.
+  const inCountTab = currentTab === 'count' && canScan;
+  const counting = !!active && inCountTab;
+
   return (
-    <PageContainer width="wide">
+    <PageContainer width="wide" className={counting ? '!px-0 !pt-0' : ''}>
       {toast}
-      <PageHeader
+      {!counting && <PageHeader
         title="DCC (Cycle Count)"
         description={data?.cycle ? `${data.cycle.name} · ${data.cycle.zone_groups.join(', ')} · ${data.cycle.status === 'OPEN' ? 'berjalan' : 'ditutup'}` : 'Cycle count harian per lokasi'}
         actions={
@@ -76,46 +97,34 @@ export default function DccClient() {
             {data && data.cycles.length > 1 && (
               <select aria-label="Pilih siklus" value={cycleId || String(data.cycle?.id ?? '')}
                 onChange={e => { setCycleId(e.target.value); setActive(null); void load(e.target.value); }}
-                className="min-h-10 rounded-md border border-gray-300 bg-white px-2 text-sm font-semibold">
+                className={`${FIELD} min-w-0 flex-1 sm:w-auto sm:flex-none`}>
                 {data.cycles.map(c => <option key={c.id} value={c.id}>{c.name}{c.status === 'OPEN' ? '' : ' (ditutup)'}</option>)}
               </select>
             )}
-            <button type="button" onClick={reload} disabled={loading} className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-gray-300 bg-white px-3 text-xs font-bold text-gray-800 hover:bg-gray-100 disabled:opacity-50">
-              <RefreshCw size={14} aria-hidden className={loading ? 'animate-spin' : ''} /> Muat ulang
+            <button type="button" onClick={reload} disabled={loading} className={BTN_SECONDARY}>
+              <RefreshCw size={18} aria-hidden className={loading ? 'motion-safe:animate-spin' : ''} /> Muat ulang
             </button>
           </>
         }
-      />
+      />}
 
-      {ib && ib.needs_new && (
-        <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">
-          Upload Inventory Balance terbaru dulu sebelum mulai DCC. IB yang aktif sekarang adalah IB lama sebelum modul DCC dipasang.
-          {canAccessModule(user?.role ?? 'Security', 'admin') && <> <Link href="/admin" className="underline">Buka Admin Panel untuk upload IB</Link></>}
-        </div>
-      )}
-      {ib && !ib.needs_new && ib.stale && (
-        <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">
-          IB aktif per {fmtDate(ib.as_of_date)} belum diperbarui hari ini. Upload IB terbaru sebelum scan supaya barang yang sudah keluar tidak tercatat selisih.
-        </div>
-      )}
-      {ib && !ib.needs_new && !ib.stale && (
-        <p className="mb-3 text-xs text-gray-500">IB aktif per {fmtDate(ib.as_of_date)}, diupload {fmtDateTime(ib.finalized_at)}.</p>
-      )}
+      {!counting && ibNote}
 
       {user === undefined || !data ? (
-        <div className="p-6 text-center text-gray-400">Memuat...</div>
+        <div className="py-10 text-center text-body text-mute">{user !== undefined && !loading ? 'Data belum bisa dimuat. Tekan Muat ulang.' : 'Memuat...'}</div>
       ) : (
         <>
-          {tabs.length > 1 && !active && (
-            <SegmentedTabs className="mb-3" fullWidth={false} ariaLabel="Menu DCC" items={tabs} value={currentTab} onChange={setTab} />
-          )}
-          {currentTab === 'count' && canScan && (
-            <CountTab data={data} notify={notify} active={active} onActive={setActive} onChanged={reload} />
+          {tabs.length > 1 && !counting && <SegmentedTabs className="mb-4" ariaLabel="Menu DCC" items={tabs} value={currentTab} onChange={setTab} />}
+          {inCountTab && (
+            <div className={counting ? '' : 'max-sm:-mx-3'}>
+              <CountTab data={data} notify={notify} active={active} onActive={setActive} onChanged={reload} />
+            </div>
           )}
           {currentTab === 'dashboard' && <DashboardTab data={data} canScan={canScan} onCount={onCount} notify={notify} onChanged={reload} />}
           {currentTab === 'manage' && canPlan && <ManageTab data={data} notify={notify} onChanged={reload} />}
         </>
       )}
+      {counting && <div className="px-3 pt-4 sm:px-4">{ibNote}</div>}
     </PageContainer>
   );
 }
