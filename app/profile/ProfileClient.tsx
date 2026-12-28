@@ -3,6 +3,10 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { PageContainer, PageHeader } from '@/components/ui/Page';
+import { PinInput } from '@/components/auth/PinInput';
+import { Notice } from '@/components/ui/status';
+import { BTN_PRIMARY, BTN_SECONDARY, FIELD_LABEL, FIELD_LG, SECTION_TITLE } from '@/components/ui/styles';
+import { authMessage } from '@/lib/auth/messages';
 import type { AuthenticatedUser } from '@/lib/auth/rbac';
 
 export default function ProfilePage() {
@@ -40,10 +44,10 @@ export default function ProfilePage() {
     const data = await res.json();
     setSaving(false);
     if (!res.ok) {
-      setMessage({ type: 'err', text: data.error || 'Failed to update profile.' });
+      setMessage({ type: 'err', text: authMessage(data.error, 'Gagal menyimpan nama.') });
       return;
     }
-    setMessage({ type: 'ok', text: 'Profile name updated successfully.' });
+    setMessage({ type: 'ok', text: 'Nama tersimpan.' });
     router.refresh();
   }
 
@@ -51,7 +55,7 @@ export default function ProfilePage() {
     e.preventDefault();
     setMessage(null);
     if (newPin !== confirmPin) {
-      setMessage({ type: 'err', text: 'New PIN and confirmation do not match.' });
+      setMessage({ type: 'err', text: 'PIN baru dan ulangannya tidak sama.' });
       return;
     }
     setSaving(true);
@@ -63,126 +67,61 @@ export default function ProfilePage() {
     const data = await res.json();
     setSaving(false);
     if (!res.ok) {
-      setMessage({ type: 'err', text: data.error || 'PIN change failed.' });
+      setMessage({ type: 'err', text: authMessage(data.error, 'Gagal mengganti PIN.') });
       return;
     }
     setCurrentPin('');
     setNewPin('');
     setConfirmPin('');
-    setMessage({ type: 'ok', text: 'Your 6-digit PIN has been changed.' });
+    setMessage({ type: 'ok', text: 'PIN sudah diganti.' });
   }
 
-  if (!user) return <PageContainer width="narrow"><p className="p-8 text-center text-slate-500">Loading profile...</p></PageContainer>;
+  if (!user) return <PageContainer width="narrow"><p className="py-8 text-center text-note text-mute">Memuat profil...</p></PageContainer>;
 
   return (
     // Logout tersedia di menu user (bar navigasi / drawer)
     <PageContainer width="narrow" className="space-y-6">
-      <PageHeader
-        className="!mb-0"
-        title="Profile & Security Settings"
-        description="Manage your display information and personal 6-digit security PIN"
-      />
+      <PageHeader className="!mb-4" title="Profil dan PIN" />
 
-      {message && (
-        <div
-          className={`rounded-xl border px-4 py-3 text-xs font-medium ${
-            message.type === 'ok'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-red-200 bg-red-50 text-red-700'
-          }`}
-        >
-          {message.text}
-        </div>
-      )}
+      {message && <Notice tone={message.type === 'ok' ? 'success' : 'error'}>{message.text}</Notice>}
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h2 className="text-sm font-bold text-slate-900">Account Information</h2>
-        <div className="mt-4 grid gap-4 sm:grid-cols-3">
-          <div className="rounded-lg bg-slate-50 p-3">
-            <span className="block text-[11px] font-medium text-slate-500">User ID</span>
-            <span className="mt-0.5 block font-mono text-sm font-bold text-slate-900">
-              {user.user_id}
-            </span>
-          </div>
-          <div className="rounded-lg bg-slate-50 p-3">
-            <span className="block text-[11px] font-medium text-slate-500">Assigned Role</span>
-            <span className="mt-0.5 block text-sm font-bold text-slate-900">{user.role}</span>
-          </div>
-          <div className="rounded-lg bg-slate-50 p-3">
-            <span className="block text-[11px] font-medium text-slate-500">Account Status</span>
-            <span className="mt-0.5 inline-block rounded bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">
-              {user.is_active ? 'Active' : 'Inactive'}
-            </span>
-          </div>
-        </div>
+      <section>
+        <h2 className={SECTION_TITLE}>Akun</h2>
+        <dl className="grid grid-cols-3 gap-x-4 border-b border-line py-3">
+          <div className="min-w-0"><dt className="text-note text-mute">User ID</dt><dd className="break-words text-body font-bold">{user.user_id}</dd></div>
+          <div className="min-w-0"><dt className="text-note text-mute">Role</dt><dd className="break-words text-body font-bold">{user.role}</dd></div>
+          <div className="min-w-0"><dt className="text-note text-mute">Status akun</dt><dd className="text-body font-bold">{user.is_active ? 'Aktif' : 'Nonaktif'}</dd></div>
+        </dl>
 
-        <form onSubmit={handleSaveProfile} className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-end">
+        <form onSubmit={handleSaveProfile} className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
           <div className="flex-1">
-            <label className="block text-xs font-semibold text-slate-700">Full Name</label>
+            <label htmlFor="full-name" className={FIELD_LABEL}>Nama lengkap</label>
             <input
+              id="full-name"
               type="text"
               required
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className={`${FIELD_LG} text-body`}
             />
           </div>
-          <button
-            type="submit"
-            disabled={saving}
-            className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
-          >
-            Update Name
-          </button>
+          <button type="submit" disabled={saving} className={`${BTN_SECONDARY} min-h-12 px-5`}>Simpan nama</button>
         </form>
       </section>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h2 className="text-sm font-bold text-slate-900">Change 6-Digit PIN</h2>
+      <section>
+        <h2 className={SECTION_TITLE}>Ganti PIN</h2>
         <form onSubmit={handleChangePin} className="mt-4 grid gap-4 sm:grid-cols-3">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700">Current PIN</label>
-            <input
-              type="password"
-              inputMode="numeric"
-              maxLength={6}
-              required
-              value={currentPin}
-              onChange={(e) => setCurrentPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-center font-mono tracking-widest"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700">New PIN</label>
-            <input
-              type="password"
-              inputMode="numeric"
-              maxLength={6}
-              required
-              value={newPin}
-              onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-center font-mono tracking-widest"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700">Confirm New PIN</label>
-            <input
-              type="password"
-              inputMode="numeric"
-              maxLength={6}
-              required
-              value={confirmPin}
-              onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-center font-mono tracking-widest"
-            />
-          </div>
+          <PinInput id="current-pin" label="PIN sekarang" value={currentPin} onChange={setCurrentPin} />
+          <PinInput id="new-pin" label="PIN baru (6 angka)" value={newPin} onChange={setNewPin} />
+          <PinInput id="confirm-pin" label="Ulangi PIN baru" value={confirmPin} onChange={setConfirmPin} />
           <div className="sm:col-span-3">
             <button
               type="submit"
               disabled={saving || currentPin.length !== 6 || newPin.length !== 6 || confirmPin.length !== 6}
-              className="rounded-lg bg-slate-900 px-5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+              className={`${BTN_PRIMARY} min-h-12 px-5 max-sm:w-full`}
             >
-              Change PIN
+              Ganti PIN
             </button>
           </div>
         </form>
