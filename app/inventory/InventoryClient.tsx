@@ -17,9 +17,12 @@ import StockCardPrintModal, {
   StockCardItem,
 } from '@/components/inventory/StockCardPrintModal';
 import { writeWorkbook } from '@/lib/excel';
+import { ChevronDown, Download, Printer, RefreshCw } from 'lucide-react';
+import { Archive, EmptyRow, FumStatus, Offline, ROW, THEAD, type FumTone } from '@/components/inventory/shared';
+import { StatusIcon } from '@/components/ui/status';
 import { PageContainer, PageHeader } from '@/components/ui/Page';
 import { SegmentedTabs } from '@/components/ui/Tabs';
-import { FIELD, FIELD_LABEL } from '@/components/ui/styles';
+import { BTN_PRIMARY, BTN_SECONDARY, FIELD, FIELD_LABEL } from '@/components/ui/styles';
 import IbSearchPanel from '@/components/inventory/IbSearchPanel';
 import { loadSkuMaps } from '@/lib/sku';
 import { useToast } from '@/components/ui/Toast';
@@ -99,6 +102,7 @@ export default function InventoryPage() {
   const [typeFilter, setTypeFilter] = useState('');
   const [typeMap, setTypeMap] = useState<Map<string, string>>(new Map());
   const [tab, setTab] = useState<'summary' | 'search'>('summary');
+  const [moreFilters, setMoreFilters] = useState(false); // HP: filter tambahan dilipat
 
   const [view, setView] = useState<
     'all' | 'valid' | 'expired' | 'nodate'
@@ -410,8 +414,8 @@ export default function InventoryPage() {
   const statusOf = (date: string | null) => {
     if (!date) {
       return {
-        label: 'TANPA TGL',
-        cls: 'bg-gray-200 text-gray-700',
+        label: 'Tanpa tgl',
+        tone: 'open' as FumTone,
         age: null as number | null,
       };
     }
@@ -420,13 +424,13 @@ export default function InventoryPage() {
 
     return age > limit
       ? {
-          label: `> ${limit} HARI`,
-          cls: 'bg-red-100 text-red-800',
+          label: `> ${limit} hari`,
+          tone: 'bad' as FumTone,
           age,
         }
       : {
-          label: 'VALID',
-          cls: 'bg-green-100 text-green-900',
+          label: 'Valid',
+          tone: 'done' as FumTone,
           age,
         };
   };
@@ -516,72 +520,81 @@ export default function InventoryPage() {
 
   const lbl = FIELD_LABEL;
 
+  const extraFilters = [typeFilter, customer, view !== 'all'].filter(Boolean).length;
+  const extraCls = moreFilters ? '' : 'max-md:hidden';
+
   // ==========================================================
   // RENDER
   // ==========================================================
 
   return (
-    <PageContainer>
+    <PageContainer className="text-body">
       {toast}
-      <PageHeader title="Inventory" description="Stok Inventory Balance (IB) per SKU, umur fumigasi terhadap tanggal pengiriman & kartu stock." />
+      <PageHeader title="Inventory" description="Stok Inventory Balance (IB) per SKU, umur fumigasi terhadap tanggal pengiriman, dan kartu stock." className="mb-3" />
 
       <Suspense
         fallback={
-          <div className="p-4 text-gray-400">
+          <p className="p-4 text-mute">
             Memuat halaman stok IB...
-          </div>
+          </p>
         }
       >
         {/* ================================================
             SNAPSHOT INFORMATION
         ================================================= */}
 
-        <div
-          className={`rounded-lg border p-3 mb-4 text-sm ${
-            meta
-              ? stale.stale
-                ? 'bg-red-50 border-red-200'
-                : 'bg-green-50 border-green-200'
-              : 'bg-amber-50 border-amber-200'
-          }`}
-        >
+        <div className="mb-3 border-y border-line py-2 text-note">
           {meta ? (
             <>
-              <span className="font-bold">
+              <strong className="text-body font-extrabold">
                 IB per {fmtDate(meta.as_of_date)}
+              </strong>
+              <span className="text-mute">
+                {' · '}
+                {meta.row_count.toLocaleString('id-ID')} baris
+                {' · '}
+                diunggah{' '}
+                {meta.finalized_at
+                  ? new Date(meta.finalized_at).toLocaleString('id-ID')
+                  : '-'}
+                {' oleh '}
+                {meta.uploaded_by}
               </span>
-              {' · '}
-              {meta.row_count.toLocaleString('id-ID')} baris
-              {' · '}
-              diunggah{' '}
-              {meta.finalized_at
-                ? new Date(meta.finalized_at).toLocaleString('id-ID')
-                : '-'}
-              {' oleh '}
-              {meta.uploaded_by}
 
               {stale.stale && (
-                <span className="block text-red-700 font-bold text-xs mt-0.5">
-                  ⚠️ IB sudah {stale.days} hari tidak di-update.
-                  Angka di bawah bisa tidak sesuai kondisi gudang.
-                </span>
+                <p className="mt-1.5 flex items-center gap-2.5 bg-bad px-3 py-2 text-body font-bold text-on-status">
+                  <StatusIcon tone="warning" size={24} />
+                  <span>IB sudah {stale.days} hari tidak di-update.
+                  Angka di bawah bisa tidak sesuai kondisi gudang.</span>
+                </p>
               )}
             </>
           ) : (
-            <span className="font-bold text-amber-900">
+            <p className="flex items-center gap-2 text-body font-bold text-warn-ink">
+              <StatusIcon tone="warning" size={22} />
               Belum ada IB aktif. Upload di menu Admin → Inventory Balance.
-            </span>
+            </p>
           )}
         </div>
 
+        <SegmentedTabs
+          className="mb-3"
+          size="lg"
+          ariaLabel="Tampilan inventory"
+          items={[{ key: 'summary', label: 'Ringkasan SKU' }, { key: 'search', label: 'Cari Detail' }]}
+          value={tab}
+          onChange={setTab}
+        />
+
         {/* ================================================
-            TANGGAL PENGIRIMAN (acuan umur fumigasi) + TAB
+            TANGGAL PENGIRIMAN (acuan umur fumigasi) + FILTER
         ================================================= */}
 
-        <div className="flex flex-wrap items-end gap-3 mb-3">
-          <div className="w-44">
-            <label className={lbl}>Tanggal pengiriman</label>
+        <div className={`mb-3 grid gap-3 ${tab === 'summary' ? 'grid-cols-2 md:grid-cols-5' : 'grid-cols-1 sm:grid-cols-[14rem]'}`}>
+          <div>
+            <label htmlFor="inv-date" className={lbl}>Tanggal pengiriman</label>
             <input
+              id="inv-date"
               type="date"
               value={delivery}
               onChange={(e) => e.target.value && setDelivery(e.target.value)}
@@ -589,13 +602,82 @@ export default function InventoryPage() {
             />
           </div>
 
-          <SegmentedTabs
-            fullWidth={false}
-            ariaLabel="Tampilan inventory"
-            items={[{ key: 'summary', label: 'Ringkasan SKU' }, { key: 'search', label: 'Cari Detail' }]}
-            value={tab}
-            onChange={setTab}
-          />
+          {tab === 'summary' && (
+            <>
+          <div>
+            <label htmlFor="inv-q" className={lbl}>Cari SKU / deskripsi</label>
+            <input
+              id="inv-q"
+              type="text"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="LQ8516 LQ8694"
+              className={`${inp} placeholder:font-normal placeholder:text-mute`}
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setMoreFilters((v) => !v)}
+            aria-expanded={moreFilters}
+            className="col-span-2 -my-1 flex min-h-tap items-center gap-1 justify-self-start text-note font-bold underline underline-offset-4 md:hidden"
+          >
+            {moreFilters ? 'Tutup filter lain' : 'Filter lain'}{extraFilters > 0 ? ` (${extraFilters} aktif)` : ''}
+            <ChevronDown size={18} aria-hidden className={moreFilters ? 'rotate-180' : ''} />
+          </button>
+
+          <div className={extraCls}>
+            <label htmlFor="inv-type" className={lbl}>Type Material</label>
+            <select
+              id="inv-type"
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+              className={inp}
+            >
+              <option value="">Semua</option>
+              {typeOptions.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className={extraCls}>
+            <label htmlFor="inv-cust" className={lbl}>Customer ID (IB)</label>
+            <select
+              id="inv-cust"
+              value={customer}
+              onChange={(e) => setCustomer(e.target.value)}
+              className={inp}
+            >
+              <option value="">Semua</option>
+              {customers.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className={`max-md:col-span-2 ${extraCls}`}>
+            <label htmlFor="inv-view" className={lbl}>Tampilkan</label>
+            <select
+              id="inv-view"
+              value={view}
+              onChange={(e) =>
+                setView(e.target.value as typeof view)
+              }
+              className={inp}
+            >
+              <option value="all">Semua SKU</option>
+              <option value="valid">Ada stok valid</option>
+              <option value="expired">Ada stok &gt; {limit} hari</option>
+              <option value="nodate">Ada stok tanpa tgl fumigasi</option>
+            </select>
+          </div>
+            </>
+          )}
         </div>
 
         {tab === 'search' && (
@@ -612,322 +694,170 @@ export default function InventoryPage() {
           <>
 
         {/* ================================================
-            FILTER
+            SUMMARY
         ================================================= */}
 
-        <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-3 mb-4 grid grid-cols-2 md:grid-cols-5 gap-2">
-          <div>
-            <label className={lbl}>Type Material</label>
-            <select
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
-              className={inp}
-            >
-              <option value="">Semua</option>
-              {typeOptions.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className={lbl}>Customer ID (IB)</label>
-            <select
-              value={customer}
-              onChange={(e) => setCustomer(e.target.value)}
-              className={inp}
-            >
-              <option value="">Semua</option>
-              {customers.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className={lbl}>Cari SKU / deskripsi</label>
-            <input
-              type="text"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="LQ8516 LQ8694 ..."
-              className={inp}
-            />
-          </div>
-
-          <div>
-            <label className={lbl}>Tampilkan</label>
-            <select
-              value={view}
-              onChange={(e) =>
-                setView(e.target.value as typeof view)
-              }
-              className={inp}
-            >
-              <option value="all">Semua SKU</option>
-              <option value="valid">Ada stok valid</option>
-              <option value="expired">Ada stok &gt; {limit} hari</option>
-              <option value="nodate">Ada stok tanpa tgl fumigasi</option>
-            </select>
-          </div>
-
-          {/* Aksi: baris sendiri di bawah filter (sebelumnya berdesakan di 1 kolom pada HP) */}
-          <div className="col-span-2 md:col-span-5 flex flex-wrap items-end gap-2 md:justify-end">
-            <button
-              onClick={() => void load()}
-              disabled={loading}
-              className="flex-1 md:flex-none min-h-10 px-4 whitespace-nowrap rounded-md bg-amber-600 text-white font-bold text-xs disabled:opacity-60"
-            >
-              {loading ? '⏳' : '🔄 Refresh'}
-            </button>
-
-            <button
-              onClick={exportSummary}
-              disabled={filtered.length === 0}
-              className="flex-1 md:flex-none min-h-10 px-4 whitespace-nowrap rounded-md bg-green-700 text-white font-bold text-xs disabled:opacity-50"
-            >
-              📥 Excel
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void handlePrintStockCard()}
-              disabled={loadingStockCard}
-              className="inline-flex min-h-10 grow basis-full sm:basis-auto md:grow-0 whitespace-nowrap items-center justify-center gap-2 rounded-lg bg-amber-700 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-amber-800 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {loadingStockCard ? '⏳ Loading...' : '🖨 Print Kartu Stock'}
-            </button>
-          </div>
-
-          <p className="col-span-2 md:col-span-5 text-[11px] text-gray-500">
-            Valid = stok tersedia dengan umur fumigasi ≤{' '}
-            <strong>{limit} hari</strong> pada tanggal pengiriman di
-            atas (umur = tgl pengiriman − tgl fumigasi). Stok yang
-            sudah berstatus STAGE di WMS (tidak tersedia) tidak dihitung.
-          </p>
-        </div>
-
-        {/* ================================================
-            SERIAL NUMBER LOOKUP
-        ================================================= */}
-
-        <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-3 mb-4">
-          <label className={lbl}>
-            Cek satu Serial Number (scan / ketik lalu Enter)
-          </label>
-
-          <input
-            type="text"
-            value={sn}
-            onChange={(e) => setSn(e.target.value)}
-            onKeyDown={lookupSn}
-            placeholder="31 karakter..."
-            className={`${inp} font-mono`}
-          />
-
-          {snRows && snRows.length > 0 && (
-            <div className="mt-2 overflow-auto border border-gray-200 rounded-md">
-              <table className="w-full text-xs whitespace-nowrap">
-                <thead className="bg-gray-900 text-white">
-                  <tr>
-                    <th className="p-2 text-left">SKU</th>
-                    <th className="p-2 text-left">Customer</th>
-                    <th className="p-2 text-left">Lokasi</th>
-                    <th className="p-2 text-left">Qty</th>
-                    <th className="p-2 text-left">Tgl fumigasi</th>
-                    <th className="p-2 text-left">Umur</th>
-                    <th className="p-2 text-left">Status</th>
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {snRows.map((r) => {
-                    const st = statusOf(r.fumigation_date_eff);
-
-                    return (
-                      <tr key={r.id} className="border-b">
-                        <td className="p-2 font-bold">{r.sku}</td>
-                        <td className="p-2">{r.customer_id}</td>
-                        <td className="p-2">
-                          {r.zone_id}
-                          {r.inventory_type === 'OFFLINE' && (
-                            <span className="ml-1 text-orange-700">
-                              OFFLINE
-                            </span>
-                          )}
-                        </td>
-                        <td className="p-2">
-                          {r.qty_fm} (tersedia {r.qty_availed})
-                        </td>
-                        <td className="p-2">
-                          {fmtDate(r.fumigation_date_eff)}
-                          {r.fum_from_registry && (
-                            <span className="ml-1 text-gray-400">
-                              arsip
-                            </span>
-                          )}
-                        </td>
-                        <td className="p-2">
-                          {st.age === null ? '-' : `${st.age} hr`}
-                        </td>
-                        <td className="p-2">
-                          <span
-                            className={`px-2 py-0.5 rounded font-bold ${st.cls}`}
-                          >
-                            {st.label}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        {/* ================================================
-            SUMMARY CARDS
-        ================================================= */}
-
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">
-          {[
-            ['Stok tersedia', tot.total, ''],
-            ['Valid', tot.eligible, 'text-green-700'],
-            [`> ${limit} hari`, tot.expired, 'text-red-600'],
-            ['Tanpa tgl fumigasi', tot.noDate, 'text-gray-600'],
-          ].map(([k, v, c]) => (
-            <div
-              key={k as string}
-              className="bg-white rounded-lg border border-gray-200 p-3"
-            >
-              <div className="text-[11px] text-gray-500 font-bold uppercase">
-                {k}
-              </div>
-              <div className={`text-xl font-extrabold ${c}`}>
-                {nf(v as number)}
-              </div>
+        <dl className="grid grid-cols-2 gap-x-4 md:grid-cols-4">
+          {(
+            [
+              ['Stok tersedia', tot.total, ''],
+              ['Valid', tot.eligible, 'text-ok-ink'],
+              [`> ${limit} hari`, tot.expired, tot.expired > 0 ? 'text-bad-ink' : ''],
+              ['Tanpa tgl fumigasi', tot.noDate, ''],
+            ] as const
+          ).map(([k, v, c]) => (
+            <div key={k} className="border-t border-mute py-2">
+              <dt className="text-note font-semibold text-mute">{k}</dt>
+              <dd className={`text-title font-extrabold tabular-nums sm:text-head ${c}`}>
+                {nf(v)}
+              </dd>
             </div>
           ))}
+        </dl>
+
+        <div className="mt-1 mb-2 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => void handlePrintStockCard()}
+            disabled={loadingStockCard}
+            className={`${BTN_PRIMARY} max-sm:flex-1`}
+          >
+            <Printer size={18} aria-hidden />
+            {loadingStockCard ? 'Memuat...' : 'Print Kartu Stock'}
+          </button>
+
+          <button
+            type="button"
+            onClick={exportSummary}
+            disabled={filtered.length === 0}
+            className={BTN_SECONDARY}
+          >
+            <Download size={18} aria-hidden />
+            Excel
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void load()}
+            disabled={loading}
+            aria-label="Muat ulang"
+            className={`${BTN_SECONDARY} min-w-tap`}
+          >
+            <RefreshCw size={18} aria-hidden className={loading ? 'motion-safe:animate-spin' : ''} />
+            <span className="max-sm:hidden">Muat ulang</span>
+          </button>
         </div>
 
         {/* ================================================
             INVENTORY SUMMARY TABLE
         ================================================= */}
 
-        <div className="max-h-[65vh] overflow-auto border border-gray-200 rounded-md bg-white">
-          <table className="w-full text-xs">
-            <thead className="bg-gray-900 text-white sticky top-0 z-10">
+        <div className="max-h-[65vh] overflow-auto border-b border-line">
+          <table className="w-full tabular-nums">
+            <thead className={THEAD}>
               <tr>
-                <th className="p-2 text-left">SKU</th>
-                <th className="p-2 text-left">Deskripsi</th>
-                <th className="p-2 text-left">Customer</th>
-                <th className="p-2 text-right">Stok</th>
-                <th className="p-2 text-right">Valid</th>
-                <th className="p-2 text-right">&gt; {limit} hr</th>
-                <th className="p-2 text-right">Tanpa tgl</th>
-                <th className="p-2 text-right">Lokasi</th>
+                <th>SKU</th>
+                <th className="max-md:hidden">Deskripsi</th>
+                <th className="max-md:hidden">Customer</th>
+                <th className="text-right">Stok</th>
+                <th className="text-right">Valid</th>
+                <th className="text-right">&gt; {limit} hr</th>
+                <th className="text-right">Tanpa tgl</th>
+                <th className="text-right">Lokasi</th>
               </tr>
             </thead>
 
             <tbody>
-              {loading && (
-                <tr>
-                  <td colSpan={8} className="p-4 text-center">
-                    Memuat...
-                  </td>
-                </tr>
-              )}
+              {loading && <EmptyRow span={8}>Memuat stok...</EmptyRow>}
 
               {!loading && filtered.length === 0 && (
-                <tr>
-                  <td
-                    colSpan={8}
-                    className="p-4 text-center text-gray-500"
-                  >
-                    Tidak ada data untuk filter ini.
-                  </td>
-                </tr>
+                <EmptyRow span={8}>Tidak ada data untuk filter ini.</EmptyRow>
               )}
 
               {!loading &&
                 filtered.map((r) => {
                   const key = `${r.customer_id}|${r.sku}`;
                   const d = detail[key];
+                  const desc = (r.sku_desc || '').replace(
+                    `${r.sku}-`,
+                    ''
+                  );
 
                   return (
                     <Fragment key={key}>
                       <tr
                         onClick={() => void toggle(r)}
-                        className="border-b cursor-pointer hover:bg-amber-50"
+                        className={`cursor-pointer hover:bg-soft max-md:border-b-0 ${ROW} ${open === key ? 'bg-soft' : ''}`}
                       >
-                        <td className="p-2">
-                          <div className="font-bold">{r.sku}</div>
+                        <td className="px-2 max-md:pr-1">
+                          {/* Tombol: baris juga bisa dibuka dari keyboard; klik diteruskan ke baris */}
+                          <button type="button" aria-expanded={open === key} className="flex min-h-tap items-center gap-1 text-left font-extrabold">
+                            {r.sku}
+                            <ChevronDown size={18} aria-hidden className={`flex-none text-mute ${open === key ? 'rotate-180' : ''}`} />
+                          </button>
                           {typeMap.get(r.sku) && (
-                            <div className="text-[10px] font-semibold text-gray-500 uppercase">
+                            <span className="-mt-2 block pb-1.5 text-note text-mute max-md:hidden">
                               {typeMap.get(r.sku)}
-                            </div>
+                            </span>
                           )}
                         </td>
-                        <td className="p-2 text-gray-600">
-                          {(r.sku_desc || '').replace(
-                            `${r.sku}-`,
-                            ''
-                          )}
-                        </td>
-                        <td className="p-2">{r.customer_id}</td>
-                        <td className="p-2 text-right tabular-nums">
+                        <td className="px-2 py-3 text-note text-mute max-md:hidden">{desc}</td>
+                        <td className="px-2 py-3 text-note max-md:hidden">{r.customer_id}</td>
+                        <td className="px-2 py-[11px] text-right max-md:px-1">
                           {nf(r.total_avail)}
                         </td>
-                        <td className="p-2 text-right tabular-nums font-bold text-green-700">
+                        <td className="px-2 py-[11px] text-right max-md:px-1 font-bold text-ok-ink">
                           {nf(r.eligible)}
                         </td>
                         <td
-                          className={`p-2 text-right tabular-nums ${
+                          className={`px-2 py-[11px] text-right max-md:px-1 ${
                             r.expired > 0
-                              ? 'font-bold text-red-600'
-                              : 'text-gray-300'
+                              ? 'font-bold text-bad-ink'
+                              : 'text-mute'
                           }`}
                         >
                           {nf(r.expired)}
                         </td>
                         <td
-                          className={`p-2 text-right tabular-nums ${
+                          className={`px-2 py-[11px] text-right max-md:px-1 ${
                             r.no_date > 0
-                              ? 'text-gray-700'
-                              : 'text-gray-300'
+                              ? 'font-bold'
+                              : 'text-mute'
                           }`}
                         >
                           {nf(r.no_date)}
                         </td>
-                        <td className="p-2 text-right">
+                        <td className="px-2 py-[11px] text-right max-md:px-1">
                           {r.locations}
+                        </td>
+                      </tr>
+
+                      {/* HP: keterangan SKU di baris sendiri supaya kolom angka muat */}
+                      <tr onClick={() => void toggle(r)} className={`cursor-pointer md:hidden ${ROW} ${open === key ? 'bg-soft' : ''}`}>
+                        <td colSpan={6} className="px-2 pb-2 text-note text-mute">
+                          {[typeMap.get(r.sku), desc, r.customer_id].filter(Boolean).join(' · ')}
                         </td>
                       </tr>
 
                       {/* SKU DETAIL */}
                       {open === key && (
-                        <tr className="bg-gray-50 border-b">
-                          <td colSpan={8} className="p-3">
+                        <tr className="border-b border-line bg-soft">
+                          <td colSpan={8} className="p-2 md:p-3">
                             {d === 'loading' || !d ? (
-                              <span className="text-gray-500">
+                              <span className="text-mute">
                                 Memuat lokasi...
                               </span>
                             ) : (
-                              <table className="w-full max-w-3xl text-[11px]">
+                              <table className="w-full max-w-3xl text-note">
                                 <thead>
-                                  <tr className="text-gray-500">
-                                    <th className="text-left p-1">Lokasi</th>
-                                    <th className="text-left p-1">Zona</th>
-                                    <th className="text-left p-1">Tgl fumigasi</th>
-                                    <th className="text-left p-1">Umur</th>
-                                    <th className="text-left p-1">Status</th>
-                                    <th className="text-right p-1">Qty</th>
-                                    <th className="text-right p-1">Box</th>
+                                  <tr className="border-b border-mute text-left text-mute [&_th]:p-1.5 [&_th]:font-semibold">
+                                    <th>Lokasi</th>
+                                    <th>Status</th>
+                                    <th className="text-right">Qty</th>
+                                    <th className="text-right">Box</th>
+                                    <th>Tgl fumigasi</th>
+                                    <th>Umur</th>
+                                    <th>Zona</th>
                                   </tr>
                                 </thead>
 
@@ -938,43 +868,31 @@ export default function InventoryPage() {
                                     return (
                                       <tr
                                         key={i}
-                                        className="border-t border-gray-200"
+                                        className="border-b border-line [&_td]:p-1.5"
                                       >
-                                        <td className="p-1 font-bold">
+                                        <td className="font-bold">
                                           {g.loc}
-                                          {g.type === 'OFFLINE' && (
-                                            <span className="ml-1 text-orange-700">
-                                              OFFLINE
-                                            </span>
-                                          )}
+                                          {g.type === 'OFFLINE' && <Offline />}
                                         </td>
-                                        <td className="p-1">{g.zone}</td>
-                                        <td className="p-1">
+                                        <td>
+                                          <FumStatus tone={st.tone} label={st.label} />
+                                        </td>
+                                        <td className="text-right">
+                                          {nf(g.qty)}
+                                        </td>
+                                        <td className="text-right">
+                                          {g.boxes}
+                                        </td>
+                                        <td className="whitespace-nowrap">
                                           {fmtDate(g.date)}
-                                          {g.fromReg && (
-                                            <span className="ml-1 text-gray-400">
-                                              arsip
-                                            </span>
-                                          )}
+                                          {g.fromReg && <Archive />}
                                         </td>
-                                        <td className="p-1">
+                                        <td className="whitespace-nowrap">
                                           {st.age === null
                                             ? '-'
                                             : `${st.age} hr`}
                                         </td>
-                                        <td className="p-1">
-                                          <span
-                                            className={`px-1.5 py-0.5 rounded font-bold ${st.cls}`}
-                                          >
-                                            {st.label}
-                                          </span>
-                                        </td>
-                                        <td className="p-1 text-right tabular-nums">
-                                          {nf(g.qty)}
-                                        </td>
-                                        <td className="p-1 text-right">
-                                          {g.boxes}
-                                        </td>
+                                        <td>{g.zone}</td>
                                       </tr>
                                     );
                                   })}
@@ -982,7 +900,7 @@ export default function InventoryPage() {
                               </table>
                             )}
 
-                            <p className="text-[10px] text-gray-500 mt-1">
+                            <p className="mt-2 max-w-[70ch] text-note text-mute">
                               Urutan: stok valid dulu (fumigasi paling
                               lama lebih dulu dipakai), lalu &gt; {limit}{' '}
                               hari, lalu tanpa tanggal.
@@ -996,6 +914,80 @@ export default function InventoryPage() {
             </tbody>
           </table>
         </div>
+
+        <p className="mt-2 max-w-[80ch] text-note text-mute">
+          Valid = stok tersedia dengan umur fumigasi ≤{' '}
+          <strong>{limit} hari</strong> pada tanggal pengiriman di
+          atas (umur = tgl pengiriman − tgl fumigasi). Stok yang
+          sudah berstatus STAGE di WMS (tidak tersedia) tidak dihitung.
+        </p>
+
+        {/* ================================================
+            SERIAL NUMBER LOOKUP
+        ================================================= */}
+
+        <section className="mt-6 border-t-[3px] border-ink pt-2">
+          <h2 className="mb-2 text-lead font-extrabold">Cek satu Serial Number</h2>
+          <label htmlFor="inv-sn" className={lbl}>
+            Scan / ketik lalu Enter
+          </label>
+
+          <input
+            id="inv-sn"
+            type="text"
+            value={sn}
+            onChange={(e) => setSn(e.target.value)}
+            onKeyDown={lookupSn}
+            placeholder="31 karakter..."
+            className={`${inp} max-w-xl font-mono placeholder:text-mute`}
+          />
+
+          {snRows && snRows.length > 0 && (
+            <div className="mt-3 overflow-auto">
+              <table className="w-full whitespace-nowrap text-note tabular-nums">
+                <thead className={THEAD}>
+                  <tr>
+                    <th>SKU</th>
+                    <th>Status</th>
+                    <th>Lokasi</th>
+                    <th>Tgl fumigasi</th>
+                    <th>Umur</th>
+                    <th>Qty</th>
+                    <th>Customer</th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {snRows.map((r) => {
+                    const st = statusOf(r.fumigation_date_eff);
+
+                    return (
+                      <tr key={r.id} className={`${ROW} [&_td]:p-2`}>
+                        <td className="font-bold">{r.sku}</td>
+                        <td><FumStatus tone={st.tone} label={st.label} /></td>
+                        <td>
+                          {r.zone_id}
+                          {r.inventory_type === 'OFFLINE' && <Offline />}
+                        </td>
+                        <td>
+                          {fmtDate(r.fumigation_date_eff)}
+                          {r.fum_from_registry && <Archive />}
+                        </td>
+                        <td>
+                          {st.age === null ? '-' : `${st.age} hr`}
+                        </td>
+                        <td>
+                          {r.qty_fm} (tersedia {r.qty_availed})
+                        </td>
+                        <td>{r.customer_id}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
 
           </>
         )}

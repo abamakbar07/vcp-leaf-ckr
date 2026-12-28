@@ -153,8 +153,8 @@ export default function ReceiveTab({ asn, checker, notify }: Props) {
                 <tr key={l.id} onClick={() => { setIdx(i); setMode('card'); }} className="cursor-pointer border-b border-line hover:bg-soft">
                   {/* Tombol di sel pertama: baris juga bisa dibuka dari keyboard; klik diteruskan ke baris */}
                   <td className="pr-2"><button type="button" className="min-h-tap min-w-tap text-left text-body font-bold underline underline-offset-4">{l.lot_code}</button></td>
-                  <td className="px-2 max-sm:hidden">{l.pmi_run_no}</td><td className="px-2 font-bold">{l.case_number}<span className="block font-normal text-mute sm:hidden">PMRUN {l.pmi_run_no}</span></td>
-                  <td className="px-2 font-mono text-mute">...{l.serial_number.slice(-8)}</td>
+                  <td className="px-2 max-sm:hidden">{l.pmi_run_no}</td><td className="px-2 font-bold">{l.case_number}<span className="block whitespace-nowrap font-normal text-mute sm:hidden">PMRUN {l.pmi_run_no}</span></td>
+                  <td className="px-1 font-mono text-mute sm:px-2">...{l.serial_number.slice(-8)}</td>
                   <td className="pl-2">{l.wms_received_at ? <LotStatus tone="done">Sudah</LotStatus> : <LotStatus tone="open">Belum</LotStatus>}</td>
                 </tr>
               ))}

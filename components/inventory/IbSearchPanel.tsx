@@ -3,6 +3,9 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, Download, Search } from 'lucide-react';
+import { BTN_PRIMARY, BTN_SECONDARY, FIELD, FIELD_LABEL } from '@/components/ui/styles';
+import { Archive, EmptyRow, FumStatus, Offline, ROW, THEAD, type FumTone } from './shared';
 import { writeWorkbook } from '@/lib/excel';
 import { daysBetween, fmtDate } from '@/lib/inventory';
 import {
@@ -85,95 +88,94 @@ export default function IbSearchPanel({ delivery, limit, customers, typeMap, not
   };
 
   const status = (date: string | null) => {
-    if (!date) return { label: 'TANPA TGL', cls: 'bg-gray-200 text-gray-700', age: null as number | null };
+    if (!date) return { label: 'Tanpa tgl', tone: 'open' as FumTone, age: null as number | null };
     const age = daysBetween(date, delivery);
-    return age > limit ? { label: `> ${limit} HARI`, cls: 'bg-red-100 text-red-800', age } : { label: 'VALID', cls: 'bg-green-100 text-green-900', age };
+    return age > limit ? { label: `> ${limit} hari`, tone: 'bad' as FumTone, age } : { label: 'Valid', tone: 'done' as FumTone, age };
   };
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const pageQty = rows.reduce((s, r) => s + r.qty_availed, 0);
-  const inp = 'w-full min-h-10 border border-gray-300 rounded-md px-2.5 py-1.5 bg-white font-semibold text-sm';
-  const lbl = 'block text-xs font-bold text-gray-500 mb-1';
+  const inp = `${FIELD} placeholder:font-normal placeholder:text-mute`;
+  const lbl = FIELD_LABEL;
   const onEnter = (e: React.KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } };
 
   return (
     <div>
-      <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-3 mb-4" onKeyDown={onEnter}>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-          <div className="col-span-2"><label className={lbl}>SKU (boleh beberapa, awalan cocok)</label>
-            <input value={f.sku} onChange={e => set('sku', e.target.value)} placeholder="LQ92 LB8333 ..." className={inp} /></div>
-          <div className="col-span-2"><label className={lbl}>Location ID / Zone</label>
-            <input value={f.location} onChange={e => set('location', e.target.value)} placeholder="B-01 atau STAGE" className={inp} /></div>
-          <div className="col-span-2"><label className={lbl}>Serial Number (sebagian juga bisa)</label>
-            <input value={f.serial} onChange={e => set('serial', e.target.value)} placeholder="LQ9223001..." className={`${inp} font-mono`} /></div>
-          <div><label className={lbl}>Type Material</label>
-            <select value={f.type} onChange={e => set('type', e.target.value)} className={inp}>
+      <div className="mb-4" onKeyDown={onEnter}>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className="col-span-2"><label htmlFor="ib-sku" className={lbl}>SKU (boleh beberapa, awalan cocok)</label>
+            <input id="ib-sku" value={f.sku} onChange={e => set('sku', e.target.value)} placeholder="LQ92 LB8333" className={inp} /></div>
+          <div className="col-span-2"><label htmlFor="ib-loc" className={lbl}>Location ID / Zone</label>
+            <input id="ib-loc" value={f.location} onChange={e => set('location', e.target.value)} placeholder="B-01 atau STAGE" className={inp} /></div>
+          <div className="col-span-2"><label htmlFor="ib-sn" className={lbl}>Serial Number (sebagian juga bisa)</label>
+            <input id="ib-sn" value={f.serial} onChange={e => set('serial', e.target.value)} placeholder="LQ9223001..." className={`${inp} font-mono`} /></div>
+          <div><label htmlFor="ib-type" className={lbl}>Type Material</label>
+            <select id="ib-type" value={f.type} onChange={e => set('type', e.target.value)} className={inp}>
               <option value="">Semua</option>{types.map(t => <option key={t} value={t}>{t}</option>)}
             </select></div>
-          <div><label className={lbl}>Customer</label>
-            <select value={f.customer} onChange={e => set('customer', e.target.value)} className={inp}>
+          <div><label htmlFor="ib-cust" className={lbl}>Customer</label>
+            <select id="ib-cust" value={f.customer} onChange={e => set('customer', e.target.value)} className={inp}>
               <option value="">Semua</option>{customers.filter(c => c !== '-').map(c => <option key={c} value={c}>{c}</option>)}
             </select></div>
-          <div><label className={lbl}>Tgl fumigasi dari</label><input type="date" value={f.fumFrom} onChange={e => set('fumFrom', e.target.value)} className={inp} /></div>
-          <div><label className={lbl}>Tgl fumigasi sampai</label><input type="date" value={f.fumTo} onChange={e => set('fumTo', e.target.value)} className={inp} /></div>
-          <div><label className={lbl}>Status fumigasi</label>
-            <select value={f.fumStatus} onChange={e => set('fumStatus', e.target.value as FumFilter)} className={inp}>
+          <div><label htmlFor="ib-from" className={lbl}>Tgl fumigasi dari</label><input id="ib-from" type="date" value={f.fumFrom} onChange={e => set('fumFrom', e.target.value)} className={inp} /></div>
+          <div><label htmlFor="ib-to" className={lbl}>Tgl fumigasi sampai</label><input id="ib-to" type="date" value={f.fumTo} onChange={e => set('fumTo', e.target.value)} className={inp} /></div>
+          <div><label htmlFor="ib-fum" className={lbl}>Status fumigasi</label>
+            <select id="ib-fum" value={f.fumStatus} onChange={e => set('fumStatus', e.target.value as FumFilter)} className={inp}>
               <option value="all">Semua</option><option value="valid">Valid (≤ {limit} hr)</option>
               <option value="expired">&gt; {limit} hari</option><option value="nodate">Tanpa tgl fumigasi</option>
             </select></div>
-          <div><label className={lbl}>Urutkan</label>
-            <select value={f.sort} onChange={e => set('sort', e.target.value as IbSort)} className={inp}>
+          <div><label htmlFor="ib-sort" className={lbl}>Urutkan</label>
+            <select id="ib-sort" value={f.sort} onChange={e => set('sort', e.target.value as IbSort)} className={inp}>
               <option value="fum_asc">Fumigasi terlama</option><option value="location">Lokasi</option><option value="sku">SKU</option>
             </select></div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 mt-3">
-          <label className="inline-flex items-center gap-2 min-h-10 text-xs font-semibold cursor-pointer">
-            <input type="checkbox" className="accent-gray-900 w-4 h-4" checked={f.onlyAvailable} onChange={e => set('onlyAvailable', e.target.checked)} /> Hanya stok tersedia
-          </label>
-          <div className="flex-1" />
-          <button onClick={reset} className="px-3 min-h-10 rounded-md border border-gray-300 bg-white text-xs font-bold">Reset</button>
-          <button onClick={exportExcel} disabled={!applied || total === 0 || exporting} className="px-3 min-h-10 rounded-md bg-green-700 text-white text-xs font-bold disabled:opacity-50">{exporting ? '⏳...' : '📥 Excel'}</button>
-          <button onClick={submit} disabled={loading} className="px-4 min-h-10 rounded-md bg-amber-600 text-white text-xs font-bold disabled:opacity-60">{loading ? '⏳ Mencari...' : '🔍 Cari'}</button>
+        <label className="mt-1 inline-flex min-h-tap cursor-pointer items-center gap-2.5 text-body font-semibold">
+          <input type="checkbox" className="h-5 w-5 accent-[var(--ink)]" checked={f.onlyAvailable} onChange={e => set('onlyAvailable', e.target.checked)} /> Hanya stok tersedia
+        </label>
+        <div className="mt-1 flex flex-wrap gap-2">
+          <button type="button" onClick={submit} disabled={loading} className={`${BTN_PRIMARY} max-sm:basis-full sm:px-8`}><Search size={18} aria-hidden />{loading ? 'Mencari...' : 'Cari'}</button>
+          <button type="button" onClick={exportExcel} disabled={!applied || total === 0 || exporting} className={`${BTN_SECONDARY} max-sm:flex-1`}><Download size={18} aria-hidden />{exporting ? 'Menyiapkan...' : 'Excel'}</button>
+          <button type="button" onClick={reset} className={`${BTN_SECONDARY} max-sm:flex-1`}>Reset</button>
         </div>
-        <p className="text-[11px] text-gray-500 mt-1">
-          Umur fumigasi dihitung terhadap tanggal pengiriman <strong>{fmtDate(delivery)}</strong> (diatur di tab Ringkasan SKU). Filter dikerjakan di database, hasil ditampilkan {PAGE_SIZE} baris per halaman.
+        <p className="mt-2 max-w-[80ch] text-note text-mute">
+          Umur fumigasi dihitung terhadap tanggal pengiriman <strong>{fmtDate(delivery)}</strong>. Hasil ditampilkan {PAGE_SIZE} baris per halaman.
         </p>
       </div>
 
       {applied && (
         <>
-          <div className="flex flex-wrap justify-between items-center gap-2 text-xs text-gray-600 mb-1">
-            <span><strong>{total.toLocaleString('id-ID')}</strong> baris cocok · halaman ini {nf(pageQty)} box tersedia</span>
+          <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-note tabular-nums">
+            <span><strong className="text-body">{total.toLocaleString('id-ID')}</strong> baris cocok · halaman ini {nf(pageQty)} box tersedia</span>
             <span className="inline-flex items-center gap-2">
-              <button onClick={() => goto(page - 1)} disabled={page === 0 || loading} className="px-3 min-h-9 rounded-md border border-gray-300 bg-white font-bold disabled:opacity-40">‹</button>
-              <span>Hal {page + 1} / {pageCount}</span>
-              <button onClick={() => goto(page + 1)} disabled={page >= pageCount - 1 || loading} className="px-3 min-h-9 rounded-md border border-gray-300 bg-white font-bold disabled:opacity-40">›</button>
+              <button type="button" onClick={() => goto(page - 1)} disabled={page === 0 || loading} aria-label="Halaman sebelumnya" className={`${BTN_SECONDARY} min-w-tap`}><ChevronLeft size={20} aria-hidden /></button>
+              <span className="font-bold">Hal {page + 1} / {pageCount}</span>
+              <button type="button" onClick={() => goto(page + 1)} disabled={page >= pageCount - 1 || loading} aria-label="Halaman berikutnya" className={`${BTN_SECONDARY} min-w-tap`}><ChevronRight size={20} aria-hidden /></button>
             </span>
           </div>
-          <div className="max-h-[65vh] overflow-auto border border-gray-200 rounded-md bg-white">
-            <table className="w-full text-xs whitespace-nowrap">
-              <thead className="bg-gray-900 text-white sticky top-0 z-10">
+          <div className="max-h-[65vh] overflow-auto border-b border-line">
+            <table className="w-full whitespace-nowrap text-note tabular-nums">
+              <thead className={THEAD}>
                 <tr>
-                  <th className="p-2 text-left">SKU</th><th className="p-2 text-left">Type</th><th className="p-2 text-left">Lokasi</th>
-                  <th className="p-2 text-left">Serial No</th><th className="p-2 text-left">Tgl fumigasi</th><th className="p-2 text-right">Umur</th>
-                  <th className="p-2 text-left">Status</th><th className="p-2 text-right">Tersedia</th><th className="p-2 text-left">Customer</th>
+                  <th>SKU</th><th>Lokasi</th><th>Status</th><th className="text-right">Tersedia</th><th>Tgl fumigasi</th><th className="text-right">Umur</th>
+                  <th>Serial No</th><th>Type</th><th>Customer</th>
                 </tr>
               </thead>
               <tbody>
-                {!loading && rows.length === 0 && <tr><td colSpan={9} className="p-4 text-center text-gray-500">Tidak ada data untuk filter ini.</td></tr>}
+                {loading && rows.length === 0 && <EmptyRow span={9}>Mencari...</EmptyRow>}
+                {!loading && rows.length === 0 && <EmptyRow span={9}>Tidak ada data untuk filter ini.</EmptyRow>}
                 {rows.map(r => {
                   const st = status(r.fumigation_date_eff);
                   return (
-                    <tr key={r.id} className="border-b">
-                      <td className="p-2 font-bold">{r.sku}</td>
-                      <td className="p-2 text-gray-500 uppercase">{typeMap.get(r.sku) || '-'}</td>
-                      <td className="p-2">{r.zone_id || r.location_id || '-'}{r.location_id && r.zone_id && r.location_id !== r.zone_id && <span className="text-gray-400"> · {r.location_id}</span>}{r.inventory_type === 'OFFLINE' && <span className="ml-1 text-orange-700">OFFLINE</span>}</td>
-                      <td className="p-2 font-mono">{r.serial_no || '-'}</td>
-                      <td className="p-2">{fmtDate(r.fumigation_date_eff)}{r.fum_from_registry && <span className="ml-1 text-gray-400">arsip</span>}</td>
-                      <td className="p-2 text-right tabular-nums">{st.age === null ? '-' : `${st.age} hr`}</td>
-                      <td className="p-2"><span className={`px-2 py-0.5 rounded font-bold ${st.cls}`}>{st.label}</span></td>
-                      <td className="p-2 text-right tabular-nums font-bold">{nf(r.qty_availed)}</td>
-                      <td className="p-2">{r.customer_id || '-'}</td>
+                    <tr key={r.id} className={`${ROW} [&_td]:p-2`}>
+                      <td className="font-bold">{r.sku}</td>
+                      <td>{r.zone_id || r.location_id || '-'}{r.location_id && r.zone_id && r.location_id !== r.zone_id && <span className="text-mute"> · {r.location_id}</span>}{r.inventory_type === 'OFFLINE' && <Offline />}</td>
+                      <td><FumStatus tone={st.tone} label={st.label} /></td>
+                      <td className="text-right font-bold">{nf(r.qty_availed)}</td>
+                      <td>{fmtDate(r.fumigation_date_eff)}{r.fum_from_registry && <Archive />}</td>
+                      <td className="text-right">{st.age === null ? '-' : `${st.age} hr`}</td>
+                      <td className="font-mono">{r.serial_no || '-'}</td>
+                      <td>{typeMap.get(r.sku) || '-'}</td>
+                      <td>{r.customer_id || '-'}</td>
                     </tr>
                   );
                 })}
@@ -182,7 +184,7 @@ export default function IbSearchPanel({ delivery, limit, customers, typeMap, not
           </div>
         </>
       )}
-      {!applied && <div className="bg-white rounded-lg border border-dashed border-gray-300 p-8 text-center text-gray-500">Isi satu atau beberapa filter lalu tekan Cari. Enter di kolom mana pun juga mencari.</div>}
+      {!applied && <p className="bg-soft px-4 py-8 text-center text-body">Isi satu atau beberapa filter lalu tekan Cari. Enter di kolom mana pun juga mencari.</p>}
     </div>
   );
 }
