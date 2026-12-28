@@ -1,9 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Check, ChevronLeft, ChevronRight, Copy, RefreshCw } from 'lucide-react';
 import { api } from '@/lib/apiClient';
 import { sortForReceive, type AsnSummary, type InboundLog } from '@/lib/inbound';
+import { LotStatus } from '@/components/scanner/ScanStage';
+import { ACT_PRIMARY, ACT_SECONDARY } from '@/components/ui/styles';
 import BarcodeView from './BarcodeView';
+import { BTN_GHOST, Choice, ExceptionNote, ProgressBar, THEAD } from './shared';
 import type { ToastType } from '@/components/ui/Toast';
 
 interface Props {
@@ -83,90 +87,88 @@ export default function ReceiveTab({ asn, checker, notify }: Props) {
     try { await navigator.clipboard.writeText(sn); notify('📋 SN disalin', 'success'); } catch { notify('Gagal menyalin', 'warning'); }
   };
 
-  const chip = (active: boolean) => `px-3 min-h-9 rounded-full text-xs font-bold border ${active ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-700 border-gray-300'}`;
+  const pick = (f: Filter) => { setFilter(f); setIdx(0); };
+  const fact = (k: string, v: ReactNode) => <div className="min-w-0"><dt className="text-note text-mute">{k}</dt><dd className="font-extrabold tabular-nums [overflow-wrap:anywhere]">{v}</dd></div>;
 
   return (
-    <div>
-      <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-3 mb-3">
-        <div className="flex justify-between items-center mb-1 text-sm">
-          <span className="font-bold">Receive WMS: {done} / {total} SN</span>
-          <button onClick={load} disabled={loading} className="px-3 min-h-9 rounded-md border border-gray-300 bg-white text-xs font-bold disabled:opacity-50">{loading ? '⏳' : '🔄 Refresh'}</button>
+    <div className="text-body">
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="tabular-nums"><strong className="text-title font-extrabold">{done}</strong> / {total} SN sudah receive di WMS</p>
+          <ProgressBar pct={pct} className="mt-1" />
         </div>
-        <div className="bg-gray-200 rounded h-2.5 overflow-hidden mb-2"><div className={`h-full ${pct >= 100 ? 'bg-green-700' : 'bg-amber-600'}`} style={{ width: `${pct}%` }} /></div>
-        <div className="flex flex-wrap gap-2 items-center">
-          <button className={chip(filter === 'pending')} onClick={() => { setFilter('pending'); setIdx(0); }}>Belum ({total - done})</button>
-          <button className={chip(filter === 'done')} onClick={() => { setFilter('done'); setIdx(0); }}>Sudah ({done})</button>
-          <button className={chip(filter === 'all')} onClick={() => { setFilter('all'); setIdx(0); }}>Semua</button>
-          <select value={lot} onChange={e => { setLot(e.target.value); setIdx(0); }} className="min-h-9 border border-gray-300 rounded-md px-2 text-xs font-semibold bg-white">
-            <option value="">Semua LOT</option>{lots.map(l => <option key={l} value={l}>{l}</option>)}
-          </select>
-          <div className="ml-auto flex gap-1">
-            <button className={chip(mode === 'card')} onClick={() => setMode('card')}>Kartu</button>
-            <button className={chip(mode === 'list')} onClick={() => setMode('list')}>Daftar</button>
-          </div>
-        </div>
+        <button type="button" onClick={load} disabled={loading} aria-label="Muat ulang" className={`${BTN_GHOST} min-w-tap flex-none`}><RefreshCw size={18} aria-hidden className={loading ? 'motion-safe:animate-spin' : ''} /></button>
       </div>
+      <Choice label="Status receive" className="mt-3 flex w-full" value={filter} onChange={pick}
+        items={[['pending', `Belum (${total - done})`], ['done', `Sudah (${done})`], ['all', 'Semua']]} />
+
+      {lot && (
+        <p className="mt-2 flex items-center justify-between gap-2">
+          <span>Hanya LOT <strong>{lot}</strong></span>
+          <button type="button" onClick={() => { setLot(''); setIdx(0); }} className="min-h-tap font-bold underline underline-offset-4">Semua LOT</button>
+        </p>
+      )}
 
       {list.length === 0 ? (
-        <div className="bg-white rounded-lg border border-gray-200 p-8 text-center">
-          {total === 0 ? <span className="text-gray-500">Belum ada SN yang di-scan untuk dokumen ini. Scan dulu di tab Scan SN.</span>
-            : filter === 'pending' ? <span className="text-green-700 font-bold text-lg">🎉 Semua SN sudah receive di WMS!</span>
-            : <span className="text-gray-500">Tidak ada SN untuk filter ini.</span>}
+        <div role="status" className="mt-3 bg-soft px-4 py-10 text-center text-lead font-bold">
+          {total === 0 ? (loading ? 'Memuat SN...' : 'Belum ada SN yang di-scan untuk dokumen ini. Scan dulu di tab Scan SN.')
+            : filter === 'pending' ? <span className="inline-flex items-center gap-2 text-ok-ink"><Check size={26} strokeWidth={3} aria-hidden />Semua SN sudah receive di WMS</span>
+            : 'Tidak ada SN untuk filter ini.'}
         </div>
       ) : mode === 'card' && cur ? (
-        <div className="bg-white rounded-lg border-2 border-gray-300 shadow-sm p-3">
-          <div className="flex justify-between items-center text-xs text-gray-500 mb-2">
-            <span className="font-bold">{safeIdx + 1} / {list.length}</span>
-            <span className="flex items-center gap-1">Zoom barcode:
-              {ZOOMS.map(z => <button key={z} onClick={() => setZoom(z)} className={`px-2 min-h-8 rounded border text-[11px] font-bold ${zoom === z ? 'bg-gray-900 text-white border-gray-900' : 'bg-white border-gray-300'}`}>{z}%</button>)}
-            </span>
-          </div>
-
+        <div className="mt-3">
           <BarcodeView value={cur.serial_number} zoom={zoom} />
-          <p className="text-[11px] text-gray-400 mt-1">Barcode terlalu rapat? Putar HP ke landscape atau naikkan zoom lalu geser.</p>
-
-          <div className="text-center my-3">
-            <div className="font-mono font-extrabold text-xl tracking-wider break-all leading-tight select-all">{cur.serial_number}</div>
-            <button onClick={() => copySn(cur.serial_number)} className="mt-1 text-xs text-blue-700 underline">Salin SN</button>
-          </div>
-
-          <div className="grid grid-cols-4 gap-2 text-center text-xs mb-3">
-            <div className="bg-gray-50 border rounded-md p-2"><div className="text-gray-500 font-bold">LOT</div><div className="font-extrabold">{cur.lot_code}</div></div>
-            <div className="bg-gray-50 border rounded-md p-2"><div className="text-gray-500 font-bold">PMRUN</div><div className="font-extrabold">{cur.pmi_run_no}</div></div>
-            <div className="bg-gray-50 border rounded-md p-2"><div className="text-gray-500 font-bold">CASEID</div><div className="font-extrabold">{cur.case_number}</div></div>
-            <div className="bg-gray-50 border rounded-md p-2"><div className="text-gray-500 font-bold">NET</div><div className="font-extrabold">{cur.net_weight_kg} kg</div></div>
-          </div>
-          {cur.is_exception && <div className="mb-3 text-xs bg-orange-50 border border-orange-200 text-orange-900 rounded-md p-2 font-semibold">⚠ Exception: {cur.exception_reason}</div>}
+          <p className="mt-1.5 select-all break-all text-center font-mono text-body font-extrabold sm:text-title">{cur.serial_number}</p>
+          <dl className="mt-1.5 grid grid-cols-4 gap-2 border-t border-line pt-1.5">
+            {fact('LOT', cur.lot_code)}{fact('PMRUN', cur.pmi_run_no)}{fact('CASEID', cur.case_number)}{fact('NET', `${cur.net_weight_kg} kg`)}
+          </dl>
+          {cur.is_exception && <p className="mt-2 text-note"><ExceptionNote>Exception: {cur.exception_reason}</ExceptionNote></p>}
 
           {cur.wms_received_at ? (
-            <button onClick={() => setReceived(cur, false)} disabled={busy} className="w-full min-h-14 rounded-lg border-2 border-gray-300 bg-white font-bold disabled:opacity-60">
-              ✓ Sudah receive ({new Date(cur.wms_received_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}) · Batalkan
+            <button type="button" onClick={() => setReceived(cur, false)} disabled={busy} className={`${ACT_SECONDARY} mt-3`}>
+              <Check size={22} strokeWidth={3} aria-hidden className="text-ok-ink" />Sudah receive ({new Date(cur.wms_received_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}) · Batalkan
             </button>
           ) : (
-            <button onClick={() => setReceived(cur, true)} disabled={busy} className="w-full min-h-14 rounded-lg bg-green-700 text-white font-extrabold text-base disabled:opacity-60">✅ SUDAH RECEIVE DI WMS</button>
+            <button type="button" onClick={() => setReceived(cur, true)} disabled={busy} className={`${ACT_PRIMARY} mt-3`}>SUDAH RECEIVE DI WMS</button>
           )}
-
-          <div className="flex gap-2 mt-2">
-            <button onClick={() => setIdx(Math.max(0, safeIdx - 1))} disabled={safeIdx === 0} className="flex-1 min-h-12 rounded-lg border border-gray-300 bg-white font-bold disabled:opacity-40">◀ Sebelumnya</button>
-            <button onClick={() => setIdx(Math.min(list.length - 1, safeIdx + 1))} disabled={safeIdx >= list.length - 1} className="flex-1 min-h-12 rounded-lg border border-gray-300 bg-white font-bold disabled:opacity-40">Lewati / Berikutnya ▶</button>
+          <div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+            <button type="button" onClick={() => setIdx(Math.max(0, safeIdx - 1))} disabled={safeIdx === 0} className={`${BTN_GHOST} min-h-12`}><ChevronLeft size={20} aria-hidden />Sebelumnya</button>
+            <span className="min-w-12 text-center font-extrabold tabular-nums">{safeIdx + 1} / {list.length}</span>
+            <button type="button" onClick={() => setIdx(Math.min(list.length - 1, safeIdx + 1))} disabled={safeIdx >= list.length - 1} className={`${BTN_GHOST} min-h-12`}>Berikutnya<ChevronRight size={20} aria-hidden /></button>
           </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line pt-3">
+            <span className="text-note font-semibold text-mute">Zoom barcode</span>
+            <Choice label="Zoom barcode" value={zoom} onChange={setZoom} items={ZOOMS.map(z => [z, `${z}%`])} />
+            <button type="button" onClick={() => copySn(cur.serial_number)} className={BTN_GHOST}><Copy size={17} aria-hidden />Salin SN</button>
+          </div>
+          <p className="mt-2 text-note text-mute">Barcode terlalu rapat? Putar HP ke landscape atau naikkan zoom lalu geser.</p>
         </div>
       ) : (
-        <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-          <div className="max-h-[65vh] overflow-auto">
-            <table className="w-full text-xs">
-              <thead className="bg-gray-900 text-white sticky top-0"><tr><th className="p-2 text-left">LOT</th><th className="p-2 text-left">PMRUN</th><th className="p-2 text-left">CASEID</th><th className="p-2 text-left">SN</th><th className="p-2">WMS</th></tr></thead>
-              <tbody>
-                {list.map((l, i) => (
-                  <tr key={l.id} onClick={() => { setIdx(i); setMode('card'); }} className={`border-b cursor-pointer ${l.wms_received_at ? 'bg-green-50' : ''}`}>
-                    <td className="p-2 font-bold">{l.lot_code}</td><td className="p-2 font-mono">{l.pmi_run_no}</td><td className="p-2 font-mono font-bold">{l.case_number}</td>
-                    <td className="p-2 font-mono text-gray-500">...{l.serial_number.slice(-8)}</td>
-                    <td className="p-2 text-center">{l.wms_received_at ? <span className="text-green-700 font-bold">✓</span> : <span className="text-gray-300">—</span>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        <div className="mt-3 max-h-[65vh] overflow-auto">
+          <table className="w-full text-left text-note tabular-nums">
+            <thead className={THEAD}><tr><th className="py-1.5 pr-2 font-semibold">LOT</th><th className="px-2 font-semibold max-sm:hidden">PMRUN</th><th className="px-2 font-semibold">CASEID</th><th className="px-2 font-semibold">SN</th><th className="pl-2 font-semibold">WMS</th></tr></thead>
+            <tbody>
+              {list.map((l, i) => (
+                <tr key={l.id} onClick={() => { setIdx(i); setMode('card'); }} className="cursor-pointer border-b border-line hover:bg-soft">
+                  {/* Tombol di sel pertama: baris juga bisa dibuka dari keyboard; klik diteruskan ke baris */}
+                  <td className="pr-2"><button type="button" className="min-h-tap min-w-tap text-left text-body font-bold underline underline-offset-4">{l.lot_code}</button></td>
+                  <td className="px-2 max-sm:hidden">{l.pmi_run_no}</td><td className="px-2 font-bold">{l.case_number}<span className="block font-normal text-mute sm:hidden">PMRUN {l.pmi_run_no}</span></td>
+                  <td className="px-2 font-mono text-mute">...{l.serial_number.slice(-8)}</td>
+                  <td className="pl-2">{l.wms_received_at ? <LotStatus tone="done">Sudah</LotStatus> : <LotStatus tone="open">Belum</LotStatus>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {total > 0 && (
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+          <Choice label="Tampilan" value={mode} onChange={setMode} items={[['card', 'Kartu'], ['list', 'Daftar']]} />
+          <select value={lot} onChange={e => { setLot(e.target.value); setIdx(0); }} aria-label="LOT" className="min-h-tap min-w-0 flex-1 border border-ink bg-page px-2 text-note font-bold sm:max-w-56">
+            <option value="">Semua LOT</option>{lots.map(l => <option key={l} value={l}>{l}</option>)}
+          </select>
         </div>
       )}
     </div>

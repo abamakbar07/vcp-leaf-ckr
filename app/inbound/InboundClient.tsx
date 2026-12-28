@@ -1,6 +1,7 @@
 'use client';
 // Inbound: dokumen bongkaran per Container + DN + Rit (input manual ops / upload Excel admin) -> scan SN -> receive WMS
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Pencil } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { PageContainer } from '@/components/ui/Page';
 import ScanBacklog, { useFailedScans, useUnsentWarning, type FailedScan } from '@/components/scan/ScanBacklog';
@@ -15,16 +16,16 @@ import DocUpload from '@/components/inbound/DocUpload';
 import DocHeader from '@/components/inbound/DocHeader';
 import RecordTab, { type InboundScanCtx } from '@/components/inbound/RecordTab';
 import ReceiveTab from '@/components/inbound/ReceiveTab';
-import { BTN_GHOST, inboundApi } from '@/components/inbound/shared';
+import { BTN_GHOST, THEAD, inboundApi } from '@/components/inbound/shared';
 
 type View = 'scan' | 'receive' | 'sku';
-const VIEWS: [View, string][] = [['scan', '📷 Scan SN'], ['receive', '✅ Receive WMS'], ['sku', '📄 SKU']];
+const VIEWS: [View, string][] = [['scan', 'Scan SN'], ['receive', 'Receive WMS'], ['sku', 'SKU']];
 type StatusFilter = DocStatus | 'ALL';
 type Detail = { doc: AsnSummary; items: AsnItem[] };
 
 export default function InboundPage() {
   return (
-    <Suspense fallback={<PageContainer width="narrow"><p className="text-gray-500">Memuat...</p></PageContainer>}>
+    <Suspense fallback={<PageContainer width="narrow"><p className="text-mute">Memuat...</p></PageContainer>}>
       <InboundApp />
     </Suspense>
   );
@@ -162,24 +163,29 @@ function InboundApp() {
 
   const doc = detail && detail.doc.asn_id === docId ? detail.doc : null;
 
+  const backlog = slow && waiting > 0 || failed.length > 0
+    ? <ScanBacklog waiting={slow ? waiting : 0} failed={failed} onRetry={retryFailed} onRemove={removeFailed} describe={c => c.label} />
+    : null;
+  const inScan = !!doc && view === 'scan'; // di tab Scan daftar ini ikut kolom scan
+
   return (
-    <PageContainer width="narrow">
+    <PageContainer width="narrow" className={docId ? '!pt-0' : ''}>
       {toast}
 
       <div>
-        <ScanBacklog waiting={slow ? waiting : 0} failed={failed} onRetry={retryFailed} onRemove={removeFailed} describe={c => c.label} />
+        {!inScan && backlog && <div className={docId ? 'pt-3' : ''}>{backlog}</div>}
         {!docId ? (
           <DocList docs={docs} loading={listLoading} q={q} status={status} isAdmin={isAdmin}
             onQ={setQ} onStatus={setStatus} onOpen={id => openDoc(id)} onRefresh={() => loadList(q, status)}
             onNew={() => setForm({ initial: null })} onUpload={() => setShowUpload(true)} />
         ) : !doc ? (
-          <div className="bg-white rounded-lg border border-gray-200 p-6 text-center text-gray-500">Memuat dokumen...</div>
+          <p role="status" className="bg-soft px-4 py-16 text-center text-title font-bold max-sm:-mx-3">Memuat dokumen...</p>
         ) : (
           <>
             <DocHeader doc={doc} isAdmin={isAdmin} busy={busy} onBack={backToList}
               onEdit={() => setForm({ initial: detail })} onToggleStatus={toggleStatus} onDelete={removeDoc} />
 
-            <SegmentedTabs className="mb-3" ariaLabel="Tampilan dokumen"
+            <SegmentedTabs size="lg" className={`-mx-3 sm:-mx-4 ${inScan ? '' : 'mb-3'}`} ariaLabel="Tampilan dokumen"
               items={VIEWS.map(([v, l]) => ({ key: v, label: v === 'sku' ? `${l} (${detail!.items.length})` : l }))}
               value={view} onChange={setView} />
 
@@ -187,34 +193,33 @@ function InboundApp() {
               <RecordTab asn={doc} reloadKey={reloadKey} skuMap={skuMap} typeMap={typeMap} notify={notify}
                 onAddSkus={skus => setForm({ initial: detail, addSkus: skus })} onReopen={toggleStatus}
                 paused={!!form || showUpload} waiting={waiting} onWaiting={onWaiting}
-                failed={failed} addFailed={addFailed} removeFailed={removeFailed} retry={retry} onRetryTaken={onRetryTaken} />
+                failed={failed} addFailed={addFailed} removeFailed={removeFailed} retry={retry} onRetryTaken={onRetryTaken}
+                backlog={backlog && <div className="mt-2 -mb-3 max-h-[35svh] overflow-auto">{backlog}</div>} />
             )}
             {view === 'receive' && <ReceiveTab asn={doc} checker={checker} notify={notify} />}
             {view === 'sku' && (
-              <div className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden">
-                <div className="flex items-center justify-between gap-2 p-3 bg-gray-100">
-                  <span className="text-xs font-bold text-gray-700">{detail!.items.length} SKU · {r2(detail!.items.reduce((s, i) => s + Number(i.expected_qty), 0))} BOX (sesuai surat jalan)</span>
-                  <button onClick={() => setForm({ initial: detail })} className={BTN_GHOST}>✏️ Edit SKU</button>
+              <div>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="text-body"><strong>{detail!.items.length}</strong> SKU · <strong>{r2(detail!.items.reduce((s, i) => s + Number(i.expected_qty), 0))}</strong> BOX sesuai surat jalan</span>
+                  <button type="button" onClick={() => setForm({ initial: detail })} className={`${BTN_GHOST} flex-none`}><Pencil size={17} aria-hidden />Edit SKU</button>
                 </div>
-                <div className="overflow-x-auto">
-                <table className="w-full min-w-[28rem] text-xs">
-                  <thead className="bg-gray-900 text-white"><tr><th className="p-2 text-left">#</th><th className="p-2 text-left">SKU</th><th className="p-2 text-left">Type</th><th className="p-2 text-left">Deskripsi</th><th className="p-2 text-right">Qty</th></tr></thead>
+                <table className="w-full text-left text-body">
+                  <thead className={THEAD}><tr><th className="py-1.5 pr-2 font-semibold max-sm:hidden">#</th><th className="py-1.5 pr-2 font-semibold">SKU</th><th className="px-2 font-semibold max-sm:hidden">Type</th><th className="px-2 font-semibold">Deskripsi</th><th className="pl-2 text-right font-semibold">Qty</th></tr></thead>
                   <tbody>
-                    {detail!.items.length === 0 && <tr><td colSpan={5} className="p-4 text-center text-gray-500">Belum ada SKU. Klik Edit SKU untuk mengisi dari surat jalan.</td></tr>}
+                    {detail!.items.length === 0 && <tr><td colSpan={5} className="p-6 text-center text-mute">Belum ada SKU. Klik Edit SKU untuk mengisi dari surat jalan.</td></tr>}
                     {detail!.items.map((it, i) => (
-                      <tr key={it.id ?? it.sku} className="border-b">
-                        <td className="p-2 text-gray-400">{i + 1}</td>
-                        <td className="p-2 font-mono font-bold">{it.sku}</td>
-                        <td className="p-2 text-gray-500 uppercase">{typeMap.get(it.sku) || '-'}</td>
-                        <td className="p-2">{it.description || '-'}</td>
-                        <td className="p-2 text-right font-bold tabular-nums">{it.expected_qty} {it.uom}</td>
+                      <tr key={it.id ?? it.sku} className="border-b border-line align-top">
+                        <td className="py-2 pr-2 text-mute max-sm:hidden">{i + 1}</td>
+                        <td className="py-2 pr-2 font-bold">{it.sku}<span className="block text-note font-normal text-mute sm:hidden">{typeMap.get(it.sku) || ''}</span></td>
+                        <td className="px-2 py-2 text-note max-sm:hidden">{typeMap.get(it.sku) || '-'}</td>
+                        <td className="px-2 py-2 text-note [overflow-wrap:anywhere]">{it.description || '-'}</td>
+                        <td className="whitespace-nowrap py-2 pl-2 text-right font-bold tabular-nums">{it.expected_qty} {it.uom}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-                </div>
                 {(doc.created_by || doc.updated_by) && (
-                  <p className="p-3 text-[11px] text-gray-500">Dibuat oleh {doc.created_by || '-'}{doc.updated_by && doc.updated_at ? ` · terakhir diubah ${doc.updated_by}, ${new Date(doc.updated_at).toLocaleString('id-ID')}` : ''}</p>
+                  <p className="pt-3 text-note text-mute">Dibuat oleh {doc.created_by || '-'}{doc.updated_by && doc.updated_at ? ` · terakhir diubah ${doc.updated_by}, ${new Date(doc.updated_at).toLocaleString('id-ID')}` : ''}</p>
                 )}
               </div>
             )}

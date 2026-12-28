@@ -1,9 +1,11 @@
 'use client';
 // Form dokumen inbound: input manual dari surat jalan driver (ops) & edit dokumen yang sudah ada
 import { useMemo, useRef, useState } from 'react';
+import { Plus, X } from 'lucide-react';
 import Modal from '@/components/scanner/Modal';
 import { docKey, normSku, parseDocInput, r2, type AsnItem, type AsnSummary } from '@/lib/inbound';
-import { ApiError, BTN_GHOST, BTN_PRIMARY, INPUT, LABEL, WH_KEY, inboundApi, todayWib, type Notify } from './shared';
+import { ACT_PRIMARY, ACT_SECONDARY } from '@/components/ui/styles';
+import { ApiError, BTN_GHOST, INPUT, LABEL, WH_KEY, inboundApi, todayWib, Note, type Notify } from './shared';
 
 interface Row { key: number; sku: string; qty: string; description: string; uom: string }
 
@@ -95,57 +97,57 @@ export default function DocForm({ initial, addSkus = [], skuWeights, typeMap, wh
   };
 
   return (
-    <Modal wide title={editing ? '✏️ Edit Dokumen Inbound' : '＋ Input Dokumen Inbound'} onClose={onClose}>
-      <p className="text-xs text-gray-500 mb-3">Isi sesuai dokumen yang dibawa driver: nomor container, nomor DN / surat jalan, ritase, lalu daftar SKU dan qty dari surat jalan fisik.</p>
+    <Modal wide title={editing ? 'Edit dokumen inbound' : 'Input dokumen inbound'} onClose={onClose}>
+      <p className="mb-3 text-note text-mute">Isi sesuai dokumen yang dibawa driver: nomor container, nomor DN / surat jalan, ritase, lalu daftar SKU dan qty dari surat jalan fisik.</p>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-2">
         <div className="col-span-2">
-          <label className={LABEL}>No. Container *</label>
-          <input value={container} onChange={e => setContainer(e.target.value.toUpperCase())} placeholder="TCLU1234567" autoCapitalize="characters" autoComplete="off" className={`${INPUT} font-mono`} autoFocus={!editing} />
+          <label htmlFor="doc-nocontainer" className={LABEL}>No. Container *</label>
+          <input id="doc-nocontainer" value={container} onChange={e => setContainer(e.target.value.toUpperCase())} placeholder="TCLU1234567" autoCapitalize="characters" autoComplete="off" className={`${INPUT} font-mono`} autoFocus={!editing} />
         </div>
         <div className="col-span-2">
-          <label className={LABEL}>No. DN / Surat Jalan *</label>
-          <input value={dn} onChange={e => setDn(e.target.value.toUpperCase())} placeholder="DN-0001" autoCapitalize="characters" autoComplete="off" className={`${INPUT} font-mono`} />
+          <label htmlFor="doc-nodnsuratjalan" className={LABEL}>No. DN / Surat Jalan *</label>
+          <input id="doc-nodnsuratjalan" value={dn} onChange={e => setDn(e.target.value.toUpperCase())} placeholder="DN-0001" autoCapitalize="characters" autoComplete="off" className={`${INPUT} font-mono`} />
         </div>
         <div>
-          <label className={LABEL}>Ritase</label>
-          <input value={trip} onChange={e => setTrip(e.target.value.replace(/\D/g, ''))} inputMode="numeric" placeholder="Kosong = belum tahu" className={INPUT} />
+          <label htmlFor="doc-ritase" className={LABEL}>Ritase</label>
+          <input id="doc-ritase" value={trip} onChange={e => setTrip(e.target.value.replace(/\D/g, ''))} inputMode="numeric" placeholder="Kosong = belum tahu" className={INPUT} />
         </div>
         <div>
-          <label className={LABEL}>Tanggal *</label>
-          <input type="date" value={date} onChange={e => setDate(e.target.value)} className={INPUT} />
+          <label htmlFor="doc-tanggal" className={LABEL}>Tanggal *</label>
+          <input id="doc-tanggal" type="date" value={date} onChange={e => setDate(e.target.value)} className={INPUT} />
         </div>
         <div className="col-span-2">
-          <label className={LABEL}>Warehouse (WHID) *</label>
-          <input list="inboundWhList" value={wh} onChange={e => setWh(e.target.value.toUpperCase())} placeholder="mis. HMS" className={INPUT} />
+          <label htmlFor="doc-warehousewhid" className={LABEL}>Warehouse (WHID) *</label>
+          <input id="doc-warehousewhid" list="inboundWhList" value={wh} onChange={e => setWh(e.target.value.toUpperCase())} placeholder="mis. HMS" className={INPUT} />
           <datalist id="inboundWhList">{whOptions.map(w => <option key={w} value={w} />)}</datalist>
         </div>
       </div>
-      {keyPreview && <p className="text-[11px] text-gray-500 mb-2">Kunci dokumen: <span className="font-mono font-bold">{wh || '?'} · {keyPreview}</span> (spasi &amp; tanda baca diabaikan)</p>}
+      {keyPreview && <p className="mb-2 text-note text-mute [overflow-wrap:anywhere]">Kunci dokumen: <span className="font-mono font-bold">{wh || '?'} · {keyPreview}</span> (spasi &amp; tanda baca diabaikan)</p>}
 
-      <div className="flex items-center justify-between mt-3 mb-1">
-        <span className="text-xs font-extrabold text-gray-800">SKU dari surat jalan</span>
-        <span className="text-xs text-gray-600"><strong>{counts.size}</strong> SKU · <strong>{totalBox}</strong> BOX</span>
+      <div className="mt-5 flex items-end justify-between gap-3 border-b-[3px] border-ink pb-1.5">
+        <h3 className="text-lead font-extrabold">SKU dari surat jalan</h3>
+        <span className="text-note tabular-nums"><strong>{counts.size}</strong> SKU · <strong>{totalBox}</strong> BOX</span>
       </div>
       <datalist id="inboundSkuList">{skuList.map(s => <option key={s} value={s}>{typeMap.get(s) || ''}</option>)}</datalist>
-      <div className="border border-gray-200 rounded-lg divide-y">
+      <div>
         {rows.map((r, i) => {
           const sku = normSku(r.sku);
           const type = sku ? typeMap.get(sku) : '';
           const unknown = sku && !skuWeights.has(sku);
           return (
-            <div key={r.key} className="flex items-start gap-2 p-2">
-              <span className="w-5 shrink-0 pt-3 text-[11px] text-gray-400 text-right">{i + 1}</span>
+            <div key={r.key} className="flex items-start gap-2 border-b border-line py-2">
+              <span className="w-5 shrink-0 pt-3.5 text-right text-note tabular-nums text-mute">{i + 1}</span>
               <div className="flex-1 min-w-0">
                 <input ref={el => { if (el) skuRefs.current.set(r.key, el); else skuRefs.current.delete(r.key); }}
                   list="inboundSkuList" value={r.sku} onChange={e => setRow(r.key, { sku: e.target.value.toUpperCase() })}
                   onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); qtyRefs.current.get(r.key)?.focus(); } }}
-                  placeholder="SKU / LOT" autoCapitalize="characters" autoComplete="off" className={`${INPUT} font-mono`} />
+                  placeholder="SKU / LOT" aria-label={`SKU baris ${i + 1}`} autoCapitalize="characters" autoComplete="off" className={`${INPUT} font-mono`} />
                 {(type || unknown || dupSkus.includes(sku)) && (
-                  <div className="text-[10px] mt-0.5 font-semibold">
-                    {type && <span className="text-gray-500 uppercase mr-2">{type}</span>}
-                    {unknown && <span className="text-amber-700 mr-2">belum di SKU Master (200 kg/box)</span>}
-                    {dupSkus.includes(sku) && <span className="text-orange-700">dobel: qty dijumlahkan</span>}
+                  <div className="mt-1 flex flex-wrap gap-x-3 text-note font-semibold">
+                    {type && <span className="text-mute">{type}</span>}
+                    {unknown && <span className="text-warn-ink">belum di SKU Master (200 kg/box)</span>}
+                    {dupSkus.includes(sku) && <span className="text-warn-ink">dobel: qty dijumlahkan</span>}
                   </div>
                 )}
               </div>
@@ -156,36 +158,38 @@ export default function DocForm({ initial, addSkus = [], skuWeights, typeMap, wh
                   onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (i === rows.length - 1) addRow(); else skuRefs.current.get(rows[i + 1].key)?.focus(); } }}
                   inputMode="decimal" placeholder="Qty" aria-label="Qty BOX" className={`${INPUT} text-right tabular-nums`} />
               </div>
-              <button type="button" onClick={() => removeRow(r.key)} aria-label="Hapus baris" className="shrink-0 min-h-11 w-10 rounded-lg border border-gray-300 text-gray-500 hover:text-red-600 hover:border-red-300">✕</button>
+              <button type="button" onClick={() => removeRow(r.key)} aria-label="Hapus baris" className="grid h-12 w-11 shrink-0 place-items-center border border-mute hover:bg-soft"><X size={20} aria-hidden /></button>
             </div>
           );
         })}
       </div>
-      <button type="button" onClick={() => addRow()} className={`${BTN_GHOST} w-full mt-2 border-dashed`}>＋ Tambah SKU</button>
-      <p className="text-[11px] text-gray-400 mt-1">Tip: Enter di kolom qty langsung menambah baris berikutnya.</p>
+      <button type="button" onClick={() => addRow()} className={`${BTN_GHOST} mt-3 w-full`}><Plus size={18} aria-hidden />Tambah SKU</button>
+      <p className="mt-1 text-note text-mute">Tip: Enter di kolom qty langsung menambah baris berikutnya.</p>
 
       <div className="mt-3">
-        <label className={LABEL}>Catatan (opsional)</label>
-        <input value={notes} onChange={e => setNotes(e.target.value)} placeholder="mis. no. polisi, vendor, kondisi barang" className={INPUT} />
+        <label htmlFor="doc-catatanopsional" className={LABEL}>Catatan (opsional)</label>
+        <input id="doc-catatanopsional" value={notes} onChange={e => setNotes(e.target.value)} placeholder="mis. no. polisi, vendor, kondisi barang" className={INPUT} />
       </div>
 
       {editing && (d?.scanned_boxes ?? 0) > 0 && (
-        <div className="mt-3 p-2 rounded-md bg-blue-50 border border-blue-200 text-blue-900 text-xs font-semibold">ℹ️ {d!.scanned_boxes} SN yang sudah di-scan tetap aman. SKU yang dihapus akan muncul sebagai &quot;DI LUAR SJ&quot;.</div>
+        <p className="mt-4 text-note">{d!.scanned_boxes} SN yang sudah di-scan tetap aman. SKU yang dihapus akan muncul sebagai &quot;DI LUAR SJ&quot;.</p>
       )}
       {unknownSkus.length > 0 && (
-        <div className="mt-3 p-2 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold">⚠️ {unknownSkus.length} SKU belum ada di SKU Master ({unknownSkus.join(', ')}). Tetap bisa disimpan; hitungan CT memakai 200 kg/box.</div>
+        <Note tone="warning" className="mt-4">{unknownSkus.length} SKU belum ada di SKU Master ({unknownSkus.join(', ')}). Tetap bisa disimpan; hitungan CT memakai 200 kg/box.</Note>
       )}
-      {error && (
-        <div className="mt-3 p-2 rounded-md bg-red-50 border border-red-200 text-red-800 text-xs font-bold whitespace-pre-line">
-          ❌ {error}
-          {existingId !== null && <button onClick={() => onOpenExisting(existingId)} className="block mt-1 underline text-blue-700">Buka dokumen yang sudah ada →</button>}
-        </div>
-      )}
-
-      <div className="sticky bottom-0 -mx-4 -mb-4 mt-4 p-3 bg-white border-t border-gray-200 flex gap-2">
-        <button onClick={onClose} className={`${BTN_GHOST} min-h-12`}>Batal</button>
-        <button onClick={save} disabled={saving} className={`${BTN_PRIMARY} min-h-12 flex-1 text-sm`}>
-          {saving ? '⏳ Menyimpan...' : editing ? '💾 Simpan Perubahan' : '💾 Simpan & Mulai Scan'}
+      <div className="sticky bottom-0 -mx-4 -mb-4 mt-4 grid grid-cols-[1fr_2fr] gap-2.5 border-t border-line bg-page p-3">
+        {/* Di atas tombol simpan, supaya langsung terlihat di HP */}
+        {error && (
+          <div role="alert" className="col-span-2 max-h-[30vh] overflow-auto">
+            <Note tone="error">
+              <p className="whitespace-pre-line font-bold">{error}</p>
+              {existingId !== null && <button type="button" onClick={() => onOpenExisting(existingId)} className="min-h-tap font-bold underline underline-offset-4">Buka dokumen yang sudah ada</button>}
+            </Note>
+          </div>
+        )}
+        <button type="button" onClick={onClose} className={ACT_SECONDARY}>Batal</button>
+        <button type="button" onClick={save} disabled={saving} className={ACT_PRIMARY}>
+          {saving ? 'Menyimpan...' : editing ? 'Simpan perubahan' : 'Simpan & mulai scan'}
         </button>
       </div>
     </Modal>

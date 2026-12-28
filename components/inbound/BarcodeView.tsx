@@ -33,8 +33,8 @@ export default function BarcodeView({ value, zoom }: Props) {
   }, [value]);
 
   return (
-    <div className="bg-white overflow-x-auto rounded-md border border-gray-300">
-      {error ? <div className="p-4 text-red-600 text-sm font-semibold">{error}</div>
+    <div className="overflow-x-auto border border-mute bg-[#fff]">
+      {error ? <div className="p-4 text-body font-bold text-[#b0121a]">{error}</div>
         : <svg ref={ref} style={{ width: `${zoom}%`, height: 'auto', display: 'block' }} role="img" aria-label={`Barcode ${value}`} />}
     </div>
   );

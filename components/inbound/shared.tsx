@@ -1,5 +1,8 @@
 'use client';
 // Helper & komponen kecil untuk halaman Inbound
+import type { ReactNode } from 'react';
+import { Lock, TriangleAlert } from 'lucide-react';
+import { StatusIcon, type StatusTone } from '@/components/ui/status';
 import type { ToastType } from '@/components/ui/Toast';
 import type { DocStatus, InputSource, LotStatus } from '@/lib/inbound';
 import { SOURCE_LABEL } from '@/lib/inbound';
@@ -26,39 +29,65 @@ export async function inboundApi<T = unknown>(url: string, init?: RequestInit & 
 
 // Gaya field/tombol bersama (components/ui/styles.ts); nama lama dipertahankan untuk komponen inbound
 export { FIELD_LG as INPUT, BTN, BTN_PRIMARY, BTN_SECONDARY as BTN_GHOST, BTN_DANGER } from '@/components/ui/styles';
-export const LABEL = 'block text-xs font-bold text-gray-600 mb-1';
+export { FIELD_LABEL as LABEL } from '@/components/ui/styles';
 
 export function StatusBadge({ status }: { status: DocStatus }) {
+  return status === 'OPEN'
+    ? <span className="whitespace-nowrap text-note font-bold text-ink">Terbuka</span>
+    : <span className="inline-flex items-center gap-1 whitespace-nowrap text-note font-bold text-mute"><Lock size={16} aria-hidden />Ditutup</span>;
+}
+
+/** Asal dokumen, teks biasa: "Manual", "Upload", "Legacy ASN" */
+export const sourceText = (source: InputSource | null, legacy?: boolean) => (legacy || !source ? 'Legacy ASN' : SOURCE_LABEL[source]);
+
+/** Lebih dari 100% = scan melebihi surat jalan */
+export function ProgressBar({ pct, className = '' }: { pct: number; className?: string }) {
   return (
-    <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-extrabold ${status === 'OPEN' ? 'bg-green-100 text-green-900' : 'bg-gray-200 text-gray-600'}`}>
-      {status === 'OPEN' ? 'OPEN' : 'CLOSED'}
-    </span>
-  );
-}
-
-export function SourceBadge({ source, legacy }: { source: InputSource | null; legacy?: boolean }) {
-  if (legacy || !source) return <span className="inline-block px-2 py-0.5 rounded text-[11px] font-bold bg-purple-100 text-purple-800">Legacy ASN</span>;
-  return <span className="inline-block px-2 py-0.5 rounded text-[11px] font-bold bg-blue-50 text-blue-800 border border-blue-200">{SOURCE_LABEL[source]}</span>;
-}
-
-export function TripBadge({ trip }: { trip: number | null }) {
-  if (!trip) return null;
-  return <span className="inline-block px-2 py-0.5 rounded text-[11px] font-extrabold bg-amber-100 text-amber-900">Rit {trip}</span>;
-}
-
-export function ProgressBar({ pct, className = 'h-2' }: { pct: number; className?: string }) {
-  const w = Math.max(0, Math.min(100, pct));
-  return (
-    <div className={`bg-gray-200 rounded-full overflow-hidden ${className}`}>
-      <div className={`h-full transition-all ${pct > 100 ? 'bg-red-600' : pct >= 100 ? 'bg-green-600' : 'bg-blue-600'}`} style={{ width: `${w}%` }} />
+    <div className={`h-3 bg-track ${className}`}>
+      <div className={`h-full ${pct > 100 ? 'bg-bad-ink' : pct >= 100 ? 'bg-ok-ink' : 'bg-ink'}`} style={{ width: `${Math.max(0, Math.min(100, pct))}%` }} />
     </div>
   );
 }
 
-export const LOT_BADGE: Record<LotStatus, string> = {
-  DONE: 'bg-green-100 text-green-900', PARTIAL: 'bg-orange-100 text-orange-900', OPEN: 'bg-gray-200 text-gray-600',
-  OVER: 'bg-red-100 text-red-800', 'DI LUAR SJ': 'bg-red-100 text-red-800',
+/** Tanda exception: ikon + kata */
+export function ExceptionNote({ children }: { children: ReactNode }) {
+  return <span className="inline-flex items-center gap-1 font-bold text-warn-ink"><TriangleAlert size={16} strokeWidth={2.5} aria-hidden className="shrink-0" />{children}</span>;
+}
+
+/** Pilihan satu dari beberapa (filter, urutan): tombol berdempetan, yang aktif terisi */
+export function Choice<K extends string | number>({ label, items, value, onChange, className = '' }: {
+  label: string; items: [K, ReactNode][]; value: K; onChange: (v: K) => void; className?: string;
+}) {
+  return (
+    <div role="group" aria-label={label} className={`inline-flex border border-ink ${className}`}>
+      {items.map(([k, l]) => (
+        <button key={k} type="button" aria-pressed={value === k} onClick={() => onChange(k)}
+          className={`min-h-tap min-w-tap flex-auto border-l border-ink px-3 text-note font-bold first:border-l-0 ${value === k ? 'bg-ink text-page' : 'bg-page text-ink hover:bg-soft'}`}>
+          {l}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Kotak pesan di dalam form / halaman: garis + ikon, isinya teks biasa */
+export function Note({ tone, children, className = '' }: { tone: StatusTone; children: ReactNode; className?: string }) {
+  const c = tone === 'error' ? 'border-bad text-bad-ink' : tone === 'warning' ? 'border-warn-ink text-warn-ink' : 'border-ok-ink text-ok-ink';
+  return (
+    <div className={`flex gap-2.5 border-2 p-3 ${c} ${className}`}>
+      <StatusIcon tone={tone} size={22} />
+      <div className="min-w-0 flex-1 text-note font-semibold text-ink [overflow-wrap:anywhere]">{children}</div>
+    </div>
+  );
+}
+
+export const LOT_STATUS: Record<LotStatus, { tone: 'done' | 'part' | 'open' | 'bad'; text: string }> = {
+  DONE: { tone: 'done', text: 'Selesai' }, PARTIAL: { tone: 'part', text: 'Sebagian' }, OPEN: { tone: 'open', text: 'Belum' },
+  OVER: { tone: 'bad', text: 'Lebih' }, 'DI LUAR SJ': { tone: 'bad', text: 'Di luar SJ' },
 };
+
+/** Kepala tabel + sel bersama */
+export const THEAD = 'sticky top-0 z-10 bg-page text-left text-note text-mute shadow-[inset_0_-3px_0_var(--ink)]';
 
 /** YYYY-MM-DD -> "4 Des 2026" */
 export const fmtDate = (ymd: string | null | undefined) => {
