@@ -2,32 +2,39 @@
 // Layar scan moving: scan / pilih lokasi tujuan sekali, lalu scan SN semua box yang ditaruh di sana.
 // Scan yang beda dari plan menahan antrean sampai operator memilih Tetap simpan / Batal.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Search, Undo2 } from 'lucide-react';
-import { api } from '@/lib/apiClient';
+import { Search } from 'lucide-react';
+import { ApiError, api } from '@/lib/apiClient';
+import { parseLocationCode } from '@/lib/locationCode';
 import { BTN_SECONDARY, FIELD, FIELD_LABEL } from '@/components/ui/styles';
 import { StatusIcon } from '@/components/ui/status';
-import { DccCard, ICON_BTN, ScanLayout, StatusWord, fmtDateTime, fmtNum, type Notify } from '@/components/dcc/ui';
+import { ConfirmDialog, DccCard, ScanLayout, StatusWord, fmtDateTime, fmtNum, type Notify } from '@/components/dcc/ui';
 import {
-  FLAG_LABEL, LOCATION_CAPACITY, isOffPlan, lineKey, scanMark,
+  FLAG_LABEL, destProgress, isOffPlan, lineKey, scanMark,
   type MovingCheckResponse, type MovingDetail, type MovingLocation, type MovingPlanSn, type MovingScan, type MovingScanResponse,
 } from '@/lib/moving';
-import ScanStage, { LotStatus, PickSummary, type ScanIdle } from '@/components/scanner/ScanStage';
+import ScanStage, { LotStatus, type ScanIdle } from '@/components/scanner/ScanStage';
 import { boxName, mark } from '@/components/scanner/scanMark';
 import type { ScanNote } from '@/components/scanner/types';
 import ScanBacklog, { useUnsentWarning, type FailedScan } from '@/components/scan/ScanBacklog';
 import { useStrayScan } from '@/components/scan/scanKeys';
 import { useScanQueue, type QueuedScan } from '@/components/scan/useScanQueue';
-import { MarkBadge } from './MarkBadge';
+import { ActiveLocationBand, BAND_HEIGHT } from './ActiveLocation';
+import { LocationBoxes, ScanRow, useLocationBoxes } from './LocationBoxes';
 import { describeMovingScan, postMovingScan, type MovingScanCtx, type MovingScanOpt } from './postScan';
 import { ScanWarning } from './ScanWarning';
 
+/** Layar pendek: panel hasil mengecil supaya kolom scan di bawahnya tetap terlihat (20.25rem = bar atas + band + kolom scan) */
+const SHORT_PANEL = { '--scan-panel-h': 'min(45svh, 100svh - 20.25rem)', '--scan-panel-min': '11rem' };
+
 /** Isi panel hasil: jawaban server, atau scan yang gagal terkirim. resent = "sudah tercatat" dari kiriman ulang: box ini tersimpan, bukan scan dobel. */
-type Shown = { res: MovingScanResponse; resent: boolean } | { raw: string; reason: string };
+type Shown = { res: MovingScanResponse; resent: boolean } | { raw: string; reason: string; notLocation?: boolean };
 
 interface Pending { scan: QueuedScan<MovingScanCtx>; move: boolean; res: MovingScanResponse }
 
-export function ScanTab({ detail, onDetail, onReload, notify, paused, onWaiting, failed, onFail, onRemoveFailed, actions }: {
-  detail: MovingDetail; onDetail: React.Dispatch<React.SetStateAction<MovingDetail | null>>; onReload: () => Promise<void>; notify: Notify;
+export function ScanTab({ detail, rev, onDetail, onReload, notify, paused, onWaiting, failed, onFail, onRemoveFailed, actions }: {
+  detail: MovingDetail;
+  /** Naik setiap kali detail dimuat ulang dari server */
+  rev: number; onDetail: React.Dispatch<React.SetStateAction<MovingDetail | null>>; onReload: () => Promise<void>; notify: Notify;
   /** Dialog halaman sedang terbuka */
   paused: boolean; onWaiting: (n: number) => void;
   /** Scan sesi ini yang belum tersimpan */
@@ -40,7 +47,15 @@ export function ScanTab({ detail, onDetail, onReload, notify, paused, onWaiting,
   const bySn = isPlan && job.plan_level === 'SN';
   const [locations, setLocations] = useState<MovingLocation[] | null>(null);
   const [dest, setDest] = useState('');
+  /** Sedang memilih lokasi lain. dest tetap lokasi yang lama sampai lokasi baru diterima. */
+  const [picking, setPicking] = useState(false);
   const [unknownDest, setUnknownDest] = useState('');
+  /** Scan yang ditolak di langkah lokasi. Terpisah dari last: jawaban box sebelumnya tidak boleh menimpanya dengan panel hijau. */
+  const [reject, setReject] = useState<{ raw: string; reason: string; seq: number } | null>(null);
+  const [undoAsk, setUndoAsk] = useState<MovingScan | null>(null);
+  const undoing = useRef(false);
+  const boxes = useLocationBoxes(job.id, dest, rev);
+  const { add: addBox, clearSearch } = boxes;
   const [last, setLast] = useState<(Shown & { seq: number }) | null>(null);
   const show = useCallback((v: Shown) => setLast(cur => ({ ...v, seq: (cur?.seq ?? 0) + 1 })), []);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -67,9 +82,9 @@ export function ScanTab({ detail, onDetail, onReload, notify, paused, onWaiting,
   useEffect(() => { void loadSns(); }, [loadSns, job.version]);
 
   useEffect(() => {
-    if (pending) return;
+    if (pending || undoAsk) return;
     inputRef.current?.focus();
-  }, [checking, dest, last, pending]);
+  }, [checking, dest, last, pending, picking, reject, undoAsk]);
 
   // Dibuka dari tengah daftar moving: mulai dari atas
   useEffect(() => { window.scrollTo(0, 0); }, []);
@@ -84,7 +99,7 @@ export function ScanTab({ detail, onDetail, onReload, notify, paused, onWaiting,
   const known = useMemo(() => new Set((locations ?? []).filter(l => l.active).map(l => l.location_id)), [locations]);
   const active = useMemo(() => lines.filter(l => !l.removed), [lines]);
   const waves = useMemo(() => [...new Set(active.map(l => l.wave))].sort((a, b) => a - b), [active]);
-  const planDests = useMemo(() => [...new Set(active.filter(l => l.done < l.qty && (!wave || l.wave === Number(wave))).map(l => l.dest_location))].sort(), [active, wave]);
+  const planDests = useMemo(() => destProgress(lines, Number(wave) || undefined), [lines, wave]);
   const destLines = useMemo(() => active.filter(l => l.dest_location === dest), [active, dest]);
   const bySource = useMemo(() => {
     const m = new Map<string, typeof active>();
@@ -101,11 +116,20 @@ export function ScanTab({ detail, onDetail, onReload, notify, paused, onWaiting,
     return m;
   }, [sns]);
 
-  const chooseDest = (v: string) => { setDest(v); setUnknownDest(''); setLast(null); };
+  const locating = !dest || picking;
+  const chooseDest = (v: string) => { if (v !== dest) clearSearch(); setDest(v); setPicking(false); setUnknownDest(''); setReject(null); setLast(null); };
+  const togglePicking = () => { setPicking(p => !p); setUnknownDest(''); setReject(null); setLast(null); };
 
   const submitDest = (raw: string) => {
-    const v = raw.trim().toUpperCase();
-    if (!v) return;
+    if (!raw.trim()) return;
+    const { code: v, error } = parseLocationCode(raw);
+    if (error) {
+      setUnknownDest('');
+      setReject(cur => ({ raw: v, reason: error, seq: (cur?.seq ?? 0) + 1 }));
+      navigator.vibrate?.(400);
+      return;
+    }
+    setReject(null);
     if (locations && !known.has(v)) { setUnknownDest(v); return; }
     chooseDest(v);
   };
@@ -119,6 +143,7 @@ export function ScanTab({ detail, onDetail, onReload, notify, paused, onWaiting,
       id: r.id!, serial_no: b.serial_no, sku: b.sku, sku_desc: b.sku_desc, lotnum: null, source_location: b.source_location, dest_location: b.dest_location!,
       plan_dest_location: b.plan_dest, previous_dest: null, plan_version: null, flags: b.flags, note: null, scanned_at: new Date().toISOString(), scanned_by: null,
     };
+    addBox(row, b.fill);
     onDetail(d => d && d.job.id === job.id ? ({
       ...d,
       job: { ...d.job, scanned: d.job.scanned + 1, off_plan: d.job.off_plan + (isOffPlan(b.flags) ? 1 : 0), to_check: d.job.to_check + (b.flags.length && !isOffPlan(b.flags) ? 1 : 0) },
@@ -126,7 +151,7 @@ export function ScanTab({ detail, onDetail, onReload, notify, paused, onWaiting,
       recent: [row, ...d.recent].slice(0, 30),
       flagged: b.flags.length ? [row, ...d.flagged] : d.flagged,
     }) : d);
-  }, [job.id, onDetail, onReload, show]);
+  }, [addBox, job.id, onDetail, onReload, show]);
 
   const fail = (s: QueuedScan<MovingScanCtx>, reason: string) => onFail({ raw: s.raw, label: s.raw, ctx: s.ctx, reason });
 
@@ -176,14 +201,20 @@ export function ScanTab({ detail, onDetail, onReload, notify, paused, onWaiting,
     if (done) { setPending(null); next(); }
   };
 
-  const undo = async (s: MovingScan) => {
+  const undo = async () => {
+    const s = undoAsk;
+    if (!s || undoing.current) return; // ketukan kedua sebelum tombolnya sempat mati
+    undoing.current = true;
     setBusy(true);
     try {
       await api(`/api/moving/jobs/${job.id}/scans?scan=${s.id}`, { method: 'DELETE' });
       notify(`Scan ${s.serial_no} dibatalkan.`);
       setLast(null);
       await Promise.all([onReload(), loadSns()]);
-    } catch (e) { notify((e as Error).message, 'error'); } finally { setBusy(false); }
+    } catch (e) {
+      notify((e as Error).message, 'error');
+      if (e instanceof ApiError && e.kind === 'http') await onReload(); // mis. sudah dibatalkan operator lain
+    } finally { undoing.current = false; setBusy(false); setUndoAsk(null); }
   };
 
   const check = async (raw: string) => {
@@ -194,8 +225,8 @@ export function ScanTab({ detail, onDetail, onReload, notify, paused, onWaiting,
     catch (e) { setChecked(null); notify((e as Error).message, 'error'); } finally { setBusy(false); }
   };
 
-  const onRaw = (raw: string) => { if (checking) void check(raw); else if (dest) submitSn(raw); else submitDest(raw); };
-  useStrayScan(!pending && !paused, onRaw);
+  const onRaw = (raw: string) => { if (checking) void check(raw); else if (locating) submitDest(raw); else submitSn(raw); };
+  useStrayScan(!pending && !paused && !undoAsk, onRaw);
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
@@ -206,42 +237,54 @@ export function ScanTab({ detail, onDetail, onReload, notify, paused, onWaiting,
 
   const destQty = destLines.reduce((s, l) => s + l.qty, 0);
   const destDone = destLines.reduce((s, l) => s + Math.min(l.done, l.qty), 0);
-  const idle: ScanIdle = !dest ? { note: 'Scan label lokasi tujuan' }
+  const complete = destLines.length > 0 && destLines.every(l => l.done >= l.qty);
+  const idle: ScanIdle = locating ? { note: dest ? 'Scan label lokasi baru' : 'Scan label lokasi tujuan' }
     : !isPlan ? { note: job.scanned ? `Scan SN box. ${fmtNum(job.scanned)} box sudah di-scan.` : 'Scan SN box' }
     : !destLines.length ? { note: 'Lokasi ini tidak ada di plan. Scan SN box.' }
     : { left: destQty - destDone, unit: 'box lagi', note: `${fmtNum(destDone)} dari ${fmtNum(destQty)} box plan ke lokasi ini`, pct: destQty ? (destDone / destQty) * 100 : 100 };
-  const result = useMemo(() => last && { seq: last.seq, items: [noteOf(last, job.mode)] }, [last, job.mode]);
-  const fill = last && 'res' in last && last.res.box.dest_location === dest ? last.res.box.fill ?? null : null;
-  const [label, placeholder] = checking ? ['SN yang dicek', 'Scan SN untuk dicek'] : dest ? ['Scan SN box, atau label lokasi untuk pindah lokasi', 'Siap scan...'] : ['Scan label lokasi tujuan', 'Scan lokasi...'];
+  const result = useMemo(() => {
+    if (reject) return { seq: -reject.seq, items: [noteOf({ ...reject, notLocation: true }, job.mode)] };
+    return last && { seq: last.seq, items: [noteOf(last, job.mode)] };
+  }, [last, reject, job.mode]);
+  const [label, placeholder] = checking ? ['SN yang dicek', 'Scan SN untuk dicek'] : locating ? ['Scan label lokasi tujuan', 'Scan lokasi...'] : ['Scan SN box, atau label lokasi untuk pindah lokasi', 'Siap scan...'];
   const stop = () => { setChecking(false); setChecked(null); };
 
+  // Lokasi aktif di daftar: tanda di teksnya, karena gaya <option> tidak tampil di pemilih bawaan Android
+  const optionText = (l: string, rest = '') => `${l === dest ? '▶ ' : ''}${l}${rest}${l === dest ? ' · AKTIF' : ''}`;
+
   const stage = (
-    <>
+    <div className="contents" style={{ '--mv-top': 'var(--app-header-h)', '--mv-band': BAND_HEIGHT, ...SHORT_PANEL } as React.CSSProperties}>
       {checking ? (
         <div className="flex min-h-12 items-center gap-2 bg-ink pl-3 text-page">
           <Search size={20} aria-hidden className="shrink-0" /><strong className="min-w-0 flex-1 text-note">Cek tujuan box. Scan TIDAK disimpan.</strong>
           <button type="button" onClick={stop} className="inline-flex min-h-12 items-center gap-1 px-3 text-note font-bold underline underline-offset-4 -outline-offset-4">Selesai cek</button>
         </div>
-      ) : dest && <PickSummary main={dest} rest={fill !== null ? `isi ${fmtNum(fill)} / ${LOCATION_CAPACITY} box` : ''} open={false} onToggle={() => chooseDest('')} />}
+      ) : <ActiveLocationBand code={dest} fill={boxes.data?.fill} count={boxes.data?.total ?? 0} complete={complete} picking={picking} onToggle={togglePicking} />}
       {checking && <div className="min-h-[45svh] bg-soft p-4">{checked ? <CheckResult r={checked} bySn={bySn} /> : <p className="grid min-h-[38svh] place-items-center text-center text-title font-bold">Scan SN box yang mau dicek</p>}</div>}
       {!checking && unknownDest && (
-        <div role="alert" className="flex min-h-[45svh] flex-col justify-center gap-4 bg-warn p-4 text-on-gold">
+        <div role="alert" className="flex min-h-[var(--scan-panel-h)] flex-col justify-center gap-4 bg-warn p-4 text-on-gold">
           <p className="flex items-center gap-3 text-title font-extrabold"><StatusIcon tone="warning" size={48} /><span className="min-w-0 [overflow-wrap:anywhere]">{unknownDest}</span></p>
           <p className="text-body font-semibold">Tidak ada di master lokasi atau tidak aktif. Scan label lokasi lain, atau:</p>
           <button type="button" onClick={() => chooseDest(unknownDest)} className="min-h-act border-2 border-on-gold px-3 text-body font-extrabold">Tetap pakai lokasi ini</button>
         </div>
       )}
-      <ScanStage result={checking || unknownDest ? null : result} onClear={() => setLast(null)} idle={idle} showPanel={!checking && !unknownDest}
+      <div className="contents" style={checking ? undefined : { '--app-header-h': 'calc(var(--mv-top) + var(--mv-band))' } as React.CSSProperties}>
+      <ScanStage result={checking || unknownDest ? null : result} onClear={() => { setLast(null); setReject(null); }} idle={idle} showPanel={!checking && !unknownDest}
         inputRef={inputRef} onKeyDown={onKeyDown} placeholder={placeholder} label={label}
         backlog={<ScanBacklog waiting={waiting} failed={failed} onRetry={f => push({ raw: f.raw, ctx: f.ctx, failedId: f.id })} onRemove={onRemoveFailed} describe={describeMovingScan} />} />
+      </div>
       <div className="space-y-3 px-3 pt-3 sm:px-4">
-        {!dest && !checking && (
+        {locating && !checking && (
           <div>
             <label htmlFor="mv-dest-list" className={FIELD_LABEL}>atau pilih dari daftar</label>
-            <select id="mv-dest-list" value="" onChange={e => chooseDest(e.target.value)} className={`${FIELD} min-h-12 text-body`}>
+            <select id="mv-dest-list" value={dest} onChange={e => { if (e.target.value) chooseDest(e.target.value); }} className={`${FIELD} min-h-12 text-body`}>
               <option value="">Pilih lokasi...</option>
-              {planDests.length > 0 && <optgroup label="Tujuan di plan">{planDests.map(l => <option key={l} value={l}>{l}</option>)}</optgroup>}
-              <optgroup label="Semua lokasi">{[...known].map(l => <option key={l} value={l}>{l}</option>)}</optgroup>
+              {dest && !known.has(dest) && !planDests.some(d => d.dest === dest) && <option value={dest}>{optionText(dest)}</option>}
+              {([['Belum selesai', false], ['Selesai', true]] as const).map(([title, done]) => {
+                const list = planDests.filter(d => d.complete === done);
+                return list.length > 0 && <optgroup key={title} label={title}>{list.map(d => <option key={d.dest} value={d.dest}>{optionText(d.dest, ` (${d.done}/${d.qty})`)}</option>)}</optgroup>;
+              })}
+              <optgroup label="Semua lokasi">{[...known].filter(l => !planDests.some(d => d.dest === l)).map(l => <option key={l} value={l}>{optionText(l)}</option>)}</optgroup>
             </select>
           </div>
         )}
@@ -251,7 +294,7 @@ export function ScanTab({ detail, onDetail, onReload, notify, paused, onWaiting,
           {actions}
         </div>
       </div>
-    </>
+    </div>
   );
 
   return (
@@ -269,6 +312,7 @@ export function ScanTab({ detail, onDetail, onReload, notify, paused, onWaiting,
             </ul>
           </DccCard>
         )}
+        {dest && <LocationBoxes boxes={boxes} mode={job.mode} disabled={busy || waiting > 0} onUndo={setUndoAsk} />}
         {isPlan && (
           <DccCard title="Box yang belum dipindah" actions={waves.length > 1 && (
             <select aria-label="Pilih wave" value={wave} onChange={e => setWave(e.target.value)} className={`${FIELD} !w-auto`}>
@@ -302,22 +346,21 @@ export function ScanTab({ detail, onDetail, onReload, notify, paused, onWaiting,
         <DccCard title="Scan terakhir">
           {detail.recent.length === 0 ? <p className="text-note text-mute">Belum ada scan.</p> : (
             <ul className="max-h-[60vh] overflow-y-auto">
-              {detail.recent.map(s => (
-                <li key={s.id} className="flex items-center gap-1 border-b border-line py-1.5">
-                  <div className="min-w-0 flex-1 text-note">
-                    <div className="font-mono font-bold [overflow-wrap:anywhere]">{s.serial_no}</div>
-                    <div className="text-mute">{s.sku ?? 'SKU tidak diketahui'} · ke {s.dest_location} · {fmtDateTime(s.scanned_at)}{s.scanned_by ? ` · ${s.scanned_by}` : ''}</div>
-                    <MarkBadge mode={job.mode} flags={s.flags} />
-                  </div>
-                  <button type="button" disabled={busy || waiting > 0} onClick={() => void undo(s)} aria-label={`Batalkan scan ${s.serial_no}`} title="Batalkan scan" className={ICON_BTN}><Undo2 size={20} aria-hidden /></button>
-                </li>
-              ))}
+              {detail.recent.map(s => <ScanRow key={s.id} s={s} mode={job.mode} disabled={busy || waiting > 0} showDest onUndo={setUndoAsk} />)}
             </ul>
           )}
         </DccCard>
       </ScanLayout>
 
-      {pending && <ScanWarning key={`${pending.scan.raw}-${pending.res.status}`} res={pending.res} dest={pending.scan.ctx.dest} busy={busy} cut={cut} onDecide={decide} />}
+      {pending && <ScanWarning key={`${pending.scan.raw}-${pending.res.status}`} res={pending.res} dest={pending.scan.ctx.dest} active={dest} busy={busy} cut={cut} onDecide={decide} />}
+      <ConfirmDialog open={!!undoAsk} title="Batalkan scan ini?" confirmLabel="Ya, batalkan" danger busy={busy} onConfirm={() => void undo()} onClose={() => { if (!undoing.current) setUndoAsk(null); }}
+        body={undoAsk && (
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 [&_dd]:font-bold [&_dt]:text-mute">
+            <dt>SN</dt><dd className="font-mono [overflow-wrap:anywhere]">{undoAsk.serial_no}</dd>
+            <dt>SKU</dt><dd>{undoAsk.sku ?? 'Tidak diketahui'}</dd>
+            <dt>Lokasi</dt><dd>{undoAsk.dest_location}</dd>
+          </dl>
+        )} />
     </>
   );
 }
@@ -327,7 +370,7 @@ const sn = (raw: string) => (boxName(raw) === raw ? '' : `${raw}\n`);
 
 /** Isi panel hasil. Box yang tersimpan tapi bertanda = kuning: sudah tercatat, tapi perlu perhatian. */
 function noteOf(v: Shown, mode: 'PLAN' | 'MANUAL'): ScanNote {
-  if (!('res' in v)) return { type: 'error', mark: mark('Belum tersimpan', v.raw), msg: `${sn(v.raw)}${v.reason}` };
+  if (!('res' in v)) return v.notLocation ? { type: 'error', mark: mark('Lokasi ditolak', v.raw), msg: v.reason } : { type: 'error', mark: mark('Belum tersimpan', v.raw), msg: `${sn(v.raw)}${v.reason}` };
   const b = v.res.box;
   const lines = (...a: (string | false)[]) => a.filter(Boolean).join('\n');
   if (v.res.status === 'DUPLICATE') {

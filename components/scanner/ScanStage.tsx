@@ -126,7 +126,7 @@ export default function ScanStage({ result, onClear, idle, showPanel, showField 
 
   return (
     <>
-      {panel && <div ref={panelRef} className="h-[45svh] min-h-[15.5rem] max-h-[26rem]"><ResultPanel result={result} idle={idle} onClear={onClear} /></div>}
+      {panel && <div ref={panelRef} className="h-[var(--scan-panel-h,45svh)] min-h-[var(--scan-panel-min,15.5rem)] max-h-[26rem]"><ResultPanel result={result} idle={idle} onClear={onClear} /></div>}
       <div className="sticky top-[var(--app-header-h)] z-30">
         {strip && <ResultStrip result={result} onClear={onClear} />}
         <div className={showField || backlog ? 'bg-gold p-2 text-on-gold' : 'hidden'}>

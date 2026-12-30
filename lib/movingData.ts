@@ -6,10 +6,11 @@ import 'server-only';
 import { ApiError } from '@/lib/apiError';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { fetchPaged } from '@/lib/db';
+import { parseLocationCode } from '@/lib/locationCode';
 import {
   LOCATION_CAPACITY, PLAN_FLAGS, PLAN_MAX_LINES, isSnPlan, lineKey, remainingQty, validateLines,
   type MovingCheckResponse, type MovingDetail, type MovingExport, type MovingJob, type MovingLine, type MovingLineInput,
-  type MovingLocation, type MovingPlanCheck, type MovingPlanSn, type MovingRemaining, type MovingScan, type MovingScanResponse,
+  type MovingLocation, type MovingLocationScans, type MovingPlanCheck, type MovingPlanSn, type MovingRemaining, type MovingScan, type MovingScanResponse,
 } from '@/lib/moving';
 
 export class MovingError extends ApiError {}
@@ -232,12 +233,40 @@ function serial(v: unknown): string {
 }
 
 export async function scan(jobId: number, body: any, by: string): Promise<MovingScanResponse> {
-  const dest = clean(body?.dest_location).toUpperCase();
+  const { code: dest, error } = parseLocationCode(body?.dest_location);
   if (!dest) throw new MovingError('Scan lokasi tujuan dulu.');
+  if (error) throw new MovingError(error);
   return rpc('moving_scan', {
     p_job_id: jobId, p_serial: serial(body?.serial_no), p_dest: dest, p_user: by,
     p_confirm: body?.confirm === true, p_move: body?.move === true, p_note: clean(body?.note, 200),
   });
+}
+
+const LOCATION_PAGE_MAX = 1000;
+
+/** Semua box yang di-scan ke satu lokasi di sesi ini, terbaru di atas, termasuk yang di luar plan / tidak ada di IB */
+export async function locationScans(jobId: number, p: { dest: string; q: string; offset: number; limit: number }): Promise<MovingLocationScans> {
+  const { code: dest, error } = parseLocationCode(p.dest);
+  if (error) throw new MovingError(error);
+  const raw = p.q.trim().toUpperCase();
+  const q = raw.replace(/[^A-Z0-9-]/g, '_').slice(0, 80); // "_" = satu karakter apa saja (ada SN yang berisi "*")
+  const from = Number.isInteger(p.offset) && p.offset > 0 ? p.offset : 0;
+  const size = Math.min(LOCATION_PAGE_MAX, Number.isInteger(p.limit) && p.limit > 0 ? p.limit : 50);
+  const at = <X extends string>(cols: X, opt?: { count: 'exact'; head?: boolean }) =>
+    supabaseAdmin.from(T.scan).select(cols, opt).eq('job_id', jobId).eq('dest_location', dest).is('voided_at', null);
+  const [total, matched, rows, info] = await Promise.all([
+    at('id', { count: 'exact', head: true }),
+    q ? at('id', { count: 'exact', head: true }).ilike('serial_no', `%${q}%`) : null,
+    (q ? at(SCAN_COLS).ilike('serial_no', `%${q}%`) : at(SCAN_COLS))
+      .order('scanned_at', { ascending: false }).order('id', { ascending: false }).range(from, from + size - 1),
+    rpc<{ locations: { fill: number | null }[] }>('moving_plan_check', { p_skus: [], p_locations: [dest] }),
+  ]);
+  const err = total.error || matched?.error || rows.error;
+  if (err) throw err;
+  return {
+    scans: (rows.data || []) as unknown as MovingScan[], total: total.count ?? 0,
+    matched: (matched ?? total).count ?? 0, fill: info.locations[0]?.fill ?? null,
+  };
 }
 
 export async function unscan(jobId: number, scanId: number, by: string): Promise<void> {

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ScanIgnoredNote, dropScan } from '@/components/dcc/ui';
 import { useDialogScanGuard } from '@/components/scan/scanKeys';
 import { StatusIcon } from '@/components/ui/status';
+import { ActiveLocationPlate } from './ActiveLocation';
 import { FLAG_LABEL, LOCATION_CAPACITY, type MovingBox, type MovingFlag, type MovingScanResponse } from '@/lib/moving';
 
 function detail(f: MovingFlag, b: MovingBox): string {
@@ -20,8 +21,10 @@ function detail(f: MovingFlag, b: MovingBox): string {
   }
 }
 
-export function ScanWarning({ res, dest, busy, cut, onDecide }: {
-  res: MovingScanResponse; dest: string; busy: boolean;
+export function ScanWarning({ res, dest, active, busy, cut, onDecide }: {
+  res: MovingScanResponse; dest: string;
+  /** Lokasi yang aktif di layar; bisa beda dari dest kalau operator sudah pindah lokasi selagi box ini dikirim */
+  active: string; busy: boolean;
   /** Scan box berikutnya terpotong saat peringatan ini muncul */
   cut: boolean; onDecide: (keep: boolean, note: string) => void;
 }) {
@@ -37,7 +40,8 @@ export function ScanWarning({ res, dest, busy, cut, onDecide }: {
   return (
     <div className="fixed inset-0 z-[1000] flex items-end justify-center bg-black/70 sm:items-center sm:p-4" data-dialog>
       <div ref={ref} tabIndex={-1} role="alertdialog" aria-modal="true" aria-label="Peringatan scan" className="max-h-[92vh] w-full max-w-md overflow-y-auto border-t-4 border-on-gold bg-warn p-4 text-on-gold outline-none">
-        <h2 className="flex items-center gap-3 text-title font-extrabold"><StatusIcon tone="warning" size={36} />{dup ? 'SN sudah di-scan' : 'Periksa box ini'}</h2>
+        <ActiveLocationPlate label={dest === active ? 'LOKASI AKTIF' : 'LOKASI BOX INI'} code={dest} />
+        <h2 className="mt-3 flex items-center gap-3 text-title font-extrabold"><StatusIcon tone="warning" size={36} />{dup ? 'SN sudah di-scan' : 'Periksa box ini'}</h2>
         <p className="mt-2 font-mono text-body font-bold [overflow-wrap:anywhere]">{res.box.serial_no}</p>
         <p className="text-note">{res.box.sku ?? 'SKU tidak diketahui'} ke {dest}</p>
         {dup ? (

@@ -32,6 +32,7 @@ export default function MovingClient() {
   const [busy, setBusy] = useState(false);
   const [listFailed, setListFailed] = useState(false);
   const [waiting, setWaiting] = useState(0);
+  const [rev, setRev] = useState(0);
   const { failed, add: addFailed, remove: removeFailed } = useFailedScans<MovingScanCtx>(MOVING_FAILED_KEY);
 
   const canScan = !!user && canAccessModule(user.role, 'movingScan');
@@ -65,6 +66,7 @@ export default function MovingClient() {
     try {
       const d = await api<MovingDetail>(`/api/moving/jobs/${jobId}`);
       setDetail(cur => (cur?.job.id === jobId ? d : cur));
+      setRev(r => r + 1);
     } catch (e) { notify((e as Error).message, 'error'); } finally { setBusy(false); }
   }, [jobId, loadJobs, notify]);
 
@@ -201,7 +203,7 @@ export default function MovingClient() {
 
       {detail && job && !creating && (current === 'scan' ? (
         <>
-          <ScanTab key={job.id} detail={detail} onDetail={setDetail} onReload={reload} notify={notify} paused={statusAsk} onWaiting={setWaiting}
+          <ScanTab key={job.id} detail={detail} rev={rev} onDetail={setDetail} onReload={reload} notify={notify} paused={statusAsk} onWaiting={setWaiting}
             failed={failed.filter(f => f.ctx.jobId === job.id)} onFail={addFailed} onRemoveFailed={removeFailed} actions={jobActions} />
           <div className="px-3 pt-4 sm:px-4">{jobInfo}</div>
         </>
