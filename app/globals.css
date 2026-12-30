@@ -88,6 +88,19 @@
     }
   }
 
+  /* Lokasi aktif moving berganti: band berkedip putih dua kali. Tanpa gerakan, jadi tetap tampil di mode kurangi gerak. */
+  --animate-loc-change: loc-change 0.9s ease-out;
+  @keyframes loc-change {
+    0%, 45% {
+      background-color: #ffffff;
+      color: #1a1513;
+    }
+    25%, 70% {
+      background-color: #1a1513;
+      color: #ffffff;
+    }
+  }
+
   /* Netral hangat untuk utilitas lama. gray-400 ke atas terbaca sebagai teks di atas putih (>= 4.5:1). */
   --color-gray-50: #faf8f5;
   --color-gray-100: #f3f0ea;

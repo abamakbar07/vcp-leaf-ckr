@@ -117,6 +117,9 @@ export interface MovingDetail {
   flagged: MovingScan[];
 }
 
+/** Box di satu lokasi tujuan (sesi ini). total = semua box, matched = yang cocok dengan pencarian SN */
+export interface MovingLocationScans { scans: MovingScan[]; total: number; matched: number; /** Isi lokasi sekarang; null = tidak bisa dicek */ fill: number | null }
+
 export interface MovingRemaining { serial_no: string; sku: string; sku_desc: string | null; source_location: string | null; dest_location?: string }
 
 /** Satu SN di plan per SN. line_key menunjuk baris rangkumannya, lihat lineKey() */
@@ -162,6 +165,24 @@ export function lineStatus(l: Pick<MovingLine, 'qty' | 'done' | 'removed'>): str
 
 /** Sisa box plan: dihitung per baris, jadi kelebihan di satu baris tidak menutup baris lain */
 export const remainingQty = (lines: MovingLine[]) => lines.reduce((s, l) => s + (l.removed ? 0 : Math.max(0, l.qty - l.done)), 0);
+
+export interface DestProgress { dest: string; done: number; qty: number; complete: boolean }
+
+/** Progres per lokasi tujuan di plan. wave = hanya lokasi yang punya baris di wave itu; angkanya tetap untuk seluruh lokasi. */
+export function destProgress(lines: MovingLine[], wave?: number): DestProgress[] {
+  const m = new Map<string, DestProgress & { inWave: boolean }>();
+  for (const l of lines) {
+    if (l.removed) continue;
+    const d = m.get(l.dest_location) ?? { dest: l.dest_location, done: 0, qty: 0, complete: true, inWave: false };
+    d.done += Math.min(l.done, l.qty);
+    d.qty += l.qty;
+    d.complete &&= l.done >= l.qty;
+    d.inWave ||= !wave || l.wave === wave;
+    m.set(l.dest_location, d);
+  }
+  return [...m.values()].filter(d => d.inWave).map(({ dest, done, qty, complete }) => ({ dest, done, qty, complete }))
+    .sort((a, b) => a.dest.localeCompare(b.dest));
+}
 
 export function verdict(job: MovingJob, lines: MovingLine[]): { ok: boolean; text: string } {
   if (job.mode === 'MANUAL') return { ok: job.to_check === 0, text: job.to_check ? `MANUAL (${job.to_check} box perlu cek)` : 'MANUAL' };
