@@ -6,6 +6,7 @@ import 'server-only';
 import { ApiError } from '@/lib/apiError';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { fetchPaged } from '@/lib/db';
+import { parseHMSBarcode } from '@/lib/utils';
 import { parseLocationCode } from '@/lib/locationCode';
 import {
   LOCATION_CAPACITY, PLAN_FLAGS, PLAN_MAX_LINES, isSnPlan, lineKey, remainingQty, validateLines,
@@ -236,8 +237,11 @@ export async function scan(jobId: number, body: any, by: string): Promise<Moving
   const { code: dest, error } = parseLocationCode(body?.dest_location);
   if (!dest) throw new MovingError('Scan lokasi tujuan dulu.');
   if (error) throw new MovingError(error);
+  const sn = serial(body?.serial_no);
+  const parsed = parseHMSBarcode(sn);
+  if (!parsed.isValid) throw new MovingError(parsed.message);
   return rpc('moving_scan', {
-    p_job_id: jobId, p_serial: serial(body?.serial_no), p_dest: dest, p_user: by,
+    p_job_id: jobId, p_serial: sn, p_dest: dest, p_user: by,
     p_confirm: body?.confirm === true, p_move: body?.move === true, p_note: clean(body?.note, 200),
   });
 }

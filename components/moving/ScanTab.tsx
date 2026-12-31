@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
 import { ApiError, api } from '@/lib/apiClient';
 import { parseLocationCode } from '@/lib/locationCode';
+import { parseHMSBarcode } from '@/lib/utils';
 import { BTN_SECONDARY, FIELD, FIELD_LABEL } from '@/components/ui/styles';
 import { StatusIcon } from '@/components/ui/status';
 import { ConfirmDialog, DccCard, ScanLayout, StatusWord, fmtDateTime, fmtNum, type Notify } from '@/components/dcc/ui';
@@ -27,7 +28,7 @@ import { ScanWarning } from './ScanWarning';
 const SHORT_PANEL = { '--scan-panel-h': 'min(45svh, 100svh - 20.25rem)', '--scan-panel-min': '11rem' };
 
 /** Isi panel hasil: jawaban server, atau scan yang gagal terkirim. resent = "sudah tercatat" dari kiriman ulang: box ini tersimpan, bukan scan dobel. */
-type Shown = { res: MovingScanResponse; resent: boolean } | { raw: string; reason: string; notLocation?: boolean };
+type Shown = { res: MovingScanResponse; resent: boolean } | { raw: string; reason: string; rejected?: string };
 
 interface Pending { scan: QueuedScan<MovingScanCtx>; move: boolean; res: MovingScanResponse }
 
@@ -50,8 +51,12 @@ export function ScanTab({ detail, rev, onDetail, onReload, notify, paused, onWai
   /** Sedang memilih lokasi lain. dest tetap lokasi yang lama sampai lokasi baru diterima. */
   const [picking, setPicking] = useState(false);
   const [unknownDest, setUnknownDest] = useState('');
-  /** Scan yang ditolak di langkah lokasi. Terpisah dari last: jawaban box sebelumnya tidak boleh menimpanya dengan panel hijau. */
-  const [reject, setReject] = useState<{ raw: string; reason: string; seq: number } | null>(null);
+  /** Scan yang ditolak sebelum dikirim (bukan lokasi, atau SN bukan 31 karakter); title = judul panel. Terpisah dari last: jawaban box sebelumnya tidak boleh menimpanya dengan panel hijau. */
+  const [reject, setReject] = useState<{ raw: string; title: string; reason: string; seq: number } | null>(null);
+  const refuse = (raw: string, title: string, reason: string) => {
+    setReject(cur => ({ raw, title, reason, seq: (cur?.seq ?? 0) + 1 }));
+    navigator.vibrate?.(400);
+  };
   const [undoAsk, setUndoAsk] = useState<MovingScan | null>(null);
   const undoing = useRef(false);
   const boxes = useLocationBoxes(job.id, dest, rev);
@@ -125,8 +130,7 @@ export function ScanTab({ detail, rev, onDetail, onReload, notify, paused, onWai
     const { code: v, error } = parseLocationCode(raw);
     if (error) {
       setUnknownDest('');
-      setReject(cur => ({ raw: v, reason: error, seq: (cur?.seq ?? 0) + 1 }));
-      navigator.vibrate?.(400);
+      refuse(v, 'Lokasi ditolak', error);
       return;
     }
     setReject(null);
@@ -184,6 +188,10 @@ export function ScanTab({ detail, rev, onDetail, onReload, notify, paused, onWai
     if (!v) return;
     // label lokasi yang di-scan di kolom SN = pindah ke lokasi tujuan itu
     if (known.has(v)) { chooseDest(v); return; }
+    // aturan yang sama dengan Scanner: SN harus 31 karakter. Yang ditolak tidak masuk antrean.
+    const parsed = parseHMSBarcode(v);
+    if (!parsed.isValid) { refuse(v, 'Box ditolak', parsed.message); return; }
+    setReject(null);
     push({ raw: v, ctx: { jobId: job.id, job: job.name, dest } });
   };
 
@@ -220,6 +228,8 @@ export function ScanTab({ detail, rev, onDetail, onReload, notify, paused, onWai
   const check = async (raw: string) => {
     const v = raw.trim().toUpperCase();
     if (!v) return;
+    const parsed = parseHMSBarcode(v);
+    if (!parsed.isValid) { setChecked(null); notify(parsed.message, 'error'); return; }
     setBusy(true);
     try { setChecked(await api<MovingCheckResponse>(`/api/moving/jobs/${job.id}/check?sn=${encodeURIComponent(v)}`)); }
     catch (e) { setChecked(null); notify((e as Error).message, 'error'); } finally { setBusy(false); }
@@ -243,7 +253,7 @@ export function ScanTab({ detail, rev, onDetail, onReload, notify, paused, onWai
     : !destLines.length ? { note: 'Lokasi ini tidak ada di plan. Scan SN box.' }
     : { left: destQty - destDone, unit: 'box lagi', note: `${fmtNum(destDone)} dari ${fmtNum(destQty)} box plan ke lokasi ini`, pct: destQty ? (destDone / destQty) * 100 : 100 };
   const result = useMemo(() => {
-    if (reject) return { seq: -reject.seq, items: [noteOf({ ...reject, notLocation: true }, job.mode)] };
+    if (reject) return { seq: -reject.seq, items: [noteOf({ raw: reject.raw, reason: reject.reason, rejected: reject.title }, job.mode)] };
     return last && { seq: last.seq, items: [noteOf(last, job.mode)] };
   }, [last, reject, job.mode]);
   const [label, placeholder] = checking ? ['SN yang dicek', 'Scan SN untuk dicek'] : locating ? ['Scan label lokasi tujuan', 'Scan lokasi...'] : ['Scan SN box, atau label lokasi untuk pindah lokasi', 'Siap scan...'];
@@ -370,7 +380,7 @@ const sn = (raw: string) => (boxName(raw) === raw ? '' : `${raw}\n`);
 
 /** Isi panel hasil. Box yang tersimpan tapi bertanda = kuning: sudah tercatat, tapi perlu perhatian. */
 function noteOf(v: Shown, mode: 'PLAN' | 'MANUAL'): ScanNote {
-  if (!('res' in v)) return v.notLocation ? { type: 'error', mark: mark('Lokasi ditolak', v.raw), msg: v.reason } : { type: 'error', mark: mark('Belum tersimpan', v.raw), msg: `${sn(v.raw)}${v.reason}` };
+  if (!('res' in v)) return v.rejected ? { type: 'error', mark: mark(v.rejected, v.raw), msg: v.reason } : { type: 'error', mark: mark('Belum tersimpan', v.raw), msg: `${sn(v.raw)}${v.reason}` };
   const b = v.res.box;
   const lines = (...a: (string | false)[]) => a.filter(Boolean).join('\n');
   if (v.res.status === 'DUPLICATE') {
